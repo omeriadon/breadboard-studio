@@ -5,6 +5,7 @@ import SwiftUI
 
 public struct OscilloscopeDrawerView: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var simulationStore: SimulationStore
 
     private var probes: [ComponentInstance] {
         viewModel.document.components.filter { $0.typeID == "oscilloscope_probe" }
@@ -12,6 +13,7 @@ public struct OscilloscopeDrawerView: View {
 
     public init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
+        self.simulationStore = viewModel.simulationStore
     }
 
     public var body: some View {
@@ -20,7 +22,7 @@ public struct OscilloscopeDrawerView: View {
             HStack(spacing: 10) {
                 Picker("Drawer Tab", selection: $viewModel.drawerTab) {
                     Text("Oscilloscope").tag(DrawerTab.oscilloscope)
-                    Text("Diagnostics (\(viewModel.snapshot.diagnostics.count))").tag(DrawerTab.diagnostics)
+                    Text("Diagnostics (\(simulationStore.snapshot.diagnostics.count))").tag(DrawerTab.diagnostics)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
@@ -28,7 +30,7 @@ public struct OscilloscopeDrawerView: View {
                 .controlSize(.small)
 
                 if viewModel.drawerTab == .oscilloscope {
-                    Text(String(format: "t = %.2f s", viewModel.snapshot.time))
+                    Text(String(format: "t = %.2f s", simulationStore.snapshot.time))
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -109,7 +111,7 @@ public struct OscilloscopeDrawerView: View {
                 // Live Lab Graticule Canvas
                 OscilloscopePlotView(
                     probes: probes,
-                    samples: viewModel.snapshot.oscilloscopeHistory
+                    samples: simulationStore.snapshot.oscilloscopeHistory
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -119,7 +121,7 @@ public struct OscilloscopeDrawerView: View {
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(probes) { probe in
-                            ChannelReadoutCard(viewModel: viewModel, probe: probe)
+                            ChannelReadoutCard(viewModel: viewModel, simulationStore: simulationStore, probe: probe)
                         }
 
                         Button {
@@ -144,7 +146,7 @@ public struct OscilloscopeDrawerView: View {
 
     @ViewBuilder
     private var diagnosticsTabBody: some View {
-        let items = viewModel.snapshot.diagnostics
+        let items = simulationStore.snapshot.diagnostics
         if items.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "checkmark.seal.fill")
@@ -193,13 +195,14 @@ public struct OscilloscopeDrawerView: View {
 
 private struct ChannelReadoutCard: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var simulationStore: SimulationStore
     let probe: ComponentInstance
 
     var body: some View {
         let chName = probe.stringProperty("channelColor", default: "Blue")
         let color = StudioTheme.channelColor(named: chName)
-        let values = viewModel.snapshot.oscilloscopeHistory.compactMap { $0.values[probe.id] }
-        let currentV = values.last ?? (viewModel.snapshot.componentTelemetry[probe.id]?.voltageDrop ?? 0)
+        let values = simulationStore.snapshot.oscilloscopeHistory.compactMap { $0.values[probe.id] }
+        let currentV = values.last ?? (simulationStore.snapshot.componentTelemetry[probe.id]?.voltageDrop ?? 0)
         let minV = values.min() ?? currentV
         let maxV = values.max() ?? currentV
 

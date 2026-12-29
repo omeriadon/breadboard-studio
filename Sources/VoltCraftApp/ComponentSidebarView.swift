@@ -278,7 +278,7 @@ private struct BreadboardPaletteRow: View {
     }
 
     var body: some View {
-        Button(action: onPlace) {
+        HStack(spacing: 0) {
             HStack(spacing: 9) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -313,8 +313,12 @@ private struct BreadboardPaletteRow: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        // Not a Button: on macOS a Button swallows the drag gesture.
+        .onTapGesture(perform: onPlace)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, onPlace)
         .help("Click or drag \(kind.displayName) onto the canvas")
     }
 }
@@ -333,7 +337,7 @@ private struct ComponentPaletteRow: View {
     }
 
     var body: some View {
-        Button(action: onPlace) {
+        HStack(spacing: 0) {
             HStack(spacing: 9) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -368,8 +372,12 @@ private struct ComponentPaletteRow: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        // Not a Button: on macOS a Button swallows the drag gesture.
+        .onTapGesture(perform: onPlace)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, onPlace)
         .help("\(descriptor.displayName) — \(descriptor.summary)\nClick or drag onto the canvas.")
     }
 }

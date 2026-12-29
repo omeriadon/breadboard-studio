@@ -6,10 +6,12 @@ import SwiftUI
 public struct StudioContentView: View {
     @ObservedObject var viewModel: StudioViewModel
     @ObservedObject var canvasController: CanvasController
+    @ObservedObject var simulationStore: SimulationStore
 
     public init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
         self.canvasController = viewModel.canvasController
+        self.simulationStore = viewModel.simulationStore
     }
 
     public var body: some View {
@@ -26,7 +28,7 @@ public struct StudioContentView: View {
                     ZStack(alignment: .top) {
                         CircuitCanvasRepresentable(
                             document: viewModel.document,
-                            snapshot: viewModel.snapshot,
+                            snapshot: simulationStore.snapshot,
                             tool: viewModel.tool,
                             selection: viewModel.selection,
                             displayOptions: viewModel.displayOptions,
@@ -72,7 +74,7 @@ public struct StudioContentView: View {
             Divider()
 
             // Bottom Status Bar
-            StudioStatusBar(viewModel: viewModel)
+            StudioStatusBar(viewModel: viewModel, simulationStore: viewModel.simulationStore)
         }
         .navigationTitle(windowTitle)
         .navigationSubtitle(viewModel.currentFileURL?.lastPathComponent ?? "Unsaved Circuit")
@@ -299,13 +301,14 @@ public struct StudioContentView: View {
 
 private struct StudioStatusBar: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var simulationStore: SimulationStore
 
     private var errorCount: Int {
-        viewModel.snapshot.diagnostics.filter { $0.severity == .error }.count
+        simulationStore.snapshot.diagnostics.filter { $0.severity == .error }.count
     }
 
     private var warningCount: Int {
-        viewModel.snapshot.diagnostics.filter { $0.severity == .warning }.count
+        simulationStore.snapshot.diagnostics.filter { $0.severity == .warning }.count
     }
 
     var body: some View {
@@ -336,7 +339,7 @@ private struct StudioStatusBar: View {
             Divider().frame(height: 12)
 
             // Total Power
-            Text("P = \(EngineeringFormatter.format(viewModel.snapshot.totalPowerWatts, unit: "W"))")
+            Text("P = \(EngineeringFormatter.format(simulationStore.snapshot.totalPowerWatts, unit: "W"))")
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(.secondary)
 

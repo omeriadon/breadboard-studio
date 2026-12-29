@@ -19,6 +19,15 @@ private struct ClipboardPayload {
     var wires: [Wire]
 }
 
+/// Live solver output, kept apart from `StudioViewModel` so the 30 Hz ticks
+/// only re-render views that show readings (and never the menu bar).
+@MainActor
+public final class SimulationStore: ObservableObject {
+    @Published public var snapshot: SimulationSnapshot = .empty
+
+    public init() {}
+}
+
 @MainActor
 public final class StudioViewModel: ObservableObject {
     // MARK: - Published State
@@ -27,7 +36,6 @@ public final class StudioViewModel: ObservableObject {
     @Published public var selection = CanvasSelection()
     @Published public var tool: CanvasTool = .select
     @Published public var displayOptions = CanvasDisplayOptions()
-    @Published public var snapshot: SimulationSnapshot = .empty
     @Published public var isSimulating: Bool = true
     @Published public var simulationSpeed: Double = 1.0
     @Published public var currentFileURL: URL?
@@ -45,6 +53,11 @@ public final class StudioViewModel: ObservableObject {
 
     // MARK: - Controllers & Engine
 
+    public let simulationStore = SimulationStore()
+    public private(set) var snapshot: SimulationSnapshot {
+        get { simulationStore.snapshot }
+        set { simulationStore.snapshot = newValue }
+    }
     public let canvasController = CanvasController()
     public let history = CircuitHistory()
     private let simulator = CircuitSimulator()
@@ -52,7 +65,8 @@ public final class StudioViewModel: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var clipboard: ClipboardPayload?
     private var pasteCount: Int = 0
-    private var placementCascade: Int = 0
+    /// Document state from before an in-progress drag or slider edit, recorded on its first change.
+    private var pendingUndoSnapshot: CircuitDocument?
 
     // MARK: - Init & Lifecycle
 
@@ -90,7 +104,6 @@ public final class StudioViewModel: ObservableObject {
     public func toggleSimulation() {
         isSimulating.toggle()
         if !isSimulating {
-            snapshot = simulator.solveDC(document: document)
             showToast("Simulation paused")
         } else {
             showToast("Simulation running")
@@ -122,18 +135,29 @@ public final class StudioViewModel: ObservableObject {
     }
 
     private func refreshSolverAfterEdit() {
-        if !isSimulating {
-            snapshot = simulator.solveDC(document: document)
-        }
+        guard !isSimulating else { return }
+        // Keep the frozen scope trace while the DC readings update.
+        var solved = simulator.solveDC(document: document)
+        solved.oscilloscopeHistory = snapshot.oscilloscopeHistory
+        snapshot = solved
     }
 
     // MARK: - Mutation Helpers & Undo/Redo
+
+    /// Starts a continuous edit: every following `recordUndo: false` change undoes as one step.
+    /// The snapshot is only pushed once something changes, so a plain click leaves history alone.
+    public func beginUndoGroup() {
+        pendingUndoSnapshot = document
+    }
 
     public func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool = true) {
         guard updated != document else { return }
         if recordUndo {
             history.recordSnapshot(document)
+        } else if let pendingUndoSnapshot {
+            history.recordSnapshot(pendingUndoSnapshot)
         }
+        pendingUndoSnapshot = nil
         document = updated
         hasUnsavedChanges = true
         updateHistoryFlags()
@@ -142,6 +166,7 @@ public final class StudioViewModel: ObservableObject {
 
     public func undo() {
         guard let previous = history.undo(current: document) else { return }
+        pendingUndoSnapshot = nil
         document = previous
         pruneSelection()
         hasUnsavedChanges = true
@@ -152,6 +177,7 @@ public final class StudioViewModel: ObservableObject {
 
     public func redo() {
         guard let next = history.redo(current: document) else { return }
+        pendingUndoSnapshot = nil
         document = next
         pruneSelection()
         hasUnsavedChanges = true
@@ -185,7 +211,7 @@ public final class StudioViewModel: ObservableObject {
 
     public func addComponent(typeID: String, at position: GridPoint? = nil) {
         guard let desc = document.descriptor(for: typeID) else { return }
-        let target = position ?? defaultPlacementPoint()
+        let target = position ?? freePlacementPoint(for: localBounds(of: desc))
         let label = document.nextLabel(forPrefix: desc.shortPrefix)
         let instance = ComponentInstance(
             typeID: typeID,
@@ -201,7 +227,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func addBreadboard(kind: BreadboardKind, at position: GridPoint? = nil) {
-        let target = position ?? defaultPlacementPoint()
+        let target = position ?? freePlacementPoint(for: localBounds(of: kind.spec.gridSize))
         let label = document.nextBreadboardLabel()
         let bb = BreadboardInstance(kind: kind, label: label, position: target)
         var updated = document
@@ -211,13 +237,63 @@ public final class StudioViewModel: ObservableObject {
         showToast("Added \(kind.shortName) Breadboard (\(label))")
     }
 
-    private func defaultPlacementPoint() -> GridPoint {
-        let offset = (placementCascade % 6) * 2
-        placementCascade += 1
-        if let bb = document.breadboards.first {
-            return GridPoint(x: bb.position.x + 2 + offset, y: bb.position.y + 4 + (offset % 4))
+    /// Grid-unit rectangle with exclusive upper bounds.
+    private struct GridRect {
+        var minX, minY, maxX, maxY: Int
+
+        func intersects(_ other: GridRect) -> Bool {
+            minX < other.maxX && other.minX < maxX && minY < other.maxY && other.minY < maxY
         }
-        return GridPoint(x: 8 + offset, y: 6 + offset)
+
+        func offset(by point: GridPoint) -> GridRect {
+            GridRect(minX: minX + point.x, minY: minY + point.y, maxX: maxX + point.x, maxY: maxY + point.y)
+        }
+    }
+
+    /// Bounds of a component relative to its position, padded so pins never touch a neighbour.
+    private func localBounds(of descriptor: ComponentDescriptor, rotation: Rotation = .deg0) -> GridRect {
+        let corners = [.zero, GridPoint(x: descriptor.bodySize.width, y: descriptor.bodySize.height)]
+        let points = (corners + descriptor.pins.map(\.offset)).map { $0.rotated(by: rotation) }
+        return GridRect(
+            minX: (points.map(\.x).min() ?? 0) - 1,
+            minY: (points.map(\.y).min() ?? 0) - 1,
+            maxX: (points.map(\.x).max() ?? 0) + 2,
+            maxY: (points.map(\.y).max() ?? 0) + 2
+        )
+    }
+
+    private func localBounds(of size: GridSize) -> GridRect {
+        GridRect(minX: 0, minY: 0, maxX: size.width + 1, maxY: size.height + 1)
+    }
+
+    /// First free position for an item with bounds `local`, filling rows below the existing content.
+    private func freePlacementPoint(for local: GridRect) -> GridPoint {
+        var occupied = document.breadboards.map { localBounds(of: $0.spec.gridSize).offset(by: $0.position) }
+        occupied += document.components.compactMap { comp in
+            document.descriptor(for: comp.typeID).map {
+                localBounds(of: $0, rotation: comp.rotation).offset(by: comp.position)
+            }
+        }
+        guard let minX = occupied.map(\.minX).min(),
+              let maxX = occupied.map(\.maxX).max(),
+              let maxY = occupied.map(\.maxY).max() else {
+            return GridPoint(x: 8, y: 6)
+        }
+
+        let width = local.maxX - local.minX
+        let lastX = max(minX, maxX - width)
+        // Every row from `maxY` down is empty, so this always terminates with a hit.
+        var y = (occupied.map(\.minY).min() ?? maxY)
+        while true {
+            for x in minX...lastX {
+                let origin = GridPoint(x: x - local.minX, y: y - local.minY)
+                let candidate = local.offset(by: origin)
+                if !occupied.contains(where: candidate.intersects) {
+                    return origin
+                }
+            }
+            y += 1
+        }
     }
 
     public func rotateSelected(clockwise: Bool = true) {
@@ -259,6 +335,12 @@ public final class StudioViewModel: ObservableObject {
         pasteCount = 0
         let count = (clipboard?.components.count ?? 0) + (clipboard?.breadboards.count ?? 0)
         showToast("Copied \(count) item\(count == 1 ? "" : "s")")
+    }
+
+    public func cutSelected() {
+        guard !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty else { return }
+        copySelected()
+        deleteSelected()
     }
 
     public func pasteClipboard() {
@@ -499,7 +581,7 @@ public final class StudioViewModel: ObservableObject {
                 ? "Custom reusable IC subcircuit"
                 : summary.trimmingCharacters(in: .whitespacesAndNewlines),
             components: selectedComps,
-            wires: internalWires,
+            wires: internalWires + implicitWires(among: selectedComps, existing: internalWires),
             breadboards: selectedBoards,
             pinMappings: pinMappings
         )
@@ -554,9 +636,98 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// Wires making explicit every connection between the selected pins that the surrounding
+    /// circuit provides (breadboard strips, overlapping pins, jumpers through holes or junctions),
+    /// so a packaged IC still works without that copper.
+    private func implicitWires(among components: [ComponentInstance], existing: [Wire]) -> [Wire] {
+        enum Node: Hashable {
+            case pin(UUID, String)
+            case point(GridPoint)
+            case strip(UUID, String)
+        }
+        var parent: [Node: Node] = [:]
+        func find(_ node: Node) -> Node {
+            guard let next = parent[node], next != node else { return node }
+            let root = find(next)
+            parent[node] = root
+            return root
+        }
+        func union(_ a: Node, _ b: Node) {
+            let rootA = find(a), rootB = find(b)
+            if rootA != rootB { parent[rootB] = rootA }
+        }
+        func joinPoint(_ point: GridPoint, to node: Node) {
+            union(node, .point(point))
+            for board in document.breadboards {
+                if let hole = board.hole(atWorldPoint: point) {
+                    union(node, .strip(board.id, hole.stripID))
+                }
+            }
+        }
+        func node(for endpoint: PinEndpoint) -> Node? {
+            switch endpoint {
+            case .componentPin(let componentID, let pinID):
+                return .pin(componentID, pinID)
+            case .breadboardHole(let breadboardID, let holeID):
+                return document.breadboard(id: breadboardID)?.spec.holeByID[holeID]
+                    .map { .strip(breadboardID, $0.stripID) }
+            case .gridJunction(let point):
+                joinPoint(point, to: .point(point))
+                return .point(point)
+            }
+        }
+
+        for component in document.components {
+            for pin in document.descriptor(for: component.typeID)?.pins ?? [] {
+                joinPoint(component.worldPosition(for: pin), to: .pin(component.id, pin.id))
+            }
+        }
+        for wire in document.wires {
+            if let start = node(for: wire.start), let end = node(for: wire.end) {
+                union(start, end)
+            }
+        }
+
+        let pins = components.flatMap { component in
+            (document.descriptor(for: component.typeID)?.pins ?? []).map { (component.id, $0.id) }
+        }
+        let netOfPin = pins.map { find(.pin($0.0, $0.1)) }
+
+        // Skip pairs the copied wires already connect.
+        parent = [:]
+        for wire in existing {
+            if case .componentPin(let a, let aPin) = wire.start,
+               case .componentPin(let b, let bPin) = wire.end {
+                union(.pin(a, aPin), .pin(b, bPin))
+            }
+        }
+
+        var wires: [Wire] = []
+        var firstPin: [Node: Int] = [:]
+        for index in pins.indices {
+            let net = netOfPin[index]
+            guard let first = firstPin[net] else {
+                firstPin[net] = index
+                continue
+            }
+            let a = Node.pin(pins[first].0, pins[first].1)
+            let b = Node.pin(pins[index].0, pins[index].1)
+            guard find(a) != find(b) else { continue }
+            union(a, b)
+            wires.append(Wire(
+                start: .componentPin(componentID: pins[first].0, pinID: pins[first].1),
+                end: .componentPin(componentID: pins[index].0, pinID: pins[index].1)
+            ))
+        }
+        return wires
+    }
+
     // MARK: - Templates
 
-    public func loadTemplate(_ template: CircuitTemplate) {
+    @discardableResult
+    public func loadTemplate(_ template: CircuitTemplate) -> Bool {
+        guard confirmDiscardIfNeeded(actionTitle: "opening a template") else { return false }
+        pendingUndoSnapshot = nil
         let newDoc = template.build()
         document = newDoc
         currentFileURL = nil
@@ -576,11 +747,37 @@ public final class StudioViewModel: ObservableObject {
             self?.canvasController.zoomToFit()
         }
         showToast("Loaded “\(template.title)”")
+        return true
     }
 
     // MARK: - Native File I/O & Export
 
+    /// Offers to save unsaved work. Returns `false` if the pending action should be abandoned.
+    public func confirmDiscardIfNeeded(actionTitle: String) -> Bool {
+        guard hasUnsavedChanges else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Save changes to “\(document.title)” before \(actionTitle)?"
+        alert.informativeText = "Your changes will be lost if you don’t save them."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don't Save").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            saveDocument()
+            return !hasUnsavedChanges // still dirty if the save was cancelled or failed
+        case .alertSecondButtonReturn:
+            // Cleared so closing the window and then quitting only asks once.
+            hasUnsavedChanges = false
+            return true
+        default:
+            return false
+        }
+    }
+
     public func newDocument() {
+        guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
+        pendingUndoSnapshot = nil
         document = TemplateLibrary.makeBlankBreadboard()
         currentFileURL = nil
         hasUnsavedChanges = false
@@ -611,6 +808,8 @@ public final class StudioViewModel: ObservableObject {
         do {
             let data = try Data(contentsOf: url)
             let loaded = try CircuitDocument.decodeJSON(data)
+            guard confirmDiscardIfNeeded(actionTitle: "opening another circuit") else { return }
+            pendingUndoSnapshot = nil
             document = loaded
             currentFileURL = url
             hasUnsavedChanges = false
@@ -791,6 +990,12 @@ public final class StudioViewModel: ObservableObject {
                 if self?.hoveredStatus != status {
                     self?.hoveredStatus = status
                 }
+            },
+            onBeginUndoGroup: { [weak self] in
+                self?.beginUndoGroup()
+            },
+            onToolChange: { [weak self] newTool in
+                self?.tool = newTool
             }
         )
     }

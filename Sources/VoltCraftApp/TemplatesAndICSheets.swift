@@ -39,8 +39,9 @@ public struct TemplatesSheetView: View {
                 LazyVGrid(columns: columns, spacing: 14) {
                     ForEach(TemplateLibrary.all) { template in
                         TemplateCard(template: template) {
-                            viewModel.loadTemplate(template)
-                            dismiss()
+                            if viewModel.loadTemplate(template) {
+                                dismiss()
+                            }
                         }
                     }
                 }

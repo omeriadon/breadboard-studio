@@ -86,11 +86,19 @@ public final class CircuitCanvasNSView: NSView {
     private enum DragMode {
         case none
         case panning(startView: CGPoint, startPan: CGPoint)
-        case moving(startGrid: GridPoint, originalComponents: [UUID: GridPoint], originalBreadboards: [UUID: GridPoint], didMove: Bool)
+        case moving(
+            startWorld: CGPoint,
+            startGrid: GridPoint,
+            originalComponents: [UUID: GridPoint],
+            originalBreadboards: [UUID: GridPoint],
+            freeOffset: CGPoint,
+            didMove: Bool
+        )
         case marquee(startWorld: CGPoint, currentWorld: CGPoint, additive: Bool)
-        case momentaryPress(componentID: UUID)
+        case momentaryPress(componentID: UUID, startView: CGPoint, startWorld: CGPoint)
     }
     private var dragMode: DragMode = .none
+    private var didRecordUndoForDrag = false
     private var isSpaceHeld = false
 
     // Wiring state
@@ -105,6 +113,7 @@ public final class CircuitCanvasNSView: NSView {
     }
     private var activeDropPayload: DropPayload?
     private var activeDropGridPoint: GridPoint?
+    private var activeDropWorldPoint: CGPoint?
 
     // Animation
     private var animationPhase: Double = 0
@@ -301,6 +310,20 @@ public final class CircuitCanvasNSView: NSView {
         // Compute aligned breadboard holes during dragging/drop preview
         let alignedPoints = computeAlignedBreadboardPoints()
 
+        // Active unsnapped drag preview offset (when displayOptions.snapToGrid == false)
+        let freeMovingComps: Set<UUID>
+        let freeMovingBBs: Set<UUID>
+        let freeDragOffset: CGPoint
+        if case .moving(_, _, let origComps, let origBBs, let offset, _) = dragMode, offset != .zero {
+            freeMovingComps = Set(origComps.keys)
+            freeMovingBBs = Set(origBBs.keys)
+            freeDragOffset = offset
+        } else {
+            freeMovingComps = []
+            freeMovingBBs = []
+            freeDragOffset = .zero
+        }
+
         // 1. Breadboards
         for bb in document.breadboards {
             let stripID: String?
@@ -308,6 +331,11 @@ public final class CircuitCanvasNSView: NSView {
                 stripID = hit.stripID
             } else {
                 stripID = nil
+            }
+            let bbOffset = freeMovingBBs.contains(bb.id) ? freeDragOffset : .zero
+            if bbOffset != .zero {
+                ctx.saveGState()
+                ctx.translateBy(x: bbOffset.x, y: bbOffset.y)
             }
             ComponentRenderer.drawBreadboard(
                 bb,
@@ -319,6 +347,9 @@ public final class CircuitCanvasNSView: NSView {
                 nodeVoltages: snapshot.nodeVoltages,
                 showVoltageColors: displayOptions.showVoltageColors
             )
+            if bbOffset != .zero {
+                ctx.restoreGState()
+            }
         }
 
         // 2. Wires
@@ -326,7 +357,18 @@ public final class CircuitCanvasNSView: NSView {
             guard let startGrid = document.worldPosition(for: wire.start),
                   let endGrid = document.worldPosition(for: wire.end) else { continue }
             let gridPts = WireRouter.route(from: startGrid, to: endGrid, style: wire.routingStyle, waypoints: wire.waypoints)
-            let canvasPts = gridPts.map { $0.toCanvasPoint() }
+            var canvasPts = gridPts.map { $0.toCanvasPoint() }
+            if freeDragOffset != .zero && !canvasPts.isEmpty {
+                let startMoving = isEndpoint(wire.start, inComponents: freeMovingComps, breadboards: freeMovingBBs)
+                let endMoving = isEndpoint(wire.end, inComponents: freeMovingComps, breadboards: freeMovingBBs)
+                if startMoving && endMoving {
+                    canvasPts = canvasPts.map { CGPoint(x: $0.x + freeDragOffset.x, y: $0.y + freeDragOffset.y) }
+                } else if startMoving {
+                    applyEndpointPreviewOffset(freeDragOffset, atStart: true, style: wire.routingStyle, to: &canvasPts)
+                } else if endMoving {
+                    applyEndpointPreviewOffset(freeDragOffset, atStart: false, style: wire.routingStyle, to: &canvasPts)
+                }
+            }
             let wTel = snapshot.wireTelemetry[wire.id]
             let voltageCol = displayOptions.showVoltageColors ? wTel.map { theme.voltageColor(for: $0.voltage) } : nil
 
@@ -349,6 +391,11 @@ public final class CircuitCanvasNSView: NSView {
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             let hPin = (hoveredPin?.componentID == comp.id) ? hoveredPin?.pinID : nil
+            let compOffset = freeMovingComps.contains(comp.id) ? freeDragOffset : .zero
+            if compOffset != .zero {
+                ctx.saveGState()
+                ctx.translateBy(x: compOffset.x, y: compOffset.y)
+            }
             ComponentRenderer.drawComponent(
                 comp,
                 descriptor: desc,
@@ -363,6 +410,9 @@ public final class CircuitCanvasNSView: NSView {
                 connectedEndpoints: connectedEndpoints,
                 animationPhase: animationPhase
             )
+            if compOffset != .zero {
+                ctx.restoreGState()
+            }
         }
 
         // 4. Active wire preview
@@ -387,6 +437,17 @@ public final class CircuitCanvasNSView: NSView {
 
         // 5. Drag-and-drop ghost preview from sidebar
         if let payload = activeDropPayload, let gridPt = activeDropGridPoint {
+            let ghostOffset: CGPoint
+            if !displayOptions.snapToGrid, let worldPt = activeDropWorldPoint {
+                let snappedPt = gridPt.toCanvasPoint()
+                ghostOffset = CGPoint(x: worldPt.x - snappedPt.x, y: worldPt.y - snappedPt.y)
+            } else {
+                ghostOffset = .zero
+            }
+            ctx.saveGState()
+            if ghostOffset != .zero {
+                ctx.translateBy(x: ghostOffset.x, y: ghostOffset.y)
+            }
             switch payload {
             case .component(let typeID):
                 if let desc = document.descriptor(for: typeID) {
@@ -408,11 +469,10 @@ public final class CircuitCanvasNSView: NSView {
                 }
             case .breadboard(let kind):
                 let ghost = BreadboardInstance(kind: kind, label: kind.shortName, position: gridPt)
-                ctx.saveGState()
                 ctx.setAlpha(0.55)
                 ComponentRenderer.drawBreadboard(ghost, in: ctx, theme: theme, isSelected: true)
-                ctx.restoreGState()
             }
+            ctx.restoreGState()
         }
 
         // 6. Marquee box selection
@@ -571,6 +631,77 @@ public final class CircuitCanvasNSView: NSView {
 
     // MARK: - Hit Testing
 
+    private func localToWorld(_ local: CGPoint, origin: CGPoint, rotation: Rotation) -> CGPoint {
+        switch rotation {
+        case .deg0:   return CGPoint(x: origin.x + local.x, y: origin.y + local.y)
+        case .deg90:  return CGPoint(x: origin.x - local.y, y: origin.y + local.x)
+        case .deg180: return CGPoint(x: origin.x - local.x, y: origin.y - local.y)
+        case .deg270: return CGPoint(x: origin.x + local.y, y: origin.y - local.x)
+        }
+    }
+
+    private func worldToLocal(_ world: CGPoint, origin: CGPoint, rotation: Rotation) -> CGPoint {
+        let dx = world.x - origin.x
+        let dy = world.y - origin.y
+        switch rotation {
+        case .deg0:   return CGPoint(x: dx, y: dy)
+        case .deg90:  return CGPoint(x: dy, y: -dx)
+        case .deg180: return CGPoint(x: -dx, y: -dy)
+        case .deg270: return CGPoint(x: -dy, y: dx)
+        }
+    }
+
+    private func gpioIndicatorDotWorldCenter(
+        for pin: PinDefinition,
+        on comp: ComponentInstance,
+        descriptor: ComponentDescriptor
+    ) -> CGPoint? {
+        guard pin.role == .gpio else { return nil }
+        let pitch = ComponentRenderer.pitch
+        let py = CGFloat(pin.offset.y) * pitch
+        let localPt: CGPoint
+        switch descriptor.symbolKind {
+        case .raspberryPiHeader:
+            let px = CGFloat(pin.offset.x) * pitch
+            let isLeftCol = pin.offset.x == 6
+            localPt = CGPoint(x: isLeftCol ? px + 9 : px - 8, y: py)
+        case .raspberryPiPico:
+            let w = CGFloat(descriptor.bodySize.width) * pitch
+            let isLeft = pin.offset.x == 0
+            localPt = CGPoint(x: isLeft ? 10 : (w - 10), y: py)
+        default:
+            return nil
+        }
+        return localToWorld(localPt, origin: comp.position.toCanvasPoint(), rotation: comp.rotation)
+    }
+
+    private func hitTestGPIODot(worldPoint: CGPoint, tolerance: CGFloat = 7.0) -> (component: ComponentInstance, pin: PinDefinition)? {
+        for comp in document.components.reversed() {
+            guard let desc = document.descriptor(for: comp.typeID),
+                  desc.symbolKind == .raspberryPiHeader || desc.symbolKind == .raspberryPiPico else {
+                continue
+            }
+            var best: (pin: PinDefinition, dist: CGFloat)?
+            for pin in desc.pins where pin.role == .gpio {
+                guard let dotWorld = gpioIndicatorDotWorldCenter(for: pin, on: comp, descriptor: desc) else { continue }
+                let d = hypot(worldPoint.x - dotWorld.x, worldPoint.y - dotWorld.y)
+                if d <= tolerance {
+                    if let current = best {
+                        if d < current.dist {
+                            best = (pin, d)
+                        }
+                    } else {
+                        best = (pin, d)
+                    }
+                }
+            }
+            if let best {
+                return (comp, best.pin)
+            }
+        }
+        return nil
+    }
+
     private func hitTestPin(worldPoint: CGPoint, tolerance: CGFloat = 10.5) -> (component: ComponentInstance, pin: PinDefinition)? {
         for comp in document.components.reversed() {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
@@ -675,13 +806,7 @@ public final class CircuitCanvasNSView: NSView {
         hoverWorldPoint = wp
         updateHoverState(at: wp)
         if wiringStart != nil {
-            if let pinHit = hitTestPin(worldPoint: wp) {
-                wiringPreviewEndpoint = .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id)
-            } else if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
-                wiringPreviewEndpoint = .breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id)
-            } else {
-                wiringPreviewEndpoint = nil
-            }
+            updateWiringPreviewEndpoint(at: wp)
             needsDisplay = true
         }
     }
@@ -700,7 +825,12 @@ public final class CircuitCanvasNSView: NSView {
         if let pinHit = hitTestPin(worldPoint: wp) {
             hoveredPin = (pinHit.component.id, pinHit.pin.id)
             hoveredComponentID = pinHit.component.id
-            hoveredBreadboardHole = nil
+            // Still highlight the underlying breadboard's connected copper strip on occupied holes.
+            if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
+                hoveredBreadboardHole = (holeHit.breadboard.id, holeHit.hole.id, holeHit.hole.stripID)
+            } else {
+                hoveredBreadboardHole = nil
+            }
             hoveredWireID = nil
             let nodePt = pinHit.component.worldPosition(for: pinHit.pin)
             let v = snapshot.componentTelemetry[pinHit.component.id]?.pinVoltages[pinHit.pin.id] ?? snapshot.nodeVoltages[nodePt]
@@ -789,6 +919,7 @@ public final class CircuitCanvasNSView: NSView {
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        didRecordUndoForDrag = false
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
         hoverWorldPoint = wp
@@ -823,6 +954,17 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
+        // In .select mode, hit-test Raspberry Pi GPIO indicator dots BEFORE pin hit-testing
+        // so clicking a dot toggles GPIO mode cleanly without starting a wire.
+        if tool != .wire, let gpioHit = hitTestGPIODot(worldPoint: wp, tolerance: 7.0) {
+            let key = "mode_\(gpioHit.pin.id)"
+            let curr = gpioHit.component.stringProperty(key, default: "LOW")
+            let order = ["LOW", "HIGH", "BLINK", "INPUT"]
+            let next = order[((order.firstIndex(of: curr) ?? 0) + 1) % order.count]
+            triggerToggle(compID: gpioHit.component.id, propertyKey: key, fallbackValue: .string(next))
+            return
+        }
+
         // Click on pin starts wire (works in both .wire and .select modes!)
         if let pinHit = hitTestPin(worldPoint: wp) {
             beginWire(from: .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id))
@@ -839,12 +981,12 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
-        // Check click on Raspberry Pi GPIO indicator dot (for quick interactive toggle without wiring)
+        // Component selection / drag / momentary pushbutton press
         if let comp = hitTestComponent(worldPoint: wp) {
             if comp.typeID == "pushbutton" {
                 setSelection(CanvasSelection(componentIDs: [comp.id]))
                 mutateComponentProperty(id: comp.id, key: "closed", value: .bool(true), recordUndo: false)
-                dragMode = .momentaryPress(componentID: comp.id)
+                dragMode = .momentaryPress(componentID: comp.id, startView: vp, startWorld: wp)
                 return
             }
 
@@ -860,16 +1002,18 @@ public final class CircuitCanvasNSView: NSView {
                 setSelection(newSel)
             }
 
-            // Prepare moving drag
-            var origComps: [UUID: GridPoint] = [:]
-            for c in document.components where selection.componentIDs.contains(c.id) {
-                origComps[c.id] = c.position
-            }
-            var origBBs: [UUID: GridPoint] = [:]
-            for b in document.breadboards where selection.breadboardIDs.contains(b.id) {
-                origBBs[b.id] = b.position
-            }
-            dragMode = .moving(startGrid: snappedGridPoint(for: wp), originalComponents: origComps, originalBreadboards: origBBs, didMove: false)
+            let orig = collectDragOriginals(
+                componentIDs: selection.componentIDs,
+                breadboardIDs: selection.breadboardIDs
+            )
+            dragMode = .moving(
+                startWorld: wp,
+                startGrid: snappedGridPoint(for: wp),
+                originalComponents: orig.components,
+                originalBreadboards: orig.breadboards,
+                freeOffset: .zero,
+                didMove: false
+            )
             return
         }
 
@@ -891,7 +1035,7 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
-        // Breadboard body click selects & drags breadboard
+        // Breadboard body click selects & drags breadboard (plus plugged-in components)
         if let bb = hitTestBreadboard(worldPoint: wp) {
             if !shift && !selection.breadboardIDs.contains(bb.id) {
                 setSelection(CanvasSelection(breadboardIDs: [bb.id]))
@@ -904,15 +1048,18 @@ public final class CircuitCanvasNSView: NSView {
                 }
                 setSelection(newSel)
             }
-            var origComps: [UUID: GridPoint] = [:]
-            for c in document.components where selection.componentIDs.contains(c.id) {
-                origComps[c.id] = c.position
-            }
-            var origBBs: [UUID: GridPoint] = [:]
-            for b in document.breadboards where selection.breadboardIDs.contains(b.id) {
-                origBBs[b.id] = b.position
-            }
-            dragMode = .moving(startGrid: snappedGridPoint(for: wp), originalComponents: origComps, originalBreadboards: origBBs, didMove: false)
+            let orig = collectDragOriginals(
+                componentIDs: selection.componentIDs,
+                breadboardIDs: selection.breadboardIDs
+            )
+            dragMode = .moving(
+                startWorld: wp,
+                startGrid: snappedGridPoint(for: wp),
+                originalComponents: orig.components,
+                originalBreadboards: orig.breadboards,
+                freeOffset: .zero,
+                didMove: false
+            )
             return
         }
 
@@ -928,36 +1075,57 @@ public final class CircuitCanvasNSView: NSView {
         let wp = viewToWorld(vp)
         hoverWorldPoint = wp
 
+        // Support drag-to-wire preview while dragging out from a pin or breadboard hole
+        if case .none = dragMode, wiringStart != nil {
+            updateHoverState(at: wp)
+            updateWiringPreviewEndpoint(at: wp)
+            needsDisplay = true
+            return
+        }
+
         switch dragMode {
         case .panning(let startView, let startPan):
             panOffset = CGPoint(x: startPan.x + (vp.x - startView.x), y: startPan.y + (vp.y - startView.y))
 
-        case .moving(let startGrid, let origComps, let origBBs, _):
-            let currGrid = snappedGridPoint(for: wp)
-            let dx = currGrid.x - startGrid.x
-            let dy = currGrid.y - startGrid.y
-            if dx == 0 && dy == 0 { return }
-
-            var updated = document
-            for i in updated.components.indices {
-                if let orig = origComps[updated.components[i].id] {
-                    updated.components[i].position = GridPoint(x: orig.x + dx, y: orig.y + dy)
-                }
-            }
-            for i in updated.breadboards.indices {
-                if let orig = origBBs[updated.breadboards[i].id] {
-                    updated.breadboards[i].position = GridPoint(x: orig.x + dx, y: orig.y + dy)
-                }
-            }
-            document = updated
-            callbacks.onDocumentChange(updated, false)
-            dragMode = .moving(startGrid: startGrid, originalComponents: origComps, originalBreadboards: origBBs, didMove: true)
+        case .moving(let startWorld, let startGrid, let origComps, let origBBs, _, let prevDidMove):
+            applyMoveDrag(
+                toWorld: wp,
+                startWorld: startWorld,
+                startGrid: startGrid,
+                origComps: origComps,
+                origBBs: origBBs,
+                prevDidMove: prevDidMove
+            )
 
         case .marquee(let startW, _, let additive):
             dragMode = .marquee(startWorld: startW, currentWorld: wp, additive: additive)
             needsDisplay = true
 
-        case .momentaryPress, .none:
+        case .momentaryPress(let compID, let startView, let startWorld):
+            if hypot(vp.x - startView.x, vp.y - startView.y) > 5.0 {
+                // Release momentary press and transition seamlessly into moving the pushbutton
+                mutateComponentProperty(id: compID, key: "closed", value: .bool(false), recordUndo: false)
+                let startGrid = snappedGridPoint(for: startWorld)
+                let orig = collectDragOriginals(componentIDs: [compID], breadboardIDs: [])
+                dragMode = .moving(
+                    startWorld: startWorld,
+                    startGrid: startGrid,
+                    originalComponents: orig.components,
+                    originalBreadboards: orig.breadboards,
+                    freeOffset: .zero,
+                    didMove: false
+                )
+                applyMoveDrag(
+                    toWorld: wp,
+                    startWorld: startWorld,
+                    startGrid: startGrid,
+                    origComps: orig.components,
+                    origBBs: orig.breadboards,
+                    prevDidMove: false
+                )
+            }
+
+        case .none:
             break
         }
     }
@@ -965,13 +1133,46 @@ public final class CircuitCanvasNSView: NSView {
     public override func mouseUp(with event: NSEvent) {
         let wp = viewToWorld(eventViewPoint(event))
 
+        defer {
+            dragMode = .none
+            didRecordUndoForDrag = false
+            needsDisplay = true
+        }
+
+        // Drag-to-wire: releasing over a different pin or breadboard hole completes the wire in one gesture.
+        if case .none = dragMode, let startEP = wiringStart {
+            if let pinHit = hitTestPin(worldPoint: wp) {
+                let endEP = PinEndpoint.componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id)
+                if endEP != startEP {
+                    finishWire(from: startEP, to: endEP)
+                }
+                return
+            }
+            if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
+                let endEP = PinEndpoint.breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id)
+                if endEP != startEP {
+                    finishWire(from: startEP, to: endEP)
+                }
+                return
+            }
+        }
+
         switch dragMode {
         case .panning:
             NSCursor.pop()
 
-        case .moving(_, _, _, let didMove):
-            if didMove {
-                callbacks.onDocumentChange(document, true)
+        case .moving(_, _, let origComps, let origBBs, let freeOffset, let didMove):
+            if freeOffset != .zero {
+                let pitch = CGFloat(CircuitMetrics.gridPitch)
+                let dx = Int((freeOffset.x / pitch).rounded())
+                let dy = Int((freeOffset.y / pitch).rounded())
+                if dx != 0 || dy != 0 {
+                    applyMovedPositions(origComps: origComps, origBBs: origBBs, dx: dx, dy: dy)
+                } else if didMove {
+                    callbacks.onDocumentChange(document, false)
+                }
+            } else if didMove {
+                callbacks.onDocumentChange(document, false)
             } else if let comp = hitTestComponent(worldPoint: wp) {
                 handleInteractiveClick(on: comp, worldPoint: wp)
             }
@@ -999,22 +1200,20 @@ public final class CircuitCanvasNSView: NSView {
                         width: CGFloat(bb.spec.gridSize.width) * ComponentRenderer.pitch,
                         height: CGFloat(bb.spec.gridSize.height) * ComponentRenderer.pitch
                     )
-                    if rect.intersects(bbRect) {
+                    // Require full containment so marquee selection doesn't accidentally grab breadboards.
+                    if rect.contains(bbRect) {
                         newSel.breadboardIDs.insert(bb.id)
                     }
                 }
                 setSelection(newSel)
             }
 
-        case .momentaryPress(let compID):
+        case .momentaryPress(let compID, _, _):
             mutateComponentProperty(id: compID, key: "closed", value: .bool(false), recordUndo: false)
 
         case .none:
             break
         }
-
-        dragMode = .none
-        needsDisplay = true
     }
 
     public override func otherMouseDown(with event: NSEvent) {
@@ -1090,11 +1289,28 @@ public final class CircuitCanvasNSView: NSView {
                 window?.invalidateCursorRects(for: self)
             }
         default:
-            if chars == "r" && !selection.componentIDs.isEmpty {
-                rotateSelectedComponents(clockwise: !event.modifierFlags.contains(.shift))
-            } else {
-                super.keyDown(with: event)
+            let hasModifiers = event.modifierFlags.contains(.command)
+                || event.modifierFlags.contains(.control)
+                || event.modifierFlags.contains(.option)
+            if !hasModifiers {
+                switch chars {
+                case "v":
+                    callbacks.onToolChange?(.select)
+                    return
+                case "w":
+                    callbacks.onToolChange?(.wire)
+                    return
+                case "h":
+                    callbacks.onToolChange?(.pan)
+                    return
+                case "r" where !selection.componentIDs.isEmpty:
+                    rotateSelectedComponents(clockwise: !event.modifierFlags.contains(.shift))
+                    return
+                default:
+                    break
+                }
             }
+            super.keyDown(with: event)
         }
     }
 
@@ -1113,6 +1329,7 @@ public final class CircuitCanvasNSView: NSView {
         guard let payload = parseDropPayload(sender) else { return [] }
         activeDropPayload = payload
         let wp = viewToWorld(convert(sender.draggingLocation, from: nil))
+        activeDropWorldPoint = wp
         activeDropGridPoint = snappedGridPoint(for: wp)
         needsDisplay = true
         return .copy
@@ -1121,6 +1338,7 @@ public final class CircuitCanvasNSView: NSView {
     public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard activeDropPayload != nil else { return [] }
         let wp = viewToWorld(convert(sender.draggingLocation, from: nil))
+        activeDropWorldPoint = wp
         activeDropGridPoint = snappedGridPoint(for: wp)
         needsDisplay = true
         return .copy
@@ -1129,6 +1347,7 @@ public final class CircuitCanvasNSView: NSView {
     public override func draggingExited(_ sender: NSDraggingInfo?) {
         activeDropPayload = nil
         activeDropGridPoint = nil
+        activeDropWorldPoint = nil
         needsDisplay = true
     }
 
@@ -1136,6 +1355,7 @@ public final class CircuitCanvasNSView: NSView {
         defer {
             activeDropPayload = nil
             activeDropGridPoint = nil
+            activeDropWorldPoint = nil
             needsDisplay = true
         }
         guard let payload = parseDropPayload(sender) else { return false }
@@ -1162,6 +1382,159 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
         return nil
+    }
+
+    // MARK: - Drag & Wiring Helpers
+
+    private func collectDragOriginals(
+        componentIDs: Set<UUID>,
+        breadboardIDs: Set<UUID>
+    ) -> (components: [UUID: GridPoint], breadboards: [UUID: GridPoint]) {
+        var origBBs: [UUID: GridPoint] = [:]
+        var draggedBBs: [BreadboardInstance] = []
+        for bb in document.breadboards where breadboardIDs.contains(bb.id) {
+            origBBs[bb.id] = bb.position
+            draggedBBs.append(bb)
+        }
+
+        var origComps: [UUID: GridPoint] = [:]
+        for comp in document.components {
+            if componentIDs.contains(comp.id) {
+                origComps[comp.id] = comp.position
+            } else if !draggedBBs.isEmpty, let desc = document.descriptor(for: comp.typeID) {
+                let pluggedIn = desc.pins.contains { pin in
+                    let pinGrid = comp.worldPosition(for: pin)
+                    return draggedBBs.contains { $0.hole(atWorldPoint: pinGrid) != nil }
+                }
+                if pluggedIn {
+                    origComps[comp.id] = comp.position
+                }
+            }
+        }
+        return (origComps, origBBs)
+    }
+
+    private func applyMoveDrag(
+        toWorld wp: CGPoint,
+        startWorld: CGPoint,
+        startGrid: GridPoint,
+        origComps: [UUID: GridPoint],
+        origBBs: [UUID: GridPoint],
+        prevDidMove: Bool
+    ) {
+        if displayOptions.snapToGrid {
+            let currGrid = snappedGridPoint(for: wp)
+            let dx = currGrid.x - startGrid.x
+            let dy = currGrid.y - startGrid.y
+            if dx == 0 && dy == 0 { return }
+            applyMovedPositions(origComps: origComps, origBBs: origBBs, dx: dx, dy: dy)
+            dragMode = .moving(
+                startWorld: startWorld,
+                startGrid: startGrid,
+                originalComponents: origComps,
+                originalBreadboards: origBBs,
+                freeOffset: .zero,
+                didMove: true
+            )
+        } else {
+            let offset = CGPoint(x: wp.x - startWorld.x, y: wp.y - startWorld.y)
+            let moved = prevDidMove || hypot(offset.x, offset.y) > 3.0
+            dragMode = .moving(
+                startWorld: startWorld,
+                startGrid: startGrid,
+                originalComponents: origComps,
+                originalBreadboards: origBBs,
+                freeOffset: offset,
+                didMove: moved
+            )
+            needsDisplay = true
+        }
+    }
+
+    private func applyMovedPositions(
+        origComps: [UUID: GridPoint],
+        origBBs: [UUID: GridPoint],
+        dx: Int,
+        dy: Int
+    ) {
+        var updated = document
+        for i in updated.components.indices {
+            if let orig = origComps[updated.components[i].id] {
+                updated.components[i].position = GridPoint(x: orig.x + dx, y: orig.y + dy)
+            }
+        }
+        for i in updated.breadboards.indices {
+            if let orig = origBBs[updated.breadboards[i].id] {
+                updated.breadboards[i].position = GridPoint(x: orig.x + dx, y: orig.y + dy)
+            }
+        }
+        if !didRecordUndoForDrag {
+            callbacks.onBeginUndoGroup?()
+            didRecordUndoForDrag = true
+        }
+        document = updated
+        callbacks.onDocumentChange(updated, false)
+    }
+
+    private func isEndpoint(
+        _ endpoint: PinEndpoint,
+        inComponents compIDs: Set<UUID>,
+        breadboards bbIDs: Set<UUID>
+    ) -> Bool {
+        switch endpoint {
+        case .componentPin(let compID, _): return compIDs.contains(compID)
+        case .breadboardHole(let bbID, _): return bbIDs.contains(bbID)
+        case .gridJunction: return false
+        }
+    }
+
+    private func applyEndpointPreviewOffset(
+        _ offset: CGPoint,
+        atStart: Bool,
+        style: WireRoutingStyle,
+        to points: inout [CGPoint]
+    ) {
+        guard !points.isEmpty else { return }
+        if atStart {
+            if style == .orthogonal && points.count >= 3 {
+                let firstVert = abs(points[1].x - points[0].x) < 0.5
+                points[0].x += offset.x
+                points[0].y += offset.y
+                if firstVert {
+                    points[1].x += offset.x
+                } else {
+                    points[1].y += offset.y
+                }
+            } else {
+                points[0].x += offset.x
+                points[0].y += offset.y
+            }
+        } else {
+            let last = points.count - 1
+            if style == .orthogonal && points.count >= 3 {
+                let lastVert = abs(points[last].x - points[last - 1].x) < 0.5
+                points[last].x += offset.x
+                points[last].y += offset.y
+                if lastVert {
+                    points[last - 1].x += offset.x
+                } else {
+                    points[last - 1].y += offset.y
+                }
+            } else {
+                points[last].x += offset.x
+                points[last].y += offset.y
+            }
+        }
+    }
+
+    private func updateWiringPreviewEndpoint(at wp: CGPoint) {
+        if let pinHit = hitTestPin(worldPoint: wp) {
+            wiringPreviewEndpoint = .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id)
+        } else if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
+            wiringPreviewEndpoint = .breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id)
+        } else {
+            wiringPreviewEndpoint = nil
+        }
     }
 
     // MARK: - Interactive Controls & Mutations
@@ -1212,36 +1585,23 @@ public final class CircuitCanvasNSView: NSView {
 
         case .fuse:
             let blown = comp.boolProperty("blown", default: false)
-            if blown {
+            let telemetryBlown = snapshot.componentTelemetry[comp.id]?.isBlown == true
+            if blown || telemetryBlown {
                 triggerToggle(compID: comp.id, propertyKey: "blown", fallbackValue: .bool(false))
             }
 
         case .dipSwitch4:
-            let localX = (worldPoint.x - comp.position.toCanvasPoint().x) / ComponentRenderer.pitch
+            let localPt = worldToLocal(worldPoint, origin: comp.position.toCanvasPoint(), rotation: comp.rotation)
+            let localX = localPt.x / ComponentRenderer.pitch
             let swIndex = max(1, min(4, Int(localX.rounded())))
             let key = "sw\(swIndex)"
             let next = !comp.boolProperty(key, default: swIndex == 1)
             triggerToggle(compID: comp.id, propertyKey: key, fallbackValue: .bool(next))
 
         case .raspberryPiHeader, .raspberryPiPico:
-            // Find nearest GPIO pin dot/label inside body
-            let hitPin = desc.pins
-                .filter { $0.role == .gpio }
-                .min { a, b in
-                    let pa = comp.worldPosition(for: a).toCanvasPoint()
-                    let pb = comp.worldPosition(for: b).toCanvasPoint()
-                    return hypot(worldPoint.x - pa.x, worldPoint.y - pa.y) < hypot(worldPoint.x - pb.x, worldPoint.y - pb.y)
-                }
-            if let gpio = hitPin {
-                let p = comp.worldPosition(for: gpio).toCanvasPoint()
-                if hypot(worldPoint.x - p.x, worldPoint.y - p.y) < 34 {
-                    let key = "mode_\(gpio.id)"
-                    let curr = comp.stringProperty(key, default: "LOW")
-                    let order = ["LOW", "HIGH", "BLINK", "INPUT"]
-                    let next = order[((order.firstIndex(of: curr) ?? 0) + 1) % order.count]
-                    triggerToggle(compID: comp.id, propertyKey: key, fallbackValue: .string(next))
-                }
-            }
+            // GPIO indicator dots are hit-tested tightly on mouseDown before pin hit-testing;
+            // body clicks select/drag the board without mutating GPIO states.
+            break
 
         default:
             break

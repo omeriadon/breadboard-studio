@@ -28,15 +28,15 @@ public struct InspectorSidebarView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let comp = viewModel.singleSelectedComponent {
-                        ComponentInspectorContent(viewModel: viewModel, component: comp)
+                        ComponentInspectorContent(viewModel: viewModel, simulationStore: viewModel.simulationStore, component: comp)
                     } else if let bb = viewModel.singleSelectedBreadboard {
                         BreadboardInspectorContent(viewModel: viewModel, breadboard: bb)
                     } else if let wire = viewModel.singleSelectedWire {
-                        WireInspectorContent(viewModel: viewModel, wire: wire)
+                        WireInspectorContent(viewModel: viewModel, simulationStore: viewModel.simulationStore, wire: wire)
                     } else if !viewModel.selection.isEmpty {
                         MultiSelectionInspectorContent(viewModel: viewModel)
                     } else {
-                        CircuitOverviewInspectorContent(viewModel: viewModel)
+                        CircuitOverviewInspectorContent(viewModel: viewModel, simulationStore: viewModel.simulationStore)
                     }
                 }
                 .padding(14)
@@ -66,6 +66,7 @@ public struct InspectorSidebarView: View {
 
 private struct ComponentInspectorContent: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var simulationStore: SimulationStore
     let component: ComponentInstance
     @State private var labelDraft: String = ""
 
@@ -74,7 +75,7 @@ private struct ComponentInspectorContent: View {
     }
 
     private var telemetry: ComponentTelemetry? {
-        viewModel.snapshot.componentTelemetry[component.id]
+        simulationStore.snapshot.componentTelemetry[component.id]
     }
 
     var body: some View {
@@ -174,7 +175,8 @@ private struct ComponentInspectorContent: View {
                             ForEach(visibleProps) { prop in
                                 DynamicPropertyRow(
                                     spec: prop,
-                                    value: component.properties[prop.key] ?? prop.defaultValue
+                                    value: component.properties[prop.key] ?? prop.defaultValue,
+                                    onBeginEditing: { viewModel.beginUndoGroup() }
                                 ) { newValue, recordUndo in
                                     viewModel.updateComponentProperty(
                                         componentID: component.id,
@@ -354,6 +356,7 @@ private struct LiveTelemetryCard: View {
 private struct DynamicPropertyRow: View {
     let spec: PropertySpec
     let value: PropertyValue
+    let onBeginEditing: () -> Void
     let onChange: (PropertyValue, Bool) -> Void
 
     var body: some View {
@@ -391,7 +394,10 @@ private struct DynamicPropertyRow: View {
                         get: { min(max(current, minVal), maxVal) },
                         set: { onChange(.double($0), false) }
                     ),
-                    in: minVal...maxVal
+                    in: minVal...maxVal,
+                    onEditingChanged: { editing in
+                        if editing { onBeginEditing() }
+                    }
                 )
                 .tint(StudioTheme.xcodeBlue)
             }
@@ -657,11 +663,12 @@ private struct BreadboardInspectorContent: View {
 
 private struct WireInspectorContent: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var simulationStore: SimulationStore
     let wire: Wire
     @State private var labelDraft: String = ""
 
     private var telemetry: WireTelemetry? {
-        viewModel.snapshot.wireTelemetry[wire.id]
+        simulationStore.snapshot.wireTelemetry[wire.id]
     }
 
     var body: some View {
@@ -845,6 +852,7 @@ private struct MultiSelectionInspectorContent: View {
 
 private struct CircuitOverviewInspectorContent: View {
     @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var simulationStore: SimulationStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -884,13 +892,13 @@ private struct CircuitOverviewInspectorContent: View {
 
             InspectorSectionCard(title: "Live Statistics", systemImage: "waveform.path.ecg") {
                 VStack(spacing: 7) {
-                    statRow("Total Power", EngineeringFormatter.format(viewModel.snapshot.totalPowerWatts, unit: "W"), highlight: true)
+                    statRow("Total Power", EngineeringFormatter.format(simulationStore.snapshot.totalPowerWatts, unit: "W"), highlight: true)
                     statRow("Components", "\(viewModel.document.components.count)")
                     statRow("Breadboards", "\(viewModel.document.breadboards.count)")
                     statRow("Wires", "\(viewModel.document.wires.count)")
                     statRow("Custom ICs", "\(viewModel.document.subcircuits.count)")
-                    statRow("Solver", viewModel.snapshot.isConverged ? "Converged" : "Approximated",
-                            color: viewModel.snapshot.isConverged ? .green : .orange)
+                    statRow("Solver", simulationStore.snapshot.isConverged ? "Converged" : "Approximated",
+                            color: simulationStore.snapshot.isConverged ? .green : .orange)
                 }
             }
 

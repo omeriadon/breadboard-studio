@@ -3,6 +3,13 @@ import CircuitCanvas
 import SwiftUI
 
 final class BreadboardStudioAppDelegate: NSObject, NSApplicationDelegate {
+    weak var viewModel: StudioViewModel?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let proceed = viewModel?.confirmDiscardIfNeeded(actionTitle: "quitting") ?? true
+        return proceed ? .terminateNow : .terminateCancel
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -24,6 +31,8 @@ struct BreadboardStudioApp: App {
                 .tint(StudioTheme.xcodeBlue)
                 .frame(minWidth: 1040, minHeight: 680)
                 .onOpenURL { viewModel.openDocument(at: $0) }
+                .background(WindowCloseGuard(viewModel: viewModel))
+                .onAppear { appDelegate.viewModel = viewModel }
         }
         .defaultSize(width: 1380, height: 860)
         .commands {
@@ -67,23 +76,38 @@ struct BreadboardStudioApp: App {
 
             // Edit Menu
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo") { viewModel.undo() }
-                    .keyboardShortcut("z", modifiers: .command)
-                    .disabled(!viewModel.canUndo)
+                // Not disabled when history is empty: that would also kill undo in text fields.
+                Button("Undo") {
+                    if isEditingText { sendToTextEditor(Selector(("undo:"))) } else { viewModel.undo() }
+                }
+                .keyboardShortcut("z", modifiers: .command)
 
-                Button("Redo") { viewModel.redo() }
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
-                    .disabled(!viewModel.canRedo)
+                Button("Redo") {
+                    if isEditingText { sendToTextEditor(Selector(("redo:"))) } else { viewModel.redo() }
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
             }
 
             CommandGroup(replacing: .pasteboard) {
-                Button("Copy") { viewModel.copySelected() }
-                    .keyboardShortcut("c", modifiers: .command)
-                    .disabled(!viewModel.hasSelection)
+                // Cut/Copy/Paste/Select All stay enabled so text fields can always use them.
+                Button("Cut") {
+                    if isEditingText {
+                        sendToTextEditor(#selector(NSText.cut(_:)))
+                    } else {
+                        viewModel.cutSelected()
+                    }
+                }
+                .keyboardShortcut("x", modifiers: .command)
 
-                Button("Paste") { viewModel.pasteClipboard() }
-                    .keyboardShortcut("v", modifiers: .command)
-                    .disabled(!viewModel.hasClipboard)
+                Button("Copy") {
+                    if isEditingText { sendToTextEditor(#selector(NSText.copy(_:))) } else { viewModel.copySelected() }
+                }
+                .keyboardShortcut("c", modifiers: .command)
+
+                Button("Paste") {
+                    if isEditingText { sendToTextEditor(#selector(NSText.paste(_:))) } else { viewModel.pasteClipboard() }
+                }
+                .keyboardShortcut("v", modifiers: .command)
 
                 Button("Duplicate") { viewModel.duplicateSelected() }
                     .keyboardShortcut("d", modifiers: .command)
@@ -99,14 +123,23 @@ struct BreadboardStudioApp: App {
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(viewModel.selection.componentIDs.isEmpty)
 
-                Button("Delete") { viewModel.deleteSelected() }
-                    .keyboardShortcut(.delete, modifiers: [])
-                    .disabled(!viewModel.hasSelection)
+                // Bare Delete is handled by the canvas when it has focus.
+                Button("Delete") {
+                    if isEditingText {
+                        sendToTextEditor(#selector(NSResponder.deleteToBeginningOfLine(_:)))
+                    } else {
+                        viewModel.deleteSelected()
+                    }
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(!viewModel.hasSelection)
 
                 Divider()
 
-                Button("Select All") { viewModel.selectAll() }
-                    .keyboardShortcut("a", modifiers: .command)
+                Button("Select All") {
+                    if isEditingText { sendToTextEditor(#selector(NSText.selectAll(_:))) } else { viewModel.selectAll() }
+                }
+                .keyboardShortcut("a", modifiers: .command)
             }
 
             // Simulation Menu
@@ -114,7 +147,7 @@ struct BreadboardStudioApp: App {
                 Button(viewModel.isSimulating ? "Pause Simulation" : "Run Simulation") {
                     viewModel.toggleSimulation()
                 }
-                .keyboardShortcut(.space, modifiers: .command)
+                .keyboardShortcut("p", modifiers: .command)
 
                 Button("Step Once") {
                     viewModel.stepOnce()
@@ -156,6 +189,63 @@ struct BreadboardStudioApp: App {
                 Toggle("Show Oscilloscope Drawer", isOn: $viewModel.showOscilloscopeDrawer)
                     .keyboardShortcut("o", modifiers: [.command, .option])
             }
+        }
+    }
+
+    /// True while a text field or editor (including a field editor in a sheet) has focus.
+    private var isEditingText: Bool {
+        NSApp.keyWindow?.firstResponder is NSTextView
+    }
+
+    private func sendToTextEditor(_ action: Selector) {
+        NSApp.sendAction(action, to: nil, from: nil)
+    }
+}
+
+/// Asks about unsaved changes before the window closes. Without this the window is already
+/// gone by the time `applicationShouldTerminate` can offer Cancel.
+private struct WindowCloseGuard: NSViewRepresentable {
+    let viewModel: StudioViewModel
+
+    func makeCoordinator() -> Proxy { Proxy() }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = ProbeView()
+        view.proxy = context.coordinator
+        context.coordinator.viewModel = viewModel
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class ProbeView: NSView {
+        var proxy: Proxy?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, let proxy, window.delegate !== proxy else { return }
+            proxy.original = window.delegate
+            window.delegate = proxy
+        }
+    }
+
+    /// Intercepts `windowShouldClose` and forwards everything else to SwiftUI's own delegate.
+    final class Proxy: NSObject, NSWindowDelegate {
+        weak var viewModel: StudioViewModel?
+        // Only touched on the main thread, as window delegate calls are.
+        nonisolated(unsafe) weak var original: (any NSWindowDelegate)?
+
+        func windowShouldClose(_ sender: NSWindow) -> Bool {
+            guard viewModel?.confirmDiscardIfNeeded(actionTitle: "closing") ?? true else { return false }
+            return original?.windowShouldClose?(sender) ?? true
+        }
+
+        override func responds(to aSelector: Selector!) -> Bool {
+            super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
+        }
+
+        override func forwardingTarget(for aSelector: Selector!) -> Any? {
+            original
         }
     }
 }
