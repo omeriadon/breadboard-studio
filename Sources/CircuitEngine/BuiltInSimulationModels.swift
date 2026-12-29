@@ -542,6 +542,9 @@ struct RaspberryPiModel: ComponentSimulationModel {
             if let pin = rail3V3(c.descriptor).first { c.source(pin, ground, volts: 3.3, ohms: 0.1) }
             if let pin = rail5V(c.descriptor).first { c.source(pin, ground, volts: 5, ohms: 0.1) }
         }
+        if powered && BoardScriptEngine.drive(&c, ground: ground, logicVoltage: 3.3) {
+            return
+        }
         for gpio in pins(c.descriptor, .gpio) {
             let mode = powered ? c.string("mode_\(gpio)", "LOW") : "INPUT"
             switch mode {
@@ -569,6 +572,10 @@ struct RaspberryPiModel: ComponentSimulationModel {
         }
         t.voltageDrop = rail3V3(c.descriptor).first.map { c.voltage($0, ground) } ?? 0
         return t
+    }
+
+    func problems(_ c: StampContext) -> [String] {
+        BoardScriptEngine.problems(in: BoardScriptEngine.source(c), descriptor: c.descriptor)
     }
 }
 

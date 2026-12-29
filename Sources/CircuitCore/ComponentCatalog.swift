@@ -724,6 +724,9 @@ public struct BuiltInBoardsPack: ComponentPack {
             }
         }
 
+        rpiProps += BoardScript.properties
+        picoProps += BoardScript.properties
+
         return [
             ComponentDescriptor(
                 typeID: "raspberry_pi_4",

@@ -136,6 +136,9 @@ public final class CircuitSimulator {
             if model.isPowerSource { totalPower += max(reading.power, 0) }
             if model.modelID == "oscilloscope_probe" { probes[flat.ownerID] = reading.voltageDrop }
             report(reading, for: flat, model: model, into: &diagnostics)
+            for problem in model.problems(elements[i].context) {
+                diagnostics.append(.make(.warning, "\(flat.instance.label): \(problem).", flat.ownerID))
+            }
 
             if flat.ownerID == flat.instance.id {
                 telemetry[flat.ownerID] = reading

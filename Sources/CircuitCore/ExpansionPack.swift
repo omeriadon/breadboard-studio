@@ -135,6 +135,7 @@ public struct ExpansionBoardsSensorsPack: ComponentPack {
             }
         }
 
+        properties += BoardScript.properties
         return ComponentDescriptor(
             typeID: typeID,
             displayName: displayName,

@@ -69,6 +69,9 @@ struct DevelopmentBoardModel: ComponentSimulationModel {
                 c.source(pin, ground, volts: 5.0, ohms: 0.1)
             }
         }
+        if powered && BoardScriptEngine.drive(&c, ground: ground, logicVoltage: logicVoltage) {
+            return
+        }
         for gpio in pins(c.descriptor, .gpio) {
             let mode = powered ? c.string("mode_\(gpio)", "LOW") : "INPUT"
             switch mode {
@@ -103,6 +106,10 @@ struct DevelopmentBoardModel: ComponentSimulationModel {
         t.isOvercurrent = pins(c.descriptor, .gpio).contains { abs(c.pinCurrent($0)) > pinCurrentLimit }
         t.voltageDrop = rails.last.map { c.voltage($0, ground) } ?? 0
         return t
+    }
+
+    func problems(_ c: StampContext) -> [String] {
+        BoardScriptEngine.problems(in: BoardScriptEngine.source(c), descriptor: c.descriptor)
     }
 }
 

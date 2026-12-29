@@ -100,6 +100,8 @@ public enum PropertyControlKind: Hashable, Codable, Sendable {
     case toggle
     case picker(options: [String])
     case text
+    /// Multi-line monospaced text.
+    case code
 }
 
 public struct PropertySpec: Hashable, Codable, Sendable, Identifiable {
