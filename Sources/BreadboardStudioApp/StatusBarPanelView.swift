@@ -53,7 +53,11 @@ final class StatusBarPanelView: FlippedView {
         message.stringValue = viewModel.hoveredStatus ?? (viewModel.hasUnsavedChanges ? "\(name) — Edited" : name)
         message.textColor = viewModel.hoveredStatus == nil ? .secondaryLabelColor : .labelColor
         cursor.stringValue = viewModel.cursorLocationText ?? ""
-        cursor.isHidden = viewModel.cursorLocationText == nil
+        // Over a tie point the hover status repeats the cursor location; show it once.
+        let plain = { (text: String) in text.filter { $0.isLetter || $0.isNumber } }
+        cursor.isHidden = viewModel.cursorLocationText.map { location in
+            viewModel.hoveredStatus.map { plain($0) == plain(location) } ?? false
+        } ?? true
 
         let color: NSColor
         if !viewModel.isSimulating {

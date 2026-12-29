@@ -142,6 +142,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         canvas.leftSidebarInset = leftWidth > 0 ? leftWidth + 16 : 0
         canvas.rightSidebarInset = rightWidth > 0 ? rightWidth + 16 : 0
 
+        canvas.bottomPanelInset = viewModel.showOscilloscopeDrawer ? 213 : 0
+
         libraryGlass.frame = NSRect(x: inset, y: top, width: leftWidth, height: height)
         inspectorGlass.frame = NSRect(x: bounds.width - inset - rightWidth, y: top, width: rightWidth, height: height)
         leftHandle.frame = NSRect(x: libraryGlass.frame.maxX - 2, y: top, width: 10, height: height)

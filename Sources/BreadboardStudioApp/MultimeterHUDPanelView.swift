@@ -93,6 +93,7 @@ final class MultimeterHUDPanelView: FlippedView {
         blackButton.image = dotImage(.black)
         for button in [redButton!, blackButton!] {
             button.imagePosition = .imageLeading
+            button.imageHugsTitle = true
             button.setButtonType(.pushOnPushOff)
         }
         swapButton = ActionButton("Swap", symbol: "arrow.left.arrow.right") { [weak viewModel] in viewModel?.swapProbes() }

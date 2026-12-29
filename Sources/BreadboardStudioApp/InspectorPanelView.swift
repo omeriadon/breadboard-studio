@@ -24,7 +24,7 @@ final class InspectorPanelView: FlippedView {
         let titles = UI.stack([titleLabel, subtitleLabel], .vertical, spacing: 1)
         titles.setContentHuggingPriority(.init(1), for: .horizontal)
         actions.setHuggingPriority(.required, for: .horizontal)
-        let header = UI.stack([titles, actions], insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 8))
+        let header = UI.stack([titles, UI.spacer(), actions], insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 8))
         header.heightAnchor.constraint(equalToConstant: 46).isActive = true
 
         scroll = UI.scroll(body_)

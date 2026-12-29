@@ -69,8 +69,8 @@ final class OscilloscopeDrawerPanelView: FlippedView, NSTableViewDataSource, NST
         }
         let empty = UI.stack([
             UI.image("waveform.path.ecg", size: 26),
-            UI.label("No oscilloscope probes placed yet", size: 13, weight: .semibold),
-            UI.label("Add an Oscilloscope Probe and wire it to any node to plot live waveforms.", size: 11.5, color: .secondaryLabelColor),
+            fullWidthLabel("No oscilloscope probes placed yet", size: 13, weight: .semibold),
+            fullWidthLabel("Add an Oscilloscope Probe and wire it to any node to plot live waveforms.", size: 11.5, color: .secondaryLabelColor),
             add,
         ], .vertical, spacing: 8, alignment: .centerX)
         emptyScope = centred(empty)
@@ -107,6 +107,13 @@ final class OscilloscopeDrawerPanelView: FlippedView, NSTableViewDataSource, NST
         UI.pin(UI.column([header, UI.divider(), content], spacing: 0), to: self)
     }
 
+    /// A label that keeps its full text, truncating only when the drawer itself is too narrow.
+    private func fullWidthLabel(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = .labelColor) -> NSTextField {
+        let label = UI.label(text, size: size, weight: weight, color: color)
+        label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        return label
+    }
+
     private func centred(_ view: NSView) -> NSView {
         let container = NSView()
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -114,6 +121,7 @@ final class OscilloscopeDrawerPanelView: FlippedView, NSTableViewDataSource, NST
         NSLayoutConstraint.activate([
             view.centerXAnchor.constraint(equalTo: container.centerXAnchor),
             view.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            view.widthAnchor.constraint(lessThanOrEqualTo: container.widthAnchor, constant: -24),
         ])
         return container
     }

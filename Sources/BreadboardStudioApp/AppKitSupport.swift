@@ -47,6 +47,7 @@ class ActionButton: NSButton {
         if let symbol {
             image = StudioTheme.symbol(symbol, size: 11, description: title)
             imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+            imageHugsTitle = true
         }
         self.handler = handler
         target = self

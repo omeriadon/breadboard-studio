@@ -19,7 +19,15 @@ swift build -c release
 
 rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$RESOURCES"
-cp "$(swift build -c release --show-bin-path)/BreadboardStudio" "$CONTENTS/MacOS/BreadboardStudio"
+BIN="$(swift build -c release --show-bin-path)"
+cp "$BIN/BreadboardStudio" "$CONTENTS/MacOS/BreadboardStudio"
+
+# SFGiant is a dynamic framework, and its baked symbols live in a resource bundle
+# that Bundle.module looks up in Contents/Resources. Without either, the app dies.
+mkdir -p "$CONTENTS/Frameworks"
+ditto "$BIN/SFGiant.framework" "$CONTENTS/Frameworks/SFGiant.framework"
+install_name_tool -add_rpath @executable_path/../Frameworks "$CONTENTS/MacOS/BreadboardStudio"
+ditto "$BIN/BreadboardStudio_BreadboardStudioApp.bundle" "$RESOURCES/BreadboardStudio_BreadboardStudioApp.bundle"
 
 # Compile the Liquid Glass Icon Composer bundle (Assets.car + .icns).
 rm -f "$ICON_PLIST"

@@ -93,6 +93,10 @@ public final class CircuitCanvasNSView: NSView {
 
     public var leftSidebarInset: CGFloat = 0
     public var rightSidebarInset: CGFloat = 0
+    /// Height covered by bottom panels (the oscilloscope drawer); the mini-map sits above it.
+    public var bottomPanelInset: CGFloat = 0 {
+        didSet { if bottomPanelInset != oldValue { needsDisplay = true } }
+    }
 
     // MARK: - Viewport Transform
 
@@ -1418,7 +1422,7 @@ public final class CircuitCanvasNSView: NSView {
         let width: CGFloat = 160
         let height: CGFloat = 104
         let x = bounds.maxX - rightSidebarInset - 14 - width
-        let y = bounds.maxY - 50 - height
+        let y = bounds.maxY - 50 - bottomPanelInset - height
         guard x >= leftSidebarInset + 8, y >= bounds.minY + 8 else { return nil }
         return CGRect(x: x, y: y, width: width, height: height)
     }
@@ -1463,7 +1467,7 @@ public final class CircuitCanvasNSView: NSView {
         let visibleMaxX = bounds.maxX - rightSidebarInset
         let visibleCenterView = CGPoint(
             x: (visibleMinX + visibleMaxX) * 0.5,
-            y: bounds.midY
+            y: bounds.midY - bottomPanelInset * 0.5
         )
         panOffset = CGPoint(
             x: visibleCenterView.x - targetWorld.x * zoom,
@@ -1603,16 +1607,19 @@ public final class CircuitCanvasNSView: NSView {
         let visMinX = bounds.minX + leftSidebarInset
         let visMaxX = max(visMinX + 1, bounds.maxX - rightSidebarInset)
         let visTL = viewToWorld(CGPoint(x: visMinX, y: bounds.minY))
-        let visBR = viewToWorld(CGPoint(x: visMaxX, y: bounds.maxY))
+        let visMaxY = bounds.maxY - bottomPanelInset
+        let visBR = viewToWorld(CGPoint(x: visMaxX, y: visMaxY))
         let visWorld = CGRect(x: visTL.x, y: visTL.y, width: visBR.x - visTL.x, height: visBR.y - visTL.y)
-        let vpRect = tf.worldRectToMap(visWorld)
+        // Keep the frame inside the card so it always reads as a closed rectangle,
+        // not a lone edge when the visible area is larger than the map.
+        let vpRect = tf.worldRectToMap(visWorld).intersection(mapRect.insetBy(dx: 3, dy: 3))
         let vpPath = CGPath(roundedRect: vpRect, cornerWidth: 2, cornerHeight: 2, transform: nil)
         ctx.addPath(vpPath)
         ctx.setFillColor(theme.accentBlue.copy(alpha: 0.14) ?? theme.selectionFill)
         ctx.fillPath()
         ctx.addPath(vpPath)
-        ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.90) ?? theme.accentBlue)
-        ctx.setLineWidth(1.35)
+        ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.60) ?? theme.accentBlue)
+        ctx.setLineWidth(1.0)
         ctx.strokePath()
 
         ctx.restoreGState()
