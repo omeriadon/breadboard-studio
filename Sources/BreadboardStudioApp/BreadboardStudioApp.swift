@@ -36,7 +36,7 @@ struct BreadboardStudioApp: App {
                 .background(WindowCloseGuard(viewModel: viewModel))
                 .onAppear { appDelegate.viewModel = viewModel }
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified)
         .defaultSize(width: 1380, height: 860)
         .commands {
             // File Menu

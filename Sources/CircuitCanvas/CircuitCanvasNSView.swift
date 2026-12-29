@@ -78,6 +78,9 @@ public final class CircuitCanvasNSView: NSView {
 
     public var onZoomChange: ((CGFloat) -> Void)?
 
+    public var leftSidebarInset: CGFloat = 0
+    public var rightSidebarInset: CGFloat = 0
+
     // MARK: - Viewport Transform
 
     private(set) var zoom: CGFloat = 1.0 {
@@ -126,6 +129,7 @@ public final class CircuitCanvasNSView: NSView {
     }
     private var dragMode: DragMode = .none
     private var didRecordUndoForDrag = false
+    private var isDragOverSidebar = false
     private var isSpaceHeld = false
 
     // Wiring state
@@ -277,6 +281,12 @@ public final class CircuitCanvasNSView: NSView {
         GridPoint.fromCanvasPoint(worldPoint)
     }
 
+    private func isPointInSidebarExclusion(_ viewPoint: NSPoint) -> Bool {
+        if leftSidebarInset > 0 && viewPoint.x < leftSidebarInset { return true }
+        if rightSidebarInset > 0 && viewPoint.x > bounds.width - rightSidebarInset { return true }
+        return false
+    }
+
     // MARK: - Public Viewport Controls
 
     public func zoomBy(factor: CGFloat, anchorViewPoint: CGPoint? = nil) {
@@ -361,14 +371,26 @@ public final class CircuitCanvasNSView: NSView {
         let alignedPoints = computeAlignedBreadboardPoints()
 
         // Active unsnapped drag preview offset (when displayOptions.snapToGrid == false)
+        let movingCompIDs: Set<UUID>
+        let movingBBIDs: Set<UUID>
         let freeMovingComps: Set<UUID>
         let freeMovingBBs: Set<UUID>
         let freeDragOffset: CGPoint
-        if case .moving(_, _, let origComps, let origBBs, let offset, _) = dragMode, offset != .zero {
-            freeMovingComps = Set(origComps.keys)
-            freeMovingBBs = Set(origBBs.keys)
-            freeDragOffset = offset
+        if case .moving(_, _, let origComps, let origBBs, let offset, _) = dragMode {
+            movingCompIDs = Set(origComps.keys)
+            movingBBIDs = Set(origBBs.keys)
+            if offset != .zero {
+                freeMovingComps = movingCompIDs
+                freeMovingBBs = movingBBIDs
+                freeDragOffset = offset
+            } else {
+                freeMovingComps = []
+                freeMovingBBs = []
+                freeDragOffset = .zero
+            }
         } else {
+            movingCompIDs = []
+            movingBBIDs = []
             freeMovingComps = []
             freeMovingBBs = []
             freeDragOffset = .zero
@@ -383,9 +405,15 @@ public final class CircuitCanvasNSView: NSView {
                 stripIDs = []
             }
             let bbOffset = freeMovingBBs.contains(bb.id) ? freeDragOffset : .zero
-            if bbOffset != .zero {
+            let dimForCancel = isDragOverSidebar && movingBBIDs.contains(bb.id)
+            if bbOffset != .zero || dimForCancel {
                 ctx.saveGState()
-                ctx.translateBy(x: bbOffset.x, y: bbOffset.y)
+                if bbOffset != .zero {
+                    ctx.translateBy(x: bbOffset.x, y: bbOffset.y)
+                }
+                if dimForCancel {
+                    ctx.setAlpha(0.55)
+                }
             }
             ComponentRenderer.drawBreadboard(
                 bb,
@@ -400,7 +428,7 @@ public final class CircuitCanvasNSView: NSView {
                 isSimulating: simActive,
                 renderStyle: renderStyle
             )
-            if bbOffset != .zero {
+            if bbOffset != .zero || dimForCancel {
                 ctx.restoreGState()
             }
         }
@@ -450,6 +478,7 @@ public final class CircuitCanvasNSView: NSView {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             let hPin = (hoveredPin?.componentID == comp.id) ? hoveredPin?.pinID : nil
             let compOffset = freeMovingComps.contains(comp.id) ? freeDragOffset : .zero
+            let dimForCancel = isDragOverSidebar && movingCompIDs.contains(comp.id)
             if compOffset != .zero {
                 ctx.saveGState()
                 ctx.translateBy(x: compOffset.x, y: compOffset.y)
@@ -469,6 +498,7 @@ public final class CircuitCanvasNSView: NSView {
                 hoveredPinID: hPin,
                 connectedEndpoints: connectedEndpoints,
                 animationPhase: animationPhase,
+                ghostAlpha: dimForCancel ? 0.55 : 1.0,
                 isSimulating: simActive,
                 renderStyle: renderStyle
             )
@@ -517,56 +547,7 @@ public final class CircuitCanvasNSView: NSView {
         }
 
         // 6. Drag-and-drop ghost preview from sidebar
-        if let payload = activeDropPayload, let gridPt = activeDropGridPoint {
-            let ghostOffset: CGPoint
-            if !displayOptions.snapToGrid, let worldPt = activeDropWorldPoint {
-                let snappedPt = gridPt.toCanvasPoint()
-                ghostOffset = CGPoint(x: worldPt.x - snappedPt.x, y: worldPt.y - snappedPt.y)
-            } else {
-                ghostOffset = .zero
-            }
-            ctx.saveGState()
-            if ghostOffset != .zero {
-                ctx.translateBy(x: ghostOffset.x, y: ghostOffset.y)
-            }
-            switch payload {
-            case .component(let typeID):
-                if let desc = document.descriptor(for: typeID) {
-                    let ghost = ComponentInstance(
-                        typeID: typeID,
-                        label: desc.shortPrefix,
-                        position: gridPt,
-                        properties: desc.defaultPropertyMap
-                    )
-                    ComponentRenderer.drawComponent(
-                        ghost,
-                        descriptor: desc,
-                        telemetry: nil,
-                        in: ctx,
-                        theme: theme,
-                        showPinLabels: false,
-                        showReferenceDesignators: displayOptions.showReferenceDesignators,
-                        showComponentValues: displayOptions.showComponentValues,
-                        ghostAlpha: 0.62,
-                        isSimulating: false,
-                        renderStyle: renderStyle
-                    )
-                }
-            case .breadboard(let kind):
-                let ghost = BreadboardInstance(kind: kind, label: kind.shortName, position: gridPt)
-                ctx.setAlpha(0.55)
-                ComponentRenderer.drawBreadboard(
-                    ghost,
-                    in: ctx,
-                    theme: theme,
-                    isSelected: true,
-                    showReferenceDesignators: displayOptions.showReferenceDesignators,
-                    isSimulating: false,
-                    renderStyle: renderStyle
-                )
-            }
-            ctx.restoreGState()
-        }
+        drawDragPreview(in: ctx, theme: theme, renderStyle: renderStyle)
 
         // 7. Marquee box selection
         if case .marquee(let startW, let currW, _) = dragMode {
@@ -588,10 +569,105 @@ public final class CircuitCanvasNSView: NSView {
 
         ctx.restoreGState()
 
-        // 8. Hover tooltip pill in screen coordinates (always crisp at any zoom)
-        if displayOptions.showHoverTooltips, let tooltip = hoverTooltip, wiringStart == nil {
+        // 8. Status pill in screen coordinates (always crisp at any zoom)
+        if isDragOverSidebar {
+            drawCancelDragPill(in: ctx, theme: theme)
+        } else if displayOptions.showHoverTooltips, let tooltip = hoverTooltip, wiringStart == nil {
             drawTooltipPill(tooltip, in: ctx, theme: theme)
         }
+    }
+
+    private func drawDragPreview(in ctx: CGContext, theme: CanvasTheme, renderStyle: ComponentRenderStyle) {
+        guard let payload = activeDropPayload, let gridPt = activeDropGridPoint else { return }
+        let ghostOffset: CGPoint
+        if !displayOptions.snapToGrid, let worldPt = activeDropWorldPoint {
+            let snappedPt = gridPt.toCanvasPoint()
+            ghostOffset = CGPoint(x: worldPt.x - snappedPt.x, y: worldPt.y - snappedPt.y)
+        } else {
+            ghostOffset = .zero
+        }
+
+        let isSchematic = renderStyle == .schematic
+        let outlineStroke = theme.accentBlue.copy(alpha: 0.78) ?? theme.accentBlue
+        let outlineFill = theme.accentBlue.copy(alpha: 0.06) ?? theme.selectionFill
+
+        ctx.saveGState()
+        if ghostOffset != .zero {
+            ctx.translateBy(x: ghostOffset.x, y: ghostOffset.y)
+        }
+        switch payload {
+        case .component(let typeID):
+            if let desc = document.descriptor(for: typeID) {
+                let ghost = ComponentInstance(
+                    typeID: typeID,
+                    label: desc.shortPrefix,
+                    position: gridPt,
+                    properties: desc.defaultPropertyMap
+                )
+                let box = ComponentRenderer.componentWorldBounds(component: ghost, descriptor: desc).insetBy(dx: -6, dy: -6)
+                let boxPath = CGPath(roundedRect: box, cornerWidth: isSchematic ? 4 : 8, cornerHeight: isSchematic ? 4 : 8, transform: nil)
+                ctx.addPath(boxPath)
+                ctx.setFillColor(outlineFill)
+                ctx.fillPath()
+
+                ComponentRenderer.drawComponent(
+                    ghost,
+                    descriptor: desc,
+                    telemetry: nil,
+                    in: ctx,
+                    theme: theme,
+                    showPinLabels: displayOptions.showPinLabels,
+                    showReferenceDesignators: displayOptions.showReferenceDesignators,
+                    showComponentValues: displayOptions.showComponentValues,
+                    ghostAlpha: 0.85,
+                    isSimulating: false,
+                    renderStyle: renderStyle
+                )
+
+                ctx.addPath(boxPath)
+                ctx.setStrokeColor(outlineStroke)
+                ctx.setLineWidth(1.5 / zoom)
+                ctx.setLineDash(phase: 0, lengths: [5 / zoom, 3.5 / zoom])
+                ctx.strokePath()
+                ctx.setLineDash(phase: 0, lengths: [])
+            }
+        case .breadboard(let kind):
+            let ghost = BreadboardInstance(kind: kind, label: kind.shortName, position: gridPt)
+            let origin = gridPt.toCanvasPoint()
+            let pitch = CGFloat(CircuitMetrics.gridPitch)
+            let bodyRect = CGRect(
+                x: origin.x,
+                y: origin.y,
+                width: CGFloat(kind.spec.gridSize.width) * pitch,
+                height: CGFloat(kind.spec.gridSize.height) * pitch
+            )
+            let outlineRect = bodyRect.insetBy(dx: -5, dy: -5)
+            let outlinePath = CGPath(roundedRect: outlineRect, cornerWidth: isSchematic ? 7 : 12, cornerHeight: isSchematic ? 7 : 12, transform: nil)
+            ctx.addPath(outlinePath)
+            ctx.setFillColor(outlineFill)
+            ctx.fillPath()
+
+            ctx.saveGState()
+            ctx.setAlpha(0.85)
+            ComponentRenderer.drawBreadboard(
+                ghost,
+                in: ctx,
+                theme: theme,
+                isSelected: false,
+                showReferenceDesignators: displayOptions.showReferenceDesignators,
+                isSimulating: false,
+                renderStyle: renderStyle
+            )
+            ctx.restoreGState()
+
+            ctx.addPath(outlinePath)
+            ctx.setStrokeColor(outlineStroke)
+            ctx.setLineWidth(1.5 / zoom)
+            ctx.setLineDash(phase: 0, lengths: [6 / zoom, 4 / zoom])
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+        }
+        ctx.restoreGState()
     }
 
     private func drawGrid(in ctx: CGContext, theme: CanvasTheme) {
@@ -765,9 +841,59 @@ public final class CircuitCanvasNSView: NSView {
         ComponentRenderer.drawText(text, at: CGPoint(x: pillRect.midX, y: pillRect.midY), font: font, color: theme.textPrimary, in: ctx)
     }
 
+    private func drawCancelDragPill(in ctx: CGContext, theme: CanvasTheme) {
+        let text = "Release to cancel"
+        let font = ComponentRenderer.cachedMonospacedFont(size: 11.0, weight: .semibold)
+        let textColor = theme.isDark
+            ? CGColor(red: 1.0, green: 0.72, blue: 0.72, alpha: 1.0)
+            : CGColor(red: 0.72, green: 0.12, blue: 0.14, alpha: 1.0)
+        let nsColor = NSColor(cgColor: textColor) ?? .systemRed
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: nsColor]
+        let size = (text as NSString).size(withAttributes: attrs)
+        let pillW = size.width + 20
+        let pillH = size.height + 10
+        let cursorView = worldToView(hoverWorldPoint)
+
+        let minX = (leftSidebarInset > 0 ? leftSidebarInset : bounds.minX) + 10
+        let maxX = (rightSidebarInset > 0 ? bounds.maxX - rightSidebarInset : bounds.maxX) - pillW - 10
+        let x = maxX >= minX ? max(minX, min(maxX, cursorView.x - pillW / 2)) : minX
+        let y = max(bounds.minY + 12, min(bounds.maxY - pillH - 12, cursorView.y - pillH / 2))
+
+        let pillRect = CGRect(x: x, y: y, width: pillW, height: pillH)
+        let path = CGPath(roundedRect: pillRect, cornerWidth: pillH / 2, cornerHeight: pillH / 2, transform: nil)
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 8, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25))
+        ctx.addPath(path)
+        ctx.setFillColor(
+            theme.isDark
+                ? CGColor(red: 0.22, green: 0.08, blue: 0.09, alpha: 0.94)
+                : CGColor(red: 1.0, green: 0.94, blue: 0.94, alpha: 0.96)
+        )
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.addPath(path)
+        ctx.setStrokeColor(
+            theme.isDark
+                ? CGColor(red: 0.95, green: 0.36, blue: 0.38, alpha: 0.72)
+                : CGColor(red: 0.85, green: 0.20, blue: 0.22, alpha: 0.55)
+        )
+        ctx.setLineWidth(1.0)
+        ctx.strokePath()
+
+        ComponentRenderer.drawText(
+            text,
+            at: CGPoint(x: pillRect.midX, y: pillRect.midY),
+            font: font,
+            color: textColor,
+            in: ctx
+        )
+    }
+
     private func computeAlignedBreadboardPoints() -> Set<GridPoint> {
         var result = Set<GridPoint>()
-        guard !document.breadboards.isEmpty else { return result }
+        guard !document.breadboards.isEmpty, !isDragOverSidebar else { return result }
 
         var pinWorldPoints: [GridPoint] = []
         if case .moving = dragMode {
@@ -1162,6 +1288,7 @@ public final class CircuitCanvasNSView: NSView {
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         didRecordUndoForDrag = false
+        isDragOverSidebar = false
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
         hoverWorldPoint = wp
@@ -1332,6 +1459,7 @@ public final class CircuitCanvasNSView: NSView {
 
         case .moving(let startWorld, let startGrid, let origComps, let origBBs, _, let prevDidMove):
             applyMoveDrag(
+                toView: vp,
                 toWorld: wp,
                 startWorld: startWorld,
                 startGrid: startGrid,
@@ -1359,6 +1487,7 @@ public final class CircuitCanvasNSView: NSView {
                     didMove: false
                 )
                 applyMoveDrag(
+                    toView: vp,
                     toWorld: wp,
                     startWorld: startWorld,
                     startGrid: startGrid,
@@ -1374,11 +1503,13 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func mouseUp(with event: NSEvent) {
-        let wp = viewToWorld(eventViewPoint(event))
+        let vp = eventViewPoint(event)
+        let wp = viewToWorld(vp)
 
         defer {
             dragMode = .none
             didRecordUndoForDrag = false
+            isDragOverSidebar = false
             needsDisplay = true
         }
 
@@ -1405,7 +1536,13 @@ public final class CircuitCanvasNSView: NSView {
             NSCursor.pop()
 
         case .moving(_, _, let origComps, let origBBs, let freeOffset, let didMove):
-            if freeOffset != .zero {
+            if isPointInSidebarExclusion(vp) {
+                let restored = restoreOriginalPositions(origComps: origComps, origBBs: origBBs)
+                if restored != document {
+                    document = restored
+                }
+                callbacks.onDocumentChange(restored, false)
+            } else if freeOffset != .zero {
                 let pitch = CGFloat(CircuitMetrics.gridPitch)
                 let dx = Int((freeOffset.x / pitch).rounded())
                 let dy = Int((freeOffset.y / pitch).rounded())
@@ -1573,42 +1710,89 @@ public final class CircuitCanvasNSView: NSView {
 
     // MARK: - Drag and Drop Destination
 
-    public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard let payload = parseDropPayload(sender) else { return [] }
-        activeDropPayload = payload
-        let wp = viewToWorld(convert(sender.draggingLocation, from: nil))
-        activeDropWorldPoint = wp
-        activeDropGridPoint = snappedGridPoint(for: wp)
-        needsDisplay = true
-        return .copy
-    }
-
-    public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard activeDropPayload != nil else { return [] }
-        let wp = viewToWorld(convert(sender.draggingLocation, from: nil))
-        activeDropWorldPoint = wp
-        activeDropGridPoint = snappedGridPoint(for: wp)
-        needsDisplay = true
-        return .copy
-    }
-
-    public override func draggingExited(_ sender: NSDraggingInfo?) {
+    private func clearDropPreview() {
         activeDropPayload = nil
         activeDropGridPoint = nil
         activeDropWorldPoint = nil
         needsDisplay = true
     }
 
+    private func suppressSystemDragImage(for sender: NSDraggingInfo) {
+        sender.animatesToDestination = false
+        sender.enumerateDraggingItems(options: [], for: self, classes: [NSString.self], searchOptions: [:]) { item, _, _ in
+            item.setDraggingFrame(.zero, contents: nil)
+        }
+    }
+
+    private func centeredDropWorldPoint(for payload: DropPayload, cursorWorldPoint worldPt: CGPoint) -> CGPoint {
+        let pitch = CGFloat(CircuitMetrics.gridPitch)
+        switch payload {
+        case .component(let typeID):
+            guard let desc = document.descriptor(for: typeID) else { return worldPt }
+            return CGPoint(
+                x: worldPt.x - CGFloat(desc.bodySize.width) * pitch / 2.0,
+                y: worldPt.y - CGFloat(desc.bodySize.height) * pitch / 2.0
+            )
+        case .breadboard(let kind):
+            let spec = kind.spec
+            return CGPoint(
+                x: worldPt.x - CGFloat(spec.gridSize.width) * pitch / 2.0,
+                y: worldPt.y - CGFloat(spec.gridSize.height) * pitch / 2.0
+            )
+        }
+    }
+
+    public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let payload = parseDropPayload(sender) else { return [] }
+        let localPt = convert(sender.draggingLocation, from: nil)
+        if isPointInSidebarExclusion(localPt) {
+            clearDropPreview()
+            return []
+        }
+        suppressSystemDragImage(for: sender)
+        let wp = viewToWorld(localPt)
+        let centeredWorld = centeredDropWorldPoint(for: payload, cursorWorldPoint: wp)
+        activeDropPayload = payload
+        activeDropWorldPoint = centeredWorld
+        activeDropGridPoint = snappedGridPoint(for: centeredWorld)
+        needsDisplay = true
+        return .copy
+    }
+
+    public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let payload = activeDropPayload ?? parseDropPayload(sender) else { return [] }
+        let localPt = convert(sender.draggingLocation, from: nil)
+        if isPointInSidebarExclusion(localPt) {
+            clearDropPreview()
+            return []
+        }
+        suppressSystemDragImage(for: sender)
+        let wp = viewToWorld(localPt)
+        let centeredWorld = centeredDropWorldPoint(for: payload, cursorWorldPoint: wp)
+        activeDropPayload = payload
+        activeDropWorldPoint = centeredWorld
+        activeDropGridPoint = snappedGridPoint(for: centeredWorld)
+        needsDisplay = true
+        return .copy
+    }
+
+    public override func draggingExited(_ sender: NSDraggingInfo?) {
+        clearDropPreview()
+    }
+
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         defer {
-            activeDropPayload = nil
-            activeDropGridPoint = nil
-            activeDropWorldPoint = nil
-            needsDisplay = true
+            clearDropPreview()
         }
         guard let payload = parseDropPayload(sender) else { return false }
-        let wp = viewToWorld(convert(sender.draggingLocation, from: nil))
-        let gp = snappedGridPoint(for: wp)
+        let localPt = convert(sender.draggingLocation, from: nil)
+        if isPointInSidebarExclusion(localPt) {
+            clearDropPreview()
+            return false
+        }
+        let wp = viewToWorld(localPt)
+        let centeredWorld = centeredDropWorldPoint(for: payload, cursorWorldPoint: wp)
+        let gp = snappedGridPoint(for: centeredWorld)
         switch payload {
         case .component(let typeID):
             callbacks.onDropComponent(typeID, gp)
@@ -1663,6 +1847,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func applyMoveDrag(
+        toView vp: CGPoint,
         toWorld wp: CGPoint,
         startWorld: CGPoint,
         startGrid: GridPoint,
@@ -1670,11 +1855,43 @@ public final class CircuitCanvasNSView: NSView {
         origBBs: [UUID: GridPoint],
         prevDidMove: Bool
     ) {
+        if isPointInSidebarExclusion(vp) {
+            isDragOverSidebar = true
+            let restored = restoreOriginalPositions(origComps: origComps, origBBs: origBBs)
+            if restored != document {
+                document = restored
+                callbacks.onDocumentChange(restored, false)
+            }
+            dragMode = .moving(
+                startWorld: startWorld,
+                startGrid: startGrid,
+                originalComponents: origComps,
+                originalBreadboards: origBBs,
+                freeOffset: .zero,
+                didMove: prevDidMove
+            )
+            needsDisplay = true
+            return
+        }
+
+        if isDragOverSidebar {
+            isDragOverSidebar = false
+            needsDisplay = true
+        }
+
         if displayOptions.snapToGrid {
             let currGrid = snappedGridPoint(for: wp)
             let dx = currGrid.x - startGrid.x
             let dy = currGrid.y - startGrid.y
-            if dx == 0 && dy == 0 { return }
+            if dx == 0 && dy == 0 {
+                // Ensure items are at original positions if dragged straight back to start cell
+                let restored = restoreOriginalPositions(origComps: origComps, origBBs: origBBs)
+                if restored != document {
+                    document = restored
+                    callbacks.onDocumentChange(restored, false)
+                }
+                return
+            }
             applyMovedPositions(origComps: origComps, origBBs: origBBs, dx: dx, dy: dy)
             dragMode = .moving(
                 startWorld: startWorld,
@@ -1697,6 +1914,24 @@ public final class CircuitCanvasNSView: NSView {
             )
             needsDisplay = true
         }
+    }
+
+    private func restoreOriginalPositions(
+        origComps: [UUID: GridPoint],
+        origBBs: [UUID: GridPoint]
+    ) -> CircuitDocument {
+        var restored = document
+        for i in restored.components.indices {
+            if let orig = origComps[restored.components[i].id] {
+                restored.components[i].position = orig
+            }
+        }
+        for i in restored.breadboards.indices {
+            if let orig = origBBs[restored.breadboards[i].id] {
+                restored.breadboards[i].position = orig
+            }
+        }
+        return restored
     }
 
     private func applyMovedPositions(

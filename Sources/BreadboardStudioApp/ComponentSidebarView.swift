@@ -123,9 +123,12 @@ public struct ComponentSidebarView: View {
                                     BreadboardPaletteRow(kind: kind) {
                                         viewModel.addBreadboard(kind: kind)
                                     }
-                                    .onDrag {
+                                    .onDrag({
                                         NSItemProvider(object: "breadboard:\(kind.rawValue)" as NSString)
-                                    }
+                                    }, preview: {
+                                        // The canvas draws its own to-scale preview.
+                                        Color.clear.frame(width: 1, height: 1)
+                                    })
                                 }
                             }
                             .padding(.bottom, 6)
@@ -149,9 +152,12 @@ public struct ComponentSidebarView: View {
                                         ComponentPaletteRow(descriptor: desc) {
                                             viewModel.addComponent(typeID: desc.typeID)
                                         }
-                                        .onDrag {
+                                        .onDrag({
                                             NSItemProvider(object: "component:\(desc.typeID)" as NSString)
-                                        }
+                                        }, preview: {
+                                            // The canvas draws its own to-scale preview.
+                                            Color.clear.frame(width: 1, height: 1)
+                                        })
                                     }
                                 }
                                 .padding(.bottom, 6)
@@ -182,9 +188,12 @@ public struct ComponentSidebarView: View {
                                         ComponentPaletteRow(descriptor: desc) {
                                             viewModel.addComponent(typeID: desc.typeID)
                                         }
-                                        .onDrag {
+                                        .onDrag({
                                             NSItemProvider(object: "component:\(desc.typeID)" as NSString)
-                                        }
+                                        }, preview: {
+                                            // The canvas draws its own to-scale preview.
+                                            Color.clear.frame(width: 1, height: 1)
+                                        })
                                     }
                                 }
                                 .padding(.bottom, 6)

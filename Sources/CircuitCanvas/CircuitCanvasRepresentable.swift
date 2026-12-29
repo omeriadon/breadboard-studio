@@ -42,6 +42,8 @@ public struct CircuitCanvasRepresentable: NSViewRepresentable {
     public var callbacks: CanvasInteractionCallbacks
     public var controller: CanvasController?
     public var isSimulating: Bool
+    public var leftSidebarInset: CGFloat = 0
+    public var rightSidebarInset: CGFloat = 0
 
     public init(
         document: CircuitDocument,
@@ -51,7 +53,9 @@ public struct CircuitCanvasRepresentable: NSViewRepresentable {
         displayOptions: CanvasDisplayOptions,
         callbacks: CanvasInteractionCallbacks,
         controller: CanvasController? = nil,
-        isSimulating: Bool = false
+        isSimulating: Bool = false,
+        leftSidebarInset: CGFloat = 0,
+        rightSidebarInset: CGFloat = 0
     ) {
         self.document = document
         self.snapshot = snapshot
@@ -61,6 +65,8 @@ public struct CircuitCanvasRepresentable: NSViewRepresentable {
         self.callbacks = callbacks
         self.controller = controller
         self.isSimulating = isSimulating
+        self.leftSidebarInset = leftSidebarInset
+        self.rightSidebarInset = rightSidebarInset
     }
 
     public func makeNSView(context: Context) -> CircuitCanvasNSView {
@@ -85,6 +91,8 @@ public struct CircuitCanvasRepresentable: NSViewRepresentable {
         view.displayOptions = effectiveOptions
         view.callbacks = callbacks
         view.isSimulating = effectiveOptions.isSimulating
+        view.leftSidebarInset = leftSidebarInset
+        view.rightSidebarInset = rightSidebarInset
         DispatchQueue.main.async {
             view.zoomToFit(animated: false)
         }
@@ -106,6 +114,12 @@ public struct CircuitCanvasRepresentable: NSViewRepresentable {
         }
         if nsView.isSimulating != effectiveOptions.isSimulating {
             nsView.isSimulating = effectiveOptions.isSimulating
+        }
+        if nsView.leftSidebarInset != leftSidebarInset {
+            nsView.leftSidebarInset = leftSidebarInset
+        }
+        if nsView.rightSidebarInset != rightSidebarInset {
+            nsView.rightSidebarInset = rightSidebarInset
         }
         if nsView.document != document {
             nsView.document = document

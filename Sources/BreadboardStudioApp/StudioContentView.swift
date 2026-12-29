@@ -10,6 +10,8 @@ public struct StudioContentView: View {
     @ObservedObject var simulationStore: SimulationStore
     @ObservedObject var settings: StudioSettings
 
+    @State private var windowWidth: CGFloat = 1380
+
     /// Gap between floating panels and the window edge.
     private let inset: CGFloat = 10
 
@@ -21,30 +23,34 @@ public struct StudioContentView: View {
     }
 
     public var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                CircuitCanvasRepresentable(
-                    document: viewModel.document,
-                    snapshot: simulationStore.snapshot,
-                    tool: viewModel.tool,
-                    selection: viewModel.selection,
-                    displayOptions: viewModel.displayOptions,
-                    callbacks: viewModel.makeCanvasCallbacks(),
-                    controller: canvasController,
-                    isSimulating: viewModel.isSimulating
-                )
+        ZStack {
+            // The canvas runs under the toolbar and sidebars; the panels stay in the safe area.
+            CircuitCanvasRepresentable(
+                document: viewModel.document,
+                snapshot: simulationStore.snapshot,
+                tool: viewModel.tool,
+                selection: viewModel.selection,
+                displayOptions: viewModel.displayOptions,
+                callbacks: viewModel.makeCanvasCallbacks(),
+                controller: canvasController,
+                isSimulating: viewModel.isSimulating,
+                leftSidebarInset: viewModel.showLeftSidebar ? settings.leftSidebarWidth + 16 : 0,
+                rightSidebarInset: viewModel.showRightSidebar ? settings.rightSidebarWidth + 16 : 0
+            )
+            .ignoresSafeArea()
 
+            GeometryReader { proxy in
                 panels
                     .padding(inset)
+                    .onAppear {
+                        reportViewport(proxy)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { viewModel.zoomToFit() }
+                    }
+                    .onChange(of: proxy.size) { _, _ in reportViewport(proxy) }
+                    .onChange(of: viewportKey) { _, _ in reportViewport(proxy) }
             }
-            .onAppear {
-                reportViewport(proxy.size)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { viewModel.zoomToFit() }
-            }
-            .onChange(of: proxy.size) { _, size in reportViewport(size) }
-            .onChange(of: viewportKey) { _, _ in reportViewport(proxy.size) }
         }
-        .ignoresSafeArea()
+        .modifier(StudioToolbar(viewModel: viewModel, canvasController: canvasController, settings: settings, windowWidth: windowWidth))
         .navigationTitle(viewModel.document.title.isEmpty ? "Breadboard Studio" : viewModel.document.title)
         .onAppear { applyAppearance() }
         .onChange(of: settings.theme) { _, _ in applyAppearance() }
@@ -63,30 +69,22 @@ public struct StudioContentView: View {
     private var panels: some View {
         HStack(alignment: .top, spacing: inset) {
             if viewModel.showLeftSidebar {
-                VStack(spacing: 0) {
-                    // Room for the window's traffic lights.
-                    Color.clear.frame(height: 24)
-                    ComponentSidebarView(viewModel: viewModel)
-                        .id(settings.accent)
-                }
-                .frame(width: settings.leftSidebarWidth)
-                .glassPanel()
-                .overlay(alignment: .trailing) {
-                    SidebarResizeHandle(
-                        width: $settings.leftSidebarWidth,
-                        range: StudioSettings.leftWidthRange,
-                        direction: 1
-                    )
-                    .offset(x: inset / 2 + 4)
-                }
-                .zIndex(1)
+                ComponentSidebarView(viewModel: viewModel)
+                    .id(settings.accent)
+                    .frame(width: settings.leftSidebarWidth)
+                    .glassPanel()
+                    .overlay(alignment: .trailing) {
+                        SidebarResizeHandle(
+                            width: $settings.leftSidebarWidth,
+                            range: StudioSettings.leftWidthRange,
+                            direction: 1
+                        )
+                        .offset(x: inset / 2 + 4)
+                    }
+                    .zIndex(1)
             }
 
             VStack(spacing: 8) {
-                StudioControlBar(viewModel: viewModel, canvasController: canvasController, settings: settings)
-                    // Clear the traffic lights when the library is collapsed.
-                    .padding(.leading, viewModel.showLeftSidebar ? 0 : 74)
-
                 if let toast = viewModel.statusToast {
                     HStack(spacing: 7) {
                         Image(systemName: "bolt.circle.fill")
@@ -139,12 +137,14 @@ public struct StudioContentView: View {
         ]
     }
 
-    private func reportViewport(_ size: CGSize) {
+    private func reportViewport(_ proxy: GeometryProxy) {
         let key = viewportKey
-        viewModel.canvasSize = size
+        let size = proxy.size
+        windowWidth = size.width
+        viewModel.canvasSize = CGSize(width: size.width, height: size.height + proxy.safeAreaInsets.top)
         viewModel.unobstructedCanvasSize = CGSize(
             width: size.width - key[0] - key[1] - inset * 4,
-            height: size.height - key[2] - 110
+            height: size.height - key[2] - 60
         )
     }
 
