@@ -193,7 +193,7 @@ public final class CircuitCanvasNSView: NSView {
         let hasLiveMotion = isSimulating
             || snapshot.wireTelemetry.values.contains { abs($0.current) > 1e-6 }
             || snapshot.componentTelemetry.values.contains { $0.isActive || $0.isOvercurrent || abs($0.motorRPM) > 1 }
-            || document.components.contains { $0.typeID == "raspberry_pi_4" || $0.typeID == "raspberry_pi_pico" }
+            || document.components.contains { document.descriptor(for: $0.typeID)?.category == .boards }
 
         if hasLiveMotion {
             animationPhase += dt
@@ -1223,7 +1223,7 @@ public final class CircuitCanvasNSView: NSView {
             let next = !comp.boolProperty(key, default: swIndex == 1)
             triggerToggle(compID: comp.id, propertyKey: key, fallbackValue: .bool(next))
 
-        case .raspberryPiHeader, .raspberryPiPico:
+        case .raspberryPiHeader, .raspberryPiPico, .arduinoUno, .esp32DevKit:
             // Find nearest GPIO pin dot/label inside body
             let hitPin = desc.pins
                 .filter { $0.role == .gpio }
@@ -1236,7 +1236,7 @@ public final class CircuitCanvasNSView: NSView {
                 let p = comp.worldPosition(for: gpio).toCanvasPoint()
                 if hypot(worldPoint.x - p.x, worldPoint.y - p.y) < 34 {
                     let key = "mode_\(gpio.id)"
-                    let curr = comp.stringProperty(key, default: "LOW")
+                    let curr = comp.stringProperty(key, default: desc.defaultPropertyMap[key]?.stringValue ?? "LOW")
                     let order = ["LOW", "HIGH", "BLINK", "INPUT"]
                     let next = order[((order.firstIndex(of: curr) ?? 0) + 1) % order.count]
                     triggerToggle(compID: comp.id, propertyKey: key, fallbackValue: .string(next))
