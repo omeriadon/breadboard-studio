@@ -2063,6 +2063,22 @@ public final class CircuitCanvasNSView: NSView {
             let next = !comp.boolProperty("closed", default: true)
             triggerToggle(compID: comp.id, propertyKey: "closed", fallbackValue: .bool(next))
 
+        case .pirSensor:
+            let next = !comp.boolProperty("motionDetected", default: false)
+            triggerToggle(compID: comp.id, propertyKey: "motionDetected", fallbackValue: .bool(next))
+
+        case .hallSensor:
+            let next = !comp.boolProperty("magnetPresent", default: false)
+            triggerToggle(compID: comp.id, propertyKey: "magnetPresent", fallbackValue: .bool(next))
+
+        case .joystick:
+            let next = !comp.boolProperty("pressed", default: false)
+            triggerToggle(compID: comp.id, propertyKey: "pressed", fallbackValue: .bool(next))
+
+        case .rotaryEncoder:
+            let next = comp.intProperty("position", default: 0) + 1
+            triggerToggle(compID: comp.id, propertyKey: "position", fallbackValue: .int(next))
+
         case .switchSPDT:
             let curr = comp.stringProperty("position", default: "A")
             let next = curr == "A" ? "B" : "A"
