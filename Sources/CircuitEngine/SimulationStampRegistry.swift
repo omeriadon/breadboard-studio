@@ -157,6 +157,7 @@ public final class SimulationStampRegistry: @unchecked Sendable {
     public init(includeBuiltIns: Bool = true) {
         if includeBuiltIns {
             BuiltInSimulationModels.all.forEach(register)
+            ExpansionSimulationModels.all.forEach(register)
         }
     }
 

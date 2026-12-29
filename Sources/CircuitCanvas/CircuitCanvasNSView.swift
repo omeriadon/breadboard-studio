@@ -202,7 +202,7 @@ public final class CircuitCanvasNSView: NSView {
         let hasLiveMotion = isSimulating
             || snapshot.wireTelemetry.values.contains { abs($0.current) > 1e-6 }
             || snapshot.componentTelemetry.values.contains { $0.isActive || $0.isOvercurrent || abs($0.motorRPM) > 1 }
-            || document.components.contains { $0.typeID == "raspberry_pi_4" || $0.typeID == "raspberry_pi_pico" }
+            || document.components.contains { document.descriptor(for: $0.typeID)?.category == .boards }
 
         if hasLiveMotion {
             animationPhase += dt
@@ -665,7 +665,7 @@ public final class CircuitCanvasNSView: NSView {
             let px = CGFloat(pin.offset.x) * pitch
             let isLeftCol = pin.offset.x == 6
             localPt = CGPoint(x: isLeftCol ? px + 9 : px - 8, y: py)
-        case .raspberryPiPico:
+        case .raspberryPiPico, .arduinoUno, .esp32DevKit:
             let w = CGFloat(descriptor.bodySize.width) * pitch
             let isLeft = pin.offset.x == 0
             localPt = CGPoint(x: isLeft ? 10 : (w - 10), y: py)
@@ -678,7 +678,7 @@ public final class CircuitCanvasNSView: NSView {
     private func hitTestGPIODot(worldPoint: CGPoint, tolerance: CGFloat = 7.0) -> (component: ComponentInstance, pin: PinDefinition)? {
         for comp in document.components.reversed() {
             guard let desc = document.descriptor(for: comp.typeID),
-                  desc.symbolKind == .raspberryPiHeader || desc.symbolKind == .raspberryPiPico else {
+                  desc.category == .boards else {
                 continue
             }
             var best: (pin: PinDefinition, dist: CGFloat)?
@@ -958,7 +958,8 @@ public final class CircuitCanvasNSView: NSView {
         // so clicking a dot toggles GPIO mode cleanly without starting a wire.
         if tool != .wire, let gpioHit = hitTestGPIODot(worldPoint: wp, tolerance: 7.0) {
             let key = "mode_\(gpioHit.pin.id)"
-            let curr = gpioHit.component.stringProperty(key, default: "LOW")
+            let fallback = document.descriptor(for: gpioHit.component.typeID)?.defaultPropertyMap[key]?.stringValue ?? "LOW"
+            let curr = gpioHit.component.stringProperty(key, default: fallback)
             let order = ["LOW", "HIGH", "BLINK", "INPUT"]
             let next = order[((order.firstIndex(of: curr) ?? 0) + 1) % order.count]
             triggerToggle(compID: gpioHit.component.id, propertyKey: key, fallbackValue: .string(next))
@@ -1598,7 +1599,7 @@ public final class CircuitCanvasNSView: NSView {
             let next = !comp.boolProperty(key, default: swIndex == 1)
             triggerToggle(compID: comp.id, propertyKey: key, fallbackValue: .bool(next))
 
-        case .raspberryPiHeader, .raspberryPiPico:
+        case .raspberryPiHeader, .raspberryPiPico, .arduinoUno, .esp32DevKit:
             // GPIO indicator dots are hit-tested tightly on mouseDown before pin hit-testing;
             // body clicks select/drag the board without mutating GPIO states.
             break

@@ -539,10 +539,11 @@ public final class StudioViewModel: ObservableObject {
             refreshSolverAfterEdit()
             showToast("\(comp.label) reset")
 
-        case "raspberry_pi_4", "raspberry_pi_pico":
+        case "raspberry_pi_4", "raspberry_pi_pico", "arduino_uno_r3", "esp32_devkit":
             guard let rawKey = pinID else { return }
             let propKey = rawKey.hasPrefix("mode_") ? rawKey : "mode_\(rawKey)"
-            let current = comp.stringProperty(propKey, default: "LOW")
+            let fallback = document.descriptor(for: comp.typeID)?.defaultPropertyMap[propKey]?.stringValue ?? "LOW"
+            let current = comp.stringProperty(propKey, default: fallback)
             let order = ["LOW", "HIGH", "BLINK", "INPUT"]
             let next = order[((order.firstIndex(of: current) ?? 0) + 1) % order.count]
             updateComponentProperty(componentID: componentID, key: propKey, value: .string(next))

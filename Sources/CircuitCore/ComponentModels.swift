@@ -153,6 +153,14 @@ public enum SymbolKind: String, Codable, Hashable, Sendable {
     case ammeter
     case oscilloscopeProbe
     case customIC
+    case arduinoUno
+    case esp32DevKit
+    case photoresistor
+    case thermistor
+    case relaySPDT
+    case servoMotor
+    case ic74HC00
+    case ic74HC04
 }
 
 /// Modular, data-driven definition of a circuit component.

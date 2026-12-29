@@ -275,6 +275,19 @@ private struct LiveTelemetryCard: View {
                 }
             }
 
+            if component.typeID == "servo_motor" {
+                HStack {
+                    Label("Shaft Angle", systemImage: "gearshape.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(Int(t.servoAngle.rounded()))°")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(t.isActive ? StudioTheme.xcodeBlue : .secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+
             if component.typeID == "buzzer" {
                 HStack(spacing: 6) {
                     Image(systemName: t.isActive ? "speaker.wave.3.fill" : "speaker.slash.fill")
@@ -359,6 +372,18 @@ private struct DynamicPropertyRow: View {
     let onBeginEditing: () -> Void
     let onChange: (PropertyValue, Bool) -> Void
 
+    /// Percent sliders hold a 0–1 fraction. Temperatures take no SI prefix.
+    private func readout(_ current: Double, unit: String) -> String {
+        switch unit {
+        case "%":
+            return "\(Int((current * 100).rounded()))%"
+        case "°C":
+            return "\(Int(current.rounded())) °C"
+        default:
+            return EngineeringFormatter.format(current, unit: unit)
+        }
+    }
+
     var body: some View {
         switch spec.control {
         case .numeric(let minVal, let maxVal, let step, let unit):
@@ -385,7 +410,7 @@ private struct DynamicPropertyRow: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(unit == "%" ? "\(Int((current * 100).rounded()))%" : EngineeringFormatter.format(current, unit: unit))
+                    Text(readout(current, unit: unit))
                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(StudioTheme.xcodeBlue)
                 }

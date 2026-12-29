@@ -261,7 +261,7 @@ public enum CircuitExporter {
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             let wb = ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)
-            let isPCB = (desc.symbolKind == .raspberryPiHeader || desc.symbolKind == .raspberryPiPico)
+            let isPCB = desc.category == .boards
             let fill = isPCB ? "#146B38" : bodyFill
             let stroke = isPCB ? "#2A9E57" : bodyStroke
 

@@ -317,7 +317,11 @@ public enum ComponentRenderer {
                 && descriptor.symbolKind != .raspberryPiPico
                 && descriptor.symbolKind != .customIC
                 && descriptor.symbolKind != .timer555
-                && descriptor.symbolKind != .sevenSegment {
+                && descriptor.symbolKind != .sevenSegment
+                && descriptor.symbolKind != .arduinoUno
+                && descriptor.symbolKind != .esp32DevKit
+                && descriptor.symbolKind != .ic74HC00
+                && descriptor.symbolKind != .ic74HC04 {
                 let offset = pinLabelOffset(for: pin, component: component, descriptor: descriptor)
                 let lblFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .semibold)
                 drawText(
@@ -467,6 +471,24 @@ public enum ComponentRenderer {
                 return EngineeringFormatter.format(i, unit: "A", precision: 1)
             }
             return nil
+        case .photoresistor:
+            let ohms = SensorMath.photoresistance(
+                lightLevel: component.doubleProperty("lightLevel", default: 0.5),
+                dark: component.doubleProperty("darkResistance", default: 100_000),
+                bright: component.doubleProperty("brightResistance", default: 500)
+            )
+            let level = Int((component.doubleProperty("lightLevel", default: 0.5) * 100).rounded())
+            return "\(level)% • \(EngineeringFormatter.format(ohms, unit: "Ω", precision: 1))"
+        case .thermistor:
+            let celsius = component.doubleProperty("temperature", default: 25)
+            let ohms = SensorMath.thermistorResistance(
+                celsius: celsius,
+                nominal: component.doubleProperty("nominalResistance", default: 10_000),
+                beta: component.doubleProperty("beta", default: 3_950)
+            )
+            return "\(Int(celsius.rounded())) °C • \(EngineeringFormatter.format(ohms, unit: "Ω", precision: 1))"
+        case .relaySPDT:
+            return telemetry?.isActive == true ? "ENERGIZED" : nil
         case .dcMotor:
             if let rpm = telemetry?.motorRPM, abs(rpm) > 1 {
                 return "\(Int(rpm.rounded())) RPM"
@@ -477,7 +499,7 @@ public enum ComponentRenderer {
         }
     }
 
-    // MARK: - Exhaustive Symbol Drawing (All 35 SymbolKind Cases)
+    // MARK: - Exhaustive Symbol Drawing (All 43 SymbolKind Cases)
 
     private static func drawSymbol(
         component: ComponentInstance,
@@ -562,6 +584,22 @@ public enum ComponentRenderer {
             drawScopeProbe(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
         case .customIC:
             drawCustomIC(component, descriptor: descriptor, in: ctx, theme: theme)
+        case .arduinoUno:
+            ExpansionRenderer.drawArduinoUno(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase)
+        case .esp32DevKit:
+            ExpansionRenderer.drawESP32DevKit(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase)
+        case .photoresistor:
+            ExpansionRenderer.drawPhotoresistor(component, rect: rect, in: ctx, theme: theme)
+        case .thermistor:
+            ExpansionRenderer.drawThermistor(component, rect: rect, in: ctx, theme: theme)
+        case .relaySPDT:
+            ExpansionRenderer.drawRelay(rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .servoMotor:
+            ExpansionRenderer.drawServo(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .ic74HC00:
+            drawDIPPackage(rect: rect, title: "74HC00", subtitle: "QUAD NAND", descriptor: descriptor, in: ctx, theme: theme)
+        case .ic74HC04:
+            drawDIPPackage(rect: rect, title: "74HC04", subtitle: "HEX NOT", descriptor: descriptor, in: ctx, theme: theme)
         }
     }
 

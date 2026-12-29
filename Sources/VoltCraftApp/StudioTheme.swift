@@ -92,6 +92,14 @@ public enum StudioTheme {
         case .ammeter:               return "gauge.with.dots.needle.33percent"
         case .oscilloscopeProbe:     return "waveform.path"
         case .customIC:              return "shippingbox.fill"
+        case .arduinoUno:            return "memorychip.fill"
+        case .esp32DevKit:           return "wifi"
+        case .photoresistor:         return "sun.max.fill"
+        case .thermistor:            return "thermometer.medium"
+        case .relaySPDT:             return "arrow.left.arrow.right"
+        case .servoMotor:            return "gearshape.fill"
+        case .ic74HC00:              return "cpu"
+        case .ic74HC04:              return "cpu"
         }
     }
 

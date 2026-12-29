@@ -16,6 +16,8 @@ public struct ComponentTelemetry: Sendable, Equatable {
     public var isBlown: Bool
     public var isActive: Bool
     public var motorRPM: Double
+    /// Servo shaft position in degrees.
+    public var servoAngle: Double
     public var pinVoltages: [String: Double]
 
     public init(
@@ -29,6 +31,7 @@ public struct ComponentTelemetry: Sendable, Equatable {
         isBlown: Bool = false,
         isActive: Bool = false,
         motorRPM: Double = 0,
+        servoAngle: Double = 0,
         pinVoltages: [String: Double] = [:]
     ) {
         self.voltageDrop = voltageDrop
@@ -41,6 +44,7 @@ public struct ComponentTelemetry: Sendable, Equatable {
         self.isBlown = isBlown
         self.isActive = isActive
         self.motorRPM = motorRPM
+        self.servoAngle = servoAngle
         self.pinVoltages = pinVoltages
     }
 
@@ -55,6 +59,7 @@ public struct ComponentTelemetry: Sendable, Equatable {
             && lhs.isBlown == rhs.isBlown
             && lhs.isActive == rhs.isActive
             && lhs.motorRPM == rhs.motorRPM
+            && lhs.servoAngle == rhs.servoAngle
             && lhs.pinVoltages == rhs.pinVoltages
     }
 }
