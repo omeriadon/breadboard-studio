@@ -21,6 +21,10 @@ final class InspectorPanelView: FlippedView {
         self.viewModel = viewModel
         super.init(frame: .zero)
 
+        // Size to the text, so the spacer beside the titles cannot squeeze them.
+        for label in [titleLabel, subtitleLabel] {
+            label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        }
         let titles = UI.stack([titleLabel, subtitleLabel], .vertical, spacing: 1)
         titles.setContentHuggingPriority(.init(1), for: .horizontal)
         actions.setHuggingPriority(.required, for: .horizontal)
