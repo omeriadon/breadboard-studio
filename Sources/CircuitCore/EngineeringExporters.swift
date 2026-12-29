@@ -241,7 +241,8 @@ private struct SPICEWriter {
         lines += skipped.map { "* Not exported: \($0)" }
         lines += elements
         lines += models
-        lines += [".op", ".end"]
+        // A high shunt to ground keeps unconnected pins from making the matrix singular.
+        lines += [".options rshunt=1e12", ".op", ".end"]
         return lines.joined(separator: "\n") + "\n"
     }
 

@@ -87,6 +87,7 @@ import Testing
             #expect(netlist.contains("\n\(prefix)"), "\(prefix)")
         }
         #expect(netlist.contains("* Not exported: X8"))
+        #expect(netlist.contains("\n.options rshunt=1e12\n"))
     }
 
     @Test func spiceElementNamesStayUniqueIgnoringCase() {
