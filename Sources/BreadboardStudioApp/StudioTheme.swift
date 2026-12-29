@@ -4,13 +4,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
-    /// Custom file type for Breadboard Studio circuit documents (.voltcraft JSON).
-    public static let voltcraft = UTType(exportedAs: "com.breadboardstudio.voltcraft", conformingTo: .json)
+    /// Custom file type for Breadboard Studio circuit documents (.breadboard JSON).
+    public static let breadboard = UTType(exportedAs: "com.breadboardstudio.document", conformingTo: .json)
 }
 
 public enum StudioTheme {
-    /// Signature Xcode Blue electricity accent (#007AFF).
-    public static let xcodeBlue = Color(red: 0.0, green: 0.478, blue: 1.0)
+    /// The accent chosen in Settings (Xcode Blue by default).
+    public static var xcodeBlue: Color {
+        UserDefaults.standard.string(forKey: "studio.accent")
+            .flatMap(AccentChoice.init(rawValue:))?.color ?? Color(red: 0.0, green: 0.478, blue: 1.0)
+    }
+
+    /// Corner radii: panels and drawers, inner cards and toolbar groups, controls.
+    public static let panelRadius: CGFloat = 10
+    public static let cardRadius: CGFloat = 8
+    public static let controlRadius: CGFloat = 6
     public static let electricCyan = Color(red: 0.10, green: 0.72, blue: 1.0)
     public static let scopeBackground = Color(red: 0.03, green: 0.055, blue: 0.095)
     public static let scopeGridMinor = Color(red: 0.14, green: 0.25, blue: 0.40).opacity(0.45)
@@ -128,5 +136,16 @@ public enum StudioTheme {
         case .warning: return "exclamationmark.triangle.fill"
         case .error:   return "xmark.octagon.fill"
         }
+    }
+}
+
+extension View {
+    /// Floating Liquid Glass panel that also keeps clicks from falling through to the canvas.
+    func glassPanel() -> some View {
+        let shape = RoundedRectangle(cornerRadius: StudioTheme.panelRadius, style: .continuous)
+        return clipShape(shape)
+            .contentShape(shape)
+            .onTapGesture {}
+            .glassEffect(.regular, in: shape)
     }
 }

@@ -10,28 +10,26 @@ A native macOS circuit and breadboard simulator written in SwiftUI and AppKit. P
 - Oscilloscope drawer, component inspector, and starter templates (⇧⌘T).
 - Package a selection into a reusable custom IC.
 - Undo/redo, copy/paste, rotate, zoom.
-- Circuits saved as `.voltcraft` JSON (`.breadboard` files open too). Export to PNG, PDF or SVG.
+- Circuits saved as `.breadboard` JSON. Export to PNG, PDF or SVG.
 
 ## Architecture
-
-The Swift package is still named `VoltCraft` internally.
 
 | Target | Contents |
 | --- | --- |
 | `CircuitCore` | Document model, geometry, breadboards, wire routing, component catalog and templates. |
 | `CircuitEngine` | Netlist builder, linear solver, simulator and simulation models. |
 | `CircuitCanvas` | AppKit canvas, component renderer and exporters. |
-| `VoltCraftApp` | The SwiftUI app: window, sidebars, inspector, oscilloscope and file handling. |
+| `BreadboardStudioApp` | The SwiftUI app: window, sidebars, inspector, oscilloscope and file handling. |
 
 ## Build and run
 
-Requires macOS 14 or later and a Swift 6 toolchain. If your selected toolchain is not Xcode, set `DEVELOPER_DIR` first:
+Requires macOS 27 or later and a Swift 6.4 toolchain. If your selected toolchain is not Xcode, set `DEVELOPER_DIR` first:
 
 ```sh
 export DEVELOPER_DIR="/Applications/Xcode 27.3 rc.app/Contents/Developer"
 
 swift test
-swift run VoltCraft
+swift run BreadboardStudio
 ./scripts/bundle-app.sh
 open "build/Breadboard Studio.app"
 ```

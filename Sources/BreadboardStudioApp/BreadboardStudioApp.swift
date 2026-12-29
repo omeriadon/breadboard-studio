@@ -24,16 +24,19 @@ final class BreadboardStudioAppDelegate: NSObject, NSApplicationDelegate {
 struct BreadboardStudioApp: App {
     @NSApplicationDelegateAdaptor(BreadboardStudioAppDelegate.self) private var appDelegate
     @StateObject private var viewModel = StudioViewModel()
+    @ObservedObject private var settings = StudioSettings.shared
 
     var body: some Scene {
         Window("Breadboard Studio", id: "main") {
             StudioContentView(viewModel: viewModel)
-                .tint(StudioTheme.xcodeBlue)
-                .frame(minWidth: 1040, minHeight: 680)
+                .tint(settings.accentColor)
+                .preferredColorScheme(settings.theme.colorScheme)
+                .frame(minWidth: 1100, minHeight: 700)
                 .onOpenURL { viewModel.openDocument(at: $0) }
                 .background(WindowCloseGuard(viewModel: viewModel))
                 .onAppear { appDelegate.viewModel = viewModel }
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1380, height: 860)
         .commands {
             // File Menu
@@ -71,6 +74,10 @@ struct BreadboardStudioApp: App {
                     Button("Export as PNG…") { viewModel.exportPNG() }
                     Button("Export as PDF…") { viewModel.exportPDF() }
                     Button("Export as SVG…") { viewModel.exportSVG() }
+                    Divider()
+                    Button("Export SPICE Netlist (.cir)…") { viewModel.exportSPICE() }
+                    Button("Export BOM (Markdown)…") { viewModel.exportBOM(.markdown) }
+                    Button("Export BOM (CSV)…") { viewModel.exportBOM(.csv) }
                 }
             }
 
@@ -144,10 +151,16 @@ struct BreadboardStudioApp: App {
 
             // Simulation Menu
             CommandMenu("Simulation") {
-                Button(viewModel.isSimulating ? "Pause Simulation" : "Run Simulation") {
+                Button(viewModel.isSimulating ? "Switch to Edit Mode" : "Switch to Simulate Mode") {
                     viewModel.toggleSimulation()
                 }
                 .keyboardShortcut("p", modifiers: .command)
+
+                Button(viewModel.isPaused ? "Resume Simulation" : "Pause Simulation") {
+                    viewModel.togglePause()
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(!viewModel.isSimulating)
 
                 Button("Step Once") {
                     viewModel.stepOnce()
@@ -169,6 +182,18 @@ struct BreadboardStudioApp: App {
 
             // View Menu
             CommandGroup(after: .toolbar) {
+                Button(viewModel.showLeftSidebar ? "Hide Component Library" : "Show Component Library") {
+                    viewModel.showLeftSidebar.toggle()
+                }
+                .keyboardShortcut("1", modifiers: .command)
+
+                Button(viewModel.showRightSidebar ? "Hide Inspector" : "Show Inspector") {
+                    viewModel.showRightSidebar.toggle()
+                }
+                .keyboardShortcut("2", modifiers: .command)
+
+                Divider()
+
                 Button("Zoom In") { viewModel.canvasController.zoomIn() }
                     .keyboardShortcut("+", modifiers: .command)
 
@@ -178,17 +203,21 @@ struct BreadboardStudioApp: App {
                 Button("Actual Size (100%)") { viewModel.canvasController.resetZoom() }
                     .keyboardShortcut("0", modifiers: .command)
 
-                Button("Zoom to Fit") { viewModel.canvasController.zoomToFit() }
-                    .keyboardShortcut("1", modifiers: .command)
+                Button("Zoom to Fit") { viewModel.zoomToFit() }
+                    .keyboardShortcut("9", modifiers: .command)
 
                 Divider()
 
-                Toggle("Show Grid", isOn: $viewModel.displayOptions.showGrid)
-                Toggle("Show Current Flow", isOn: $viewModel.displayOptions.showCurrentFlow)
-                Toggle("Show Voltage Heat-Map", isOn: $viewModel.displayOptions.showVoltageColors)
+                Toggle("Show Grid", isOn: viewModel.showsGrid)
+                Toggle("Show Current Flow", isOn: viewModel.setting(\.showCurrentFlow))
+                Toggle("Show Voltage Heat-Map", isOn: viewModel.setting(\.showVoltageColors))
                 Toggle("Show Oscilloscope Drawer", isOn: $viewModel.showOscilloscopeDrawer)
                     .keyboardShortcut("o", modifiers: [.command, .option])
             }
+        }
+
+        Settings {
+            StudioSettingsView(settings: settings)
         }
     }
 

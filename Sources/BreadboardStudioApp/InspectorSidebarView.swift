@@ -42,7 +42,6 @@ public struct InspectorSidebarView: View {
                 .padding(14)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var headerTitle: String {
@@ -165,9 +164,9 @@ private struct ComponentInspectorContent: View {
 
             // Dynamic Properties Form (skip GPIO mode pickers on Pi since they get the rich matrix)
             if let descriptor {
-                let isPiBoard = component.typeID == "raspberry_pi_4" || component.typeID == "raspberry_pi_pico"
+                let isDevBoard = ["raspberry_pi_4", "raspberry_pi_pico", "arduino_uno_r3", "esp32_devkit"].contains(component.typeID)
                 let visibleProps = descriptor.properties.filter { prop in
-                    !(isPiBoard && prop.key.hasPrefix("mode_"))
+                    !(isDevBoard && prop.key.hasPrefix("mode_"))
                 }
                 if !visibleProps.isEmpty {
                     InspectorSectionCard(title: "Properties", systemImage: "dial.medium") {
@@ -190,9 +189,9 @@ private struct ComponentInspectorContent: View {
                     }
                 }
 
-                // Interactive Raspberry Pi 4 / Pico GPIO Matrix
-                if isPiBoard {
-                    RaspberryPiGPIOMatrix(
+                // Interactive GPIO matrix for Raspberry Pi, Pico, Arduino and ESP32
+                if isDevBoard {
+                    GPIOMatrix(
                         viewModel: viewModel,
                         component: component,
                         descriptor: descriptor,
@@ -237,7 +236,7 @@ private struct LiveTelemetryCard: View {
                     .foregroundStyle(StudioTheme.xcodeBlue)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(StudioTheme.xcodeBlue.opacity(0.16)))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(StudioTheme.xcodeBlue.opacity(0.16)))
             }
 
             HStack(spacing: 8) {
@@ -335,10 +334,10 @@ private struct LiveTelemetryCard: View {
         }
         .padding(11)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(StudioTheme.xcodeBlue.opacity(0.08))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(StudioTheme.xcodeBlue.opacity(0.28), lineWidth: 1)
                 )
         )
@@ -538,9 +537,9 @@ private struct NumericPropertyControl: View {
     }
 }
 
-// MARK: - Raspberry Pi GPIO Interactive Matrix
+// MARK: - GPIO Interactive Matrix
 
-private struct RaspberryPiGPIOMatrix: View {
+private struct GPIOMatrix: View {
     @ObservedObject var viewModel: StudioViewModel
     let component: ComponentInstance
     let descriptor: ComponentDescriptor
@@ -562,7 +561,7 @@ private struct RaspberryPiGPIOMatrix: View {
             VStack(spacing: 5) {
                 ForEach(gpioPins) { pin in
                     let key = "mode_\(pin.id)"
-                    let currentMode = component.stringProperty(key, default: "LOW")
+                    let currentMode = component.stringProperty(key, default: descriptor.defaultPropertyMap[key]?.stringValue ?? "LOW")
                     let voltage = telemetry?.pinVoltages[pin.id] ?? 0
                     HStack(spacing: 6) {
                         Text(pin.label)
@@ -615,7 +614,7 @@ private struct BreadboardInspectorContent: View {
     let breadboard: BreadboardInstance
     @State private var labelDraft: String = ""
 
-    private let themes = ["Classic Ivory", "Slate Dark", "Translucent Blue"]
+    private let themes = StudioSettings.finishes
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -734,7 +733,7 @@ private struct WireInspectorContent: View {
                                 let selected = wire.color == wc
                                 Button {
                                     viewModel.updateWire(id: wire.id, color: wc)
-                                    viewModel.displayOptions.wireColor = wc
+                                    viewModel.setting(\.wireColor).wrappedValue = wc
                                 } label: {
                                     ZStack {
                                         Circle()
@@ -766,7 +765,7 @@ private struct WireInspectorContent: View {
                             get: { wire.routingStyle },
                             set: {
                                 viewModel.updateWire(id: wire.id, routingStyle: $0)
-                                viewModel.displayOptions.wireRoutingStyle = $0
+                                viewModel.setting(\.wireRoutingStyle).wrappedValue = $0
                             }
                         )) {
                             ForEach(WireRoutingStyle.allCases) { style in
@@ -927,23 +926,36 @@ private struct CircuitOverviewInspectorContent: View {
                 }
             }
 
-            InspectorSectionCard(title: "Quick Export", systemImage: "square.and.arrow.up") {
-                HStack(spacing: 6) {
-                    Button("PNG") { viewModel.exportPNG() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
-                    Button("PDF") { viewModel.exportPDF() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
-                    Button("SVG") { viewModel.exportSVG() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
+            InspectorSectionCard(title: "Export", systemImage: "square.and.arrow.up") {
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        exportButton("PNG") { viewModel.exportPNG() }
+                        exportButton("PDF") { viewModel.exportPDF() }
+                        exportButton("SVG") { viewModel.exportSVG() }
+                    }
+                    exportButton("SPICE Netlist (.cir)…") { viewModel.exportSPICE() }
+                    HStack(spacing: 6) {
+                        exportButton("BOM (Markdown)…") { viewModel.exportBOM(.markdown) }
+                        exportButton("BOM (CSV)…") { viewModel.exportBOM(.csv) }
+                    }
+                    exportButton("BOM (Default: \(viewModel.settings.bomFormat.title))") {
+                        viewModel.exportBOM(viewModel.settings.bomFormat)
+                    }
                 }
             }
         }
+    }
+
+    private func exportButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: StudioTheme.controlRadius))
+        .controlSize(.small)
     }
 
     private func statRow(_ label: String, _ value: String, highlight: Bool = false, color: Color? = nil) -> some View {
@@ -981,10 +993,10 @@ private struct InspectorSectionCard<Content: View>: View {
         }
         .padding(11)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color(nsColor: .controlBackgroundColor).opacity(0.65))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
                 )
         )

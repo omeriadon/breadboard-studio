@@ -67,7 +67,7 @@ public struct ComponentSidebarView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.07)))
                 }
 
                 HStack(spacing: 6) {
@@ -91,10 +91,10 @@ public struct ComponentSidebarView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color(nsColor: .textBackgroundColor))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
                         )
                 )
@@ -223,7 +223,6 @@ public struct ComponentSidebarView: View {
             .buttonStyle(.plain)
             .padding(10)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func isExpanded(_ id: String) -> Bool {
@@ -233,12 +232,10 @@ public struct ComponentSidebarView: View {
     private func sectionHeader(id: String, title: String, systemImage: String, tint: Color, count: Int) -> some View {
         let expanded = isExpanded(id)
         return Button {
-            withAnimation(.easeInOut(duration: 0.16)) {
-                if expandedSections.contains(id) {
-                    expandedSections.remove(id)
-                } else {
-                    expandedSections.insert(id)
-                }
+            if expandedSections.contains(id) {
+                expandedSections.remove(id)
+            } else {
+                expandedSections.insert(id)
             }
         } label: {
             HStack(spacing: 6) {
@@ -308,7 +305,7 @@ private struct BreadboardPaletteRow: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isHovered ? StudioTheme.xcodeBlue.opacity(0.10) : Color.clear)
             )
             .contentShape(Rectangle())
@@ -367,7 +364,7 @@ private struct ComponentPaletteRow: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isHovered ? StudioTheme.xcodeBlue.opacity(0.10) : Color.clear)
             )
             .contentShape(Rectangle())

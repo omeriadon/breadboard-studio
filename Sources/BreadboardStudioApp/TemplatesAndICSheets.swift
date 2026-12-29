@@ -82,7 +82,7 @@ private struct TemplateCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(categoryColor.opacity(0.15))
                         Image(systemName: iconName)
                             .font(.system(size: 18, weight: .semibold))
@@ -97,7 +97,7 @@ private struct TemplateCard: View {
                         .foregroundStyle(categoryColor)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(categoryColor.opacity(0.14)))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(categoryColor.opacity(0.14)))
                 }
 
                 Text(template.title)
@@ -123,10 +123,10 @@ private struct TemplateCard: View {
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color(nsColor: .controlBackgroundColor))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .strokeBorder(
                                 isHovered ? StudioTheme.xcodeBlue : Color.primary.opacity(0.10),
                                 lineWidth: isHovered ? 1.8 : 1

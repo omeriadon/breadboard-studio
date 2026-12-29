@@ -2,6 +2,7 @@ import AppKit
 import CircuitCanvas
 import CircuitCore
 import CircuitEngine
+import Combine
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -36,7 +37,12 @@ public final class StudioViewModel: ObservableObject {
     @Published public var selection = CanvasSelection()
     @Published public var tool: CanvasTool = .select
     @Published public var displayOptions = CanvasDisplayOptions()
-    @Published public var isSimulating: Bool = true
+    /// `false` is Edit mode: no timers run and the canvas is completely still.
+    @Published public private(set) var isSimulating: Bool = false
+    /// Simulate mode with the solver temporarily held.
+    @Published public private(set) var isPaused: Bool = false {
+        didSet { updateSimulationTimer() }
+    }
     @Published public var simulationSpeed: Double = 1.0
     @Published public var currentFileURL: URL?
     @Published public var hasUnsavedChanges: Bool = false
@@ -60,8 +66,11 @@ public final class StudioViewModel: ObservableObject {
     }
     public let canvasController = CanvasController()
     public let history = CircuitHistory()
+    public let settings: StudioSettings
     private let simulator = CircuitSimulator()
     private var simulationTimer: Timer?
+    private var settingsObserver: AnyCancellable?
+    private var scopeHistory: [OscilloscopeSample] = []
     private var toastTask: Task<Void, Never>?
     private var clipboard: ClipboardPayload?
     private var pasteCount: Int = 0
@@ -70,11 +79,27 @@ public final class StudioViewModel: ObservableObject {
 
     // MARK: - Init & Lifecycle
 
-    public init(document: CircuitDocument = TemplateLibrary.makeBreadboardLED()) {
-        self.document = document
-        self.snapshot = simulator.solveDC(document: document)
+    public init(settings: StudioSettings? = nil, document: CircuitDocument? = nil) {
+        let settings = settings ?? .shared
+        self.settings = settings
+        var initial = document ?? settings.startupCircuit.makeDocument()
+        if document == nil {
+            Self.applyFinish(settings.breadboardFinish, to: &initial)
+        }
+        self.document = initial
+        self.simulationSpeed = settings.defaultSimulationSpeed
+        applySettings()
+        snapshot = filtered(simulator.solveDC(document: initial))
         updateHistoryFlags()
-        startSimulationTimer()
+        // `objectWillChange` fires before the value lands, so apply on the next run loop turn.
+        settingsObserver = settings.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.settingsDidChange() }
+            }
+        if settings.defaultStartInSimulateMode {
+            setSimulating(true, announce: false)
+        }
     }
 
     deinit {
@@ -82,11 +107,106 @@ public final class StudioViewModel: ObservableObject {
         toastTask?.cancel()
     }
 
+    // MARK: - Settings
+
+    private var appliedSettings: CanvasDisplayOptions?
+    private var appliedRate = 0
+    private var appliedSpeed: Double?
+    private var appliedWarnings = true
+
+    /// The canvas options the settings currently describe.
+    private func optionsFromSettings() -> CanvasDisplayOptions {
+        var options = CanvasDisplayOptions()
+        options.showGrid = settings.gridStyle != .hidden
+        options.gridStyle = settings.gridStyle
+        options.majorGridInterval = settings.majorGridInterval
+        options.snapToGrid = settings.snapToGrid
+        options.showCurrentFlow = settings.showCurrentFlow
+        options.showVoltageColors = settings.showVoltageColors
+        options.showPinLabels = settings.showPinLabels
+        options.showReferenceDesignators = settings.showReferenceDesignators
+        options.showComponentValues = settings.showComponentValues
+        options.showHoverTooltips = settings.showHoverTooltips
+        options.highlightConnectedNet = settings.highlightConnectedNet
+        options.zoomSensitivity = settings.zoomSensitivity
+        options.invertScrollZoom = settings.invertScrollZoom
+        options.autoWireOnNodeClick = settings.autoWireOnNodeClick
+        options.wireColor = settings.wireColor
+        options.wireRoutingStyle = settings.wireRoutingStyle
+        options.wireThickness = settings.wireThickness
+        options.currentDotSpeed = settings.currentFlowSpeed
+        options.appearanceOverride = settings.theme.canvasOverride
+        options.accentHex = settings.accent.rawValue
+        options.renderStyle = settings.renderStyle
+        options.isSimulating = isSimulating
+        return options
+    }
+
+    private func applySettings() {
+        let options = optionsFromSettings()
+        if options != appliedSettings {
+            appliedSettings = options
+            displayOptions = options
+        }
+        appliedWarnings = settings.showOvercurrentWarnings
+        if appliedSpeed != settings.defaultSimulationSpeed {
+            appliedSpeed = settings.defaultSimulationSpeed
+            simulationSpeed = settings.defaultSimulationSpeed
+        }
+    }
+
+    private func settingsDidChange() {
+        let warningsChanged = appliedWarnings != settings.showOvercurrentWarnings
+        applySettings()
+        if appliedRate != settings.simulationRate {
+            updateSimulationTimer()
+        }
+        if scopeHistory.count > settings.scopeHistoryDepth {
+            scopeHistory.removeFirst(scopeHistory.count - settings.scopeHistoryDepth)
+            snapshot.oscilloscopeHistory = scopeHistory
+        }
+        if warningsChanged {
+            refreshReadings()
+        }
+        // Menus and views read several settings through the view model.
+        objectWillChange.send()
+    }
+
+    /// Toolbar and menu toggles write through to the persisted setting.
+    public func setting<Value>(_ keyPath: ReferenceWritableKeyPath<StudioSettings, Value>) -> Binding<Value> {
+        Binding(
+            get: { self.settings[keyPath: keyPath] },
+            set: {
+                self.settings[keyPath: keyPath] = $0
+                self.applySettings()
+            }
+        )
+    }
+
+    public var showsGrid: Binding<Bool> {
+        Binding(
+            get: { self.settings.gridStyle != .hidden },
+            set: {
+                self.settings.gridStyle = $0 ? .blueprintLines : .hidden
+                self.applySettings()
+            }
+        )
+    }
+
+    private static func applyFinish(_ finish: String, to document: inout CircuitDocument) {
+        for index in document.breadboards.indices {
+            document.breadboards[index].colorTheme = finish
+        }
+    }
+
     // MARK: - Simulation Loop
 
-    private func startSimulationTimer() {
+    private func updateSimulationTimer() {
         simulationTimer?.invalidate()
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        simulationTimer = nil
+        appliedRate = settings.simulationRate
+        guard isSimulating, !isPaused else { return }
+        let timer = Timer(timeInterval: 1.0 / Double(max(1, appliedRate)), repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.simulationTick()
             }
@@ -95,51 +215,108 @@ public final class StudioViewModel: ObservableObject {
         simulationTimer = timer
     }
 
+    private var stepDuration: Double {
+        (1.0 / Double(max(1, settings.simulationRate))) * max(0.05, min(10.0, simulationSpeed))
+    }
+
     private func simulationTick() {
-        guard isSimulating else { return }
-        let dt = (1.0 / 30.0) * max(0.05, min(10.0, simulationSpeed))
-        snapshot = simulator.step(document: document, dt: dt)
+        guard isSimulating, !isPaused else { return }
+        advance(by: stepDuration)
+    }
+
+    /// Steps the solver and keeps a scope buffer of the user's chosen depth, which may
+    /// be longer or shorter than the engine's own.
+    private func advance(by dt: Double) {
+        var next = simulator.step(document: document, dt: dt)
+        if let sample = next.oscilloscopeHistory.last, sample.time != scopeHistory.last?.time {
+            scopeHistory.append(sample)
+            if scopeHistory.count > settings.scopeHistoryDepth {
+                scopeHistory.removeFirst(scopeHistory.count - settings.scopeHistoryDepth)
+            }
+        }
+        next.oscilloscopeHistory = scopeHistory
+        snapshot = filtered(next)
+    }
+
+    private func filtered(_ solved: SimulationSnapshot) -> SimulationSnapshot {
+        guard !settings.showOvercurrentWarnings else { return solved }
+        var result = solved
+        for (id, var reading) in result.componentTelemetry where reading.isOvercurrent {
+            reading.isOvercurrent = false
+            result.componentTelemetry[id] = reading
+        }
+        // Matches the engine's overcurrent and burnout messages.
+        result.diagnostics.removeAll { diagnostic in
+            ["exceeds its", "very high current", "is blown."].contains { diagnostic.message.contains($0) }
+        }
+        return result
+    }
+
+    private func resetEngine() {
+        simulator.reset()
+        scopeHistory = []
+    }
+
+    /// Re-solves without advancing time (Edit mode) or takes one tiny step (Simulate mode).
+    private func refreshReadings() {
+        if isSimulating {
+            advance(by: 1.0 / 60.0)
+        } else {
+            var solved = simulator.solveDC(document: document)
+            solved.oscilloscopeHistory = scopeHistory
+            snapshot = filtered(solved)
+        }
+    }
+
+    public func setSimulating(_ simulating: Bool, announce: Bool = true) {
+        guard simulating != isSimulating else { return }
+        isSimulating = simulating
+        displayOptions.isSimulating = simulating
+        appliedSettings?.isSimulating = simulating
+        isPaused = false
+        updateSimulationTimer()
+        resetEngine()
+        refreshReadings()
+        if announce {
+            showToast(simulating ? "Simulate mode" : "Edit mode")
+        }
     }
 
     public func toggleSimulation() {
-        isSimulating.toggle()
-        if !isSimulating {
-            showToast("Simulation paused")
-        } else {
-            showToast("Simulation running")
-        }
+        setSimulating(!isSimulating)
+    }
+
+    public func togglePause() {
+        guard isSimulating else { return }
+        isPaused.toggle()
+        showToast(isPaused ? "Simulation paused" : "Simulation running")
     }
 
     public func stepOnce() {
-        let wasRunning = isSimulating
-        isSimulating = false
-        let dt = (1.0 / 30.0) * max(0.05, min(10.0, simulationSpeed))
-        snapshot = simulator.step(document: document, dt: dt)
-        if wasRunning {
-            showToast("Paused — stepped \(EngineeringFormatter.format(dt, unit: "s", precision: 1))")
-        }
+        if !isSimulating { setSimulating(true, announce: false) }
+        isPaused = true
+        advance(by: stepDuration)
+        showToast("Stepped \(EngineeringFormatter.format(stepDuration, unit: "s", precision: 1))")
     }
 
     public func resetSimulation() {
-        simulator.reset()
-        snapshot = isSimulating
-            ? simulator.step(document: document, dt: 1.0 / 60.0)
-            : simulator.solveDC(document: document)
+        resetEngine()
+        refreshReadings()
         showToast("Simulation reset")
     }
 
     public func clearOscilloscope() {
-        simulator.reset()
-        snapshot = simulator.step(document: document, dt: 1.0 / 60.0)
+        resetEngine()
+        refreshReadings()
         showToast("Oscilloscope trace cleared")
     }
 
     private func refreshSolverAfterEdit() {
-        guard !isSimulating else { return }
-        // Keep the frozen scope trace while the DC readings update.
+        // A running loop picks the edit up on its next tick.
+        guard !isSimulating || isPaused else { return }
         var solved = simulator.solveDC(document: document)
-        solved.oscilloscopeHistory = snapshot.oscilloscopeHistory
-        snapshot = solved
+        solved.oscilloscopeHistory = scopeHistory
+        snapshot = filtered(solved)
     }
 
     // MARK: - Mutation Helpers & Undo/Redo
@@ -229,7 +406,7 @@ public final class StudioViewModel: ObservableObject {
     public func addBreadboard(kind: BreadboardKind, at position: GridPoint? = nil) {
         let target = position ?? freePlacementPoint(for: localBounds(of: kind.spec.gridSize))
         let label = document.nextBreadboardLabel()
-        let bb = BreadboardInstance(kind: kind, label: label, position: target)
+        let bb = BreadboardInstance(kind: kind, label: label, position: target, colorTheme: settings.breadboardFinish)
         var updated = document
         updated.breadboards.append(bb)
         applyDocumentChange(updated, recordUndo: true)
@@ -308,7 +485,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func deleteSelected() {
-        guard !selection.isEmpty else { return }
+        guard !selection.isEmpty, confirmBreadboardRemoval() else { return }
         var updated = document
         if !selection.wireIDs.isEmpty {
             updated.removeWires(ids: selection.wireIDs)
@@ -321,6 +498,34 @@ public final class StudioViewModel: ObservableObject {
         }
         selection.clear()
         applyDocumentChange(updated, recordUndo: true)
+    }
+
+    private func confirmBreadboardRemoval() -> Bool {
+        guard settings.confirmBreadboardDelete else { return true }
+        let holdsParts = document.breadboards
+            .filter { selection.breadboardIDs.contains($0.id) }
+            .contains(where: breadboardHoldsParts)
+        guard holdsParts else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Delete a breadboard that has parts on it?"
+        alert.informativeText = "Wires into its holes are removed. You can undo this."
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func breadboardHoldsParts(_ board: BreadboardInstance) -> Bool {
+        let wired = document.wires.contains { wire in
+            [wire.start, wire.end].contains {
+                if case .breadboardHole(let id, _) = $0 { return id == board.id }
+                return false
+            }
+        }
+        return wired || document.components.contains { component in
+            document.descriptor(for: component.typeID)?.pins.contains {
+                board.hole(atWorldPoint: component.worldPosition(for: $0)) != nil
+            } ?? false
+        }
     }
 
     public func duplicateSelected() {
@@ -535,7 +740,7 @@ public final class StudioViewModel: ObservableObject {
 
         case "fuse":
             updateComponentProperty(componentID: componentID, key: "blown", value: .bool(false))
-            simulator.reset()
+            resetEngine()
             refreshSolverAfterEdit()
             showToast("\(comp.label) reset")
 
@@ -728,27 +933,57 @@ public final class StudioViewModel: ObservableObject {
     @discardableResult
     public func loadTemplate(_ template: CircuitTemplate) -> Bool {
         guard confirmDiscardIfNeeded(actionTitle: "opening a template") else { return false }
-        pendingUndoSnapshot = nil
-        let newDoc = template.build()
-        document = newDoc
-        currentFileURL = nil
-        hasUnsavedChanges = false
-        selection.clear()
-        history.clear()
-        updateHistoryFlags()
-        simulator.reset()
-        snapshot = isSimulating
-            ? simulator.step(document: newDoc, dt: 1.0 / 60.0)
-            : simulator.solveDC(document: newDoc)
+        var newDoc = template.build()
+        Self.applyFinish(settings.breadboardFinish, to: &newDoc)
+        replaceDocument(newDoc, url: nil)
         if template.id == "rc_charging" || template.id == "raspberry_pi_breadboard" {
             showOscilloscopeDrawer = true
             drawerTab = .oscilloscope
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-            self?.canvasController.zoomToFit()
-        }
+        if settings.zoomToFitOnLoad { scheduleZoomToFit() }
         showToast("Loaded “\(template.title)”")
         return true
+    }
+
+    private func replaceDocument(_ newDocument: CircuitDocument, url: URL?) {
+        pendingUndoSnapshot = nil
+        document = newDocument
+        currentFileURL = url
+        hasUnsavedChanges = false
+        selection.clear()
+        history.clear()
+        updateHistoryFlags()
+        resetEngine()
+        refreshReadings()
+    }
+
+    private func scheduleZoomToFit() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            self?.zoomToFit()
+        }
+    }
+
+    // MARK: - Viewport
+
+    /// Window size and the width of canvas not covered by sidebars, reported by the content view.
+    public var canvasSize: CGSize = .zero
+    public var unobstructedCanvasSize: CGSize = .zero
+
+    /// The canvas fills the window behind the glass panels, so after fitting to the full
+    /// view, step out until the circuit also fits between them.
+    public func zoomToFit() {
+        canvasController.zoomToFit()
+        let content = CircuitExporter.contentBounds(for: document).insetBy(dx: -56, dy: -56)
+        guard content.width > 0, content.height > 0,
+              unobstructedCanvasSize.width > 100, unobstructedCanvasSize.height > 100 else { return }
+        func fit(_ size: CGSize) -> CGFloat {
+            min(1.5, min(size.width / content.width, size.height / content.height))
+        }
+        let ratio = fit(canvasSize) / fit(unobstructedCanvasSize)
+        guard ratio > 1.04 else { return }
+        for _ in 0..<min(4, Int((log(ratio) / log(1.25)).rounded(.up))) {
+            canvasController.zoomOut()
+        }
     }
 
     // MARK: - Native File I/O & Export
@@ -778,25 +1013,17 @@ public final class StudioViewModel: ObservableObject {
 
     public func newDocument() {
         guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
-        pendingUndoSnapshot = nil
-        document = TemplateLibrary.makeBlankBreadboard()
-        currentFileURL = nil
-        hasUnsavedChanges = false
-        selection.clear()
-        history.clear()
-        updateHistoryFlags()
-        simulator.reset()
-        snapshot = simulator.solveDC(document: document)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-            self?.canvasController.zoomToFit()
-        }
+        var blank = TemplateLibrary.makeBlankBreadboard()
+        Self.applyFinish(settings.breadboardFinish, to: &blank)
+        replaceDocument(blank, url: nil)
+        scheduleZoomToFit()
         showToast("New breadboard circuit")
     }
 
     public func openDocument() {
         let panel = NSOpenPanel()
         panel.title = "Open Circuit Document"
-        panel.allowedContentTypes = [.voltcraft, .json]
+        panel.allowedContentTypes = [.breadboard, .json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
 
@@ -810,18 +1037,8 @@ public final class StudioViewModel: ObservableObject {
             let data = try Data(contentsOf: url)
             let loaded = try CircuitDocument.decodeJSON(data)
             guard confirmDiscardIfNeeded(actionTitle: "opening another circuit") else { return }
-            pendingUndoSnapshot = nil
-            document = loaded
-            currentFileURL = url
-            hasUnsavedChanges = false
-            selection.clear()
-            history.clear()
-            updateHistoryFlags()
-            simulator.reset()
-            snapshot = simulator.solveDC(document: loaded)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-                self?.canvasController.zoomToFit()
-            }
+            replaceDocument(loaded, url: url)
+            scheduleZoomToFit()
             showToast("Opened \(url.lastPathComponent)")
         } catch {
             presentError(title: "Failed to Open Circuit", message: error.localizedDescription)
@@ -839,8 +1056,8 @@ public final class StudioViewModel: ObservableObject {
     public func saveDocumentAs() {
         let panel = NSSavePanel()
         panel.title = "Save Circuit Document"
-        panel.allowedContentTypes = [.voltcraft]
-        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).voltcraft"
+        panel.allowedContentTypes = [.breadboard]
+        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).breadboard"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         writeDocument(to: url)
@@ -858,82 +1075,108 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
-    public func exportPNG() {
+    private var exportsDark: Bool {
+        switch settings.theme {
+        case .dark: return true
+        case .light: return false
+        case .system: return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
+    }
+
+    private var exportSnapshot: SimulationSnapshot {
+        settings.exportIncludesSimulation ? snapshot : .empty
+    }
+
+    private var exportGrid: Bool { settings.exportIncludesGrid && displayOptions.showGrid }
+
+    private var exportVoltageColors: Bool {
+        settings.exportIncludesSimulation && displayOptions.showVoltageColors
+    }
+
+    private func export(_ kind: String, type: UTType, fileName: String, data: () -> Data?) {
         let panel = NSSavePanel()
-        panel.title = "Export Circuit as PNG"
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).png"
+        panel.title = "Export \(kind)"
+        panel.allowedContentTypes = [type]
+        panel.nameFieldStringValue = fileName
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        guard let data = CircuitExporter.exportPNG(
-            document: document,
-            snapshot: snapshot,
-            scale: 2.0,
-            isDarkMode: isDark,
-            showGrid: displayOptions.showGrid,
-            showVoltageColors: displayOptions.showVoltageColors,
-            showPinLabels: displayOptions.showPinLabels
-        ) else {
-            presentError(title: "PNG Export Failed", message: "Could not rasterize the circuit canvas.")
+        guard let data = data() else {
+            presentError(title: "\(kind) Export Failed", message: "Could not render the circuit.")
             return
         }
         do {
             try data.write(to: url, options: .atomic)
             showToast("Exported \(url.lastPathComponent)")
         } catch {
-            presentError(title: "PNG Export Failed", message: error.localizedDescription)
+            presentError(title: "\(kind) Export Failed", message: error.localizedDescription)
+        }
+    }
+
+    public func exportPNG() {
+        export("PNG", type: .png, fileName: "\(sanitizedFilename(document.title)).png") {
+            CircuitExporter.exportPNG(
+                document: document,
+                snapshot: exportSnapshot,
+                scale: CGFloat(settings.exportScale),
+                isDarkMode: exportsDark,
+                showGrid: exportGrid,
+                showVoltageColors: exportVoltageColors,
+                showPinLabels: displayOptions.showPinLabels
+            )
         }
     }
 
     public func exportPDF() {
-        let panel = NSSavePanel()
-        panel.title = "Export Circuit as Vector PDF"
-        panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).pdf"
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        guard let data = CircuitExporter.exportPDF(
-            document: document,
-            snapshot: snapshot,
-            isDarkMode: isDark,
-            showGrid: displayOptions.showGrid,
-            showVoltageColors: displayOptions.showVoltageColors,
-            showPinLabels: displayOptions.showPinLabels
-        ) else {
-            presentError(title: "PDF Export Failed", message: "Could not render vector PDF.")
-            return
-        }
-        do {
-            try data.write(to: url, options: .atomic)
-            showToast("Exported \(url.lastPathComponent)")
-        } catch {
-            presentError(title: "PDF Export Failed", message: error.localizedDescription)
+        export("PDF", type: .pdf, fileName: "\(sanitizedFilename(document.title)).pdf") {
+            CircuitExporter.exportPDF(
+                document: document,
+                snapshot: exportSnapshot,
+                isDarkMode: exportsDark,
+                showGrid: exportGrid,
+                showVoltageColors: exportVoltageColors,
+                showPinLabels: displayOptions.showPinLabels
+            )
         }
     }
 
     public func exportSVG() {
-        let panel = NSSavePanel()
-        panel.title = "Export Circuit as SVG"
-        panel.allowedContentTypes = [.svg]
-        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).svg"
+        export("SVG", type: .svg, fileName: "\(sanitizedFilename(document.title)).svg") {
+            Data(CircuitExporter.exportSVG(
+                document: document,
+                snapshot: exportSnapshot,
+                isDarkMode: exportsDark,
+                showGrid: exportGrid,
+                showVoltageColors: exportVoltageColors,
+                showPinLabels: displayOptions.showPinLabels
+            ).utf8)
+        }
+    }
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let svg = CircuitExporter.exportSVG(
-            document: document,
-            snapshot: snapshot,
-            isDarkMode: isDark,
-            showGrid: displayOptions.showGrid,
-            showVoltageColors: displayOptions.showVoltageColors,
-            showPinLabels: displayOptions.showPinLabels
-        )
-        do {
-            try Data(svg.utf8).write(to: url, options: .atomic)
-            showToast("Exported \(url.lastPathComponent)")
-        } catch {
-            presentError(title: "SVG Export Failed", message: error.localizedDescription)
+    public func exportSPICE() {
+        export(
+            "SPICE Netlist",
+            type: UTType(filenameExtension: "cir", conformingTo: .plainText) ?? .plainText,
+            fileName: "\(sanitizedFilename(document.title)).cir"
+        ) {
+            Data(SPICEExporter.export(document: document).utf8)
+        }
+    }
+
+    public func exportBOM(_ format: BOMFormat) {
+        let name = sanitizedFilename(document.title)
+        switch format {
+        case .markdown:
+            export(
+                "BOM (Markdown)",
+                type: UTType(filenameExtension: "md", conformingTo: .plainText) ?? .plainText,
+                fileName: "\(name) BOM.md"
+            ) {
+                Data(BOMExporter.exportMarkdown(document: document).utf8)
+            }
+        case .csv:
+            export("BOM (CSV)", type: .commaSeparatedText, fileName: "\(name) BOM.csv") {
+                Data(BOMExporter.exportCSV(document: document).utf8)
+            }
         }
     }
 
@@ -955,16 +1198,13 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Toast Notification
 
     public func showToast(_ message: String) {
+        guard settings.showToasts else { return }
         toastTask?.cancel()
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-            statusToast = message
-        }
+        statusToast = message
         toastTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 2_200_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.22)) {
-                self?.statusToast = nil
-            }
+            self?.statusToast = nil
         }
     }
 

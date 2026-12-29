@@ -19,14 +19,14 @@ swift build -c release
 
 rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$RESOURCES"
-cp "$(swift build -c release --show-bin-path)/VoltCraft" "$CONTENTS/MacOS/BreadboardStudio"
+cp "$(swift build -c release --show-bin-path)/BreadboardStudio" "$CONTENTS/MacOS/BreadboardStudio"
 
 # Compile the Liquid Glass Icon Composer bundle (Assets.car + .icns).
 rm -f "$ICON_PLIST"
 "$ACTOOL" --compile "$RESOURCES" \
     --app-icon BreadboardStudio \
     --platform macosx \
-    --minimum-deployment-target 14.0 \
+    --minimum-deployment-target 27.0 \
     --output-partial-info-plist "$ICON_PLIST" \
     --errors --warnings \
     "$ROOT/Assets/BreadboardStudio.icon"
@@ -48,7 +48,7 @@ cat > "$PLIST" <<'PLIST'
     <key>CFBundleShortVersionString</key><string>1.0.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSMinimumSystemVersion</key><string>27.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>CFBundleDocumentTypes</key>
@@ -58,20 +58,20 @@ cat > "$PLIST" <<'PLIST'
             <key>CFBundleTypeRole</key><string>Editor</string>
             <key>LSHandlerRank</key><string>Owner</string>
             <key>LSItemContentTypes</key>
-            <array><string>com.breadboardstudio.voltcraft</string></array>
+            <array><string>com.breadboardstudio.document</string></array>
         </dict>
     </array>
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>
-            <key>UTTypeIdentifier</key><string>com.breadboardstudio.voltcraft</string>
+            <key>UTTypeIdentifier</key><string>com.breadboardstudio.document</string>
             <key>UTTypeDescription</key><string>Breadboard Studio Circuit</string>
             <key>UTTypeConformsTo</key>
             <array><string>public.json</string></array>
             <key>UTTypeTagSpecification</key>
             <dict>
                 <key>public.filename-extension</key>
-                <array><string>voltcraft</string><string>breadboard</string></array>
+                <array><string>breadboard</string></array>
             </dict>
         </dict>
     </array>

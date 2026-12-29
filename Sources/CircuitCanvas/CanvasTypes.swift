@@ -61,6 +61,54 @@ public struct CanvasSelection: Equatable, Hashable, Sendable {
 
 // MARK: - Display Options
 
+public enum CanvasGridStyle: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
+    case dots
+    case blueprintLines
+    case crosshairs
+    case hidden
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .dots: return "Dots"
+        case .blueprintLines: return "Blueprint Lines"
+        case .crosshairs: return "Crosshairs"
+        case .hidden: return "Hidden"
+        }
+    }
+}
+
+public enum CanvasAppearanceOverride: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
+    case system
+    case dark
+    case light
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .system: return "System"
+        case .dark: return "Dark"
+        case .light: return "Light"
+        }
+    }
+}
+
+public enum ComponentRenderStyle: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
+    case physical
+    case schematic
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .physical: return "Physical"
+        case .schematic: return "Schematic"
+        }
+    }
+}
+
 public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var showGrid: Bool
     public var snapToGrid: Bool
@@ -69,6 +117,21 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var showPinLabels: Bool
     public var wireColor: WireColor
     public var wireRoutingStyle: WireRoutingStyle
+    public var isSimulating: Bool = false
+    public var gridStyle: CanvasGridStyle = .blueprintLines
+    public var majorGridInterval: Int = 5
+    public var showReferenceDesignators: Bool = true
+    public var showComponentValues: Bool = true
+    public var showHoverTooltips: Bool = true
+    public var highlightConnectedNet: Bool = true
+    public var wireThickness: Double = 2.6
+    public var currentDotSpeed: Double = 1.0
+    public var zoomSensitivity: Double = 1.0
+    public var invertScrollZoom: Bool = false
+    public var appearanceOverride: CanvasAppearanceOverride = .system
+    public var accentHex: String = "007AFF"
+    public var renderStyle: ComponentRenderStyle = .physical
+    public var autoWireOnNodeClick: Bool = true
 
     public init(
         showGrid: Bool = true,
@@ -77,7 +140,22 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         showVoltageColors: Bool = false,
         showPinLabels: Bool = true,
         wireColor: WireColor = .green,
-        wireRoutingStyle: WireRoutingStyle = .orthogonal
+        wireRoutingStyle: WireRoutingStyle = .orthogonal,
+        isSimulating: Bool = false,
+        gridStyle: CanvasGridStyle = .blueprintLines,
+        majorGridInterval: Int = 5,
+        showReferenceDesignators: Bool = true,
+        showComponentValues: Bool = true,
+        showHoverTooltips: Bool = true,
+        highlightConnectedNet: Bool = true,
+        wireThickness: Double = 2.6,
+        currentDotSpeed: Double = 1.0,
+        zoomSensitivity: Double = 1.0,
+        invertScrollZoom: Bool = false,
+        appearanceOverride: CanvasAppearanceOverride = .system,
+        accentHex: String = "007AFF",
+        renderStyle: ComponentRenderStyle = .physical,
+        autoWireOnNodeClick: Bool = true
     ) {
         self.showGrid = showGrid
         self.snapToGrid = snapToGrid
@@ -86,6 +164,21 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         self.showPinLabels = showPinLabels
         self.wireColor = wireColor
         self.wireRoutingStyle = wireRoutingStyle
+        self.isSimulating = isSimulating
+        self.gridStyle = gridStyle
+        self.majorGridInterval = majorGridInterval
+        self.showReferenceDesignators = showReferenceDesignators
+        self.showComponentValues = showComponentValues
+        self.showHoverTooltips = showHoverTooltips
+        self.highlightConnectedNet = highlightConnectedNet
+        self.wireThickness = wireThickness
+        self.currentDotSpeed = currentDotSpeed
+        self.zoomSensitivity = zoomSensitivity
+        self.invertScrollZoom = invertScrollZoom
+        self.appearanceOverride = appearanceOverride
+        self.accentHex = accentHex
+        self.renderStyle = renderStyle
+        self.autoWireOnNodeClick = autoWireOnNodeClick
     }
 }
 
@@ -147,21 +240,58 @@ public struct CanvasInteractionCallbacks {
 
 public struct CanvasTheme: Sendable {
     public let isDark: Bool
+    public let accentHex: String
+    private let resolvedAccent: CGColor
 
-    public init(isDark: Bool) {
+    public init(isDark: Bool, accentHex: String = "007AFF") {
         self.isDark = isDark
-    }
-
-    public static func current(for appearance: NSAppearance?) -> CanvasTheme {
-        let match = appearance?.bestMatch(from: [.darkAqua, .aqua])
-        return CanvasTheme(isDark: match == .darkAqua)
-    }
-
-    /// Xcode Blue (#007AFF in light mode, slightly brighter #0A84FF in dark mode)
-    public var accentBlue: CGColor {
-        isDark
+        self.accentHex = accentHex
+        let defaultAccent = isDark
             ? CGColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1.0)
             : CGColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
+        let normalized = accentHex.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            .uppercased()
+        if normalized.isEmpty || normalized == "007AFF" {
+            self.resolvedAccent = defaultAccent
+        } else {
+            self.resolvedAccent = Self.color(fromHex: accentHex, fallback: defaultAccent)
+        }
+    }
+
+    public static func current(
+        for appearance: NSAppearance?,
+        override: CanvasAppearanceOverride = .system,
+        accentHex: String = "007AFF"
+    ) -> CanvasTheme {
+        let isDark: Bool
+        switch override {
+        case .dark:
+            isDark = true
+        case .light:
+            isDark = false
+        case .system:
+            let match = appearance?.bestMatch(from: [.darkAqua, .aqua])
+            isDark = match == .darkAqua
+        }
+        return CanvasTheme(isDark: isDark, accentHex: accentHex)
+    }
+
+    public static func color(fromHex hex: String, fallback: CGColor) -> CGColor {
+        let cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else {
+            return fallback
+        }
+        let r = CGFloat((value >> 16) & 0xFF) / 255.0
+        let g = CGFloat((value >> 8) & 0xFF) / 255.0
+        let b = CGFloat(value & 0xFF) / 255.0
+        return CGColor(red: r, green: g, blue: b, alpha: 1.0)
+    }
+
+    /// Accent color (#007AFF light / #0A84FF dark by default, or parsed custom `accentHex`).
+    public var accentBlue: CGColor {
+        resolvedAccent
     }
 
     public var electricCyan: CGColor {
@@ -259,9 +389,7 @@ public struct CanvasTheme: Sendable {
     }
 
     public var selectionFill: CGColor {
-        isDark
-            ? CGColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 0.14)
-            : CGColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 0.09)
+        resolvedAccent.copy(alpha: isDark ? 0.14 : 0.09) ?? resolvedAccent
     }
 
     public var dangerRed: CGColor {

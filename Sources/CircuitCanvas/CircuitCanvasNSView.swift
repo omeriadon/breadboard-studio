@@ -14,13 +14,16 @@ public final class CircuitCanvasNSView: NSView {
     public var document: CircuitDocument = CircuitDocument() {
         didSet {
             rebuildConnectedEndpointCache()
+            recomputeHoveredNet()
             needsDisplay = true
         }
     }
 
     public var snapshot: SimulationSnapshot = .empty {
         didSet {
-            needsDisplay = true
+            if isSimulationActive {
+                needsDisplay = true
+            }
         }
     }
 
@@ -30,6 +33,7 @@ public final class CircuitCanvasNSView: NSView {
                 cancelWiring()
             }
             window?.invalidateCursorRects(for: self)
+            updateCursor()
             needsDisplay = true
         }
     }
@@ -39,7 +43,24 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public var displayOptions: CanvasDisplayOptions = CanvasDisplayOptions() {
-        didSet { needsDisplay = true }
+        didSet {
+            if oldValue.isSimulating != displayOptions.isSimulating {
+                updateAnimationTimer()
+            }
+            if oldValue.highlightConnectedNet != displayOptions.highlightConnectedNet {
+                if !displayOptions.highlightConnectedNet {
+                    hoveredNetWires.removeAll()
+                    hoveredNetStrips.removeAll()
+                } else {
+                    recomputeHoveredNet()
+                }
+            }
+            if oldValue.autoWireOnNodeClick != displayOptions.autoWireOnNodeClick {
+                window?.invalidateCursorRects(for: self)
+                updateCursor()
+            }
+            needsDisplay = true
+        }
     }
 
     public var callbacks: CanvasInteractionCallbacks = CanvasInteractionCallbacks()
@@ -49,6 +70,10 @@ public final class CircuitCanvasNSView: NSView {
             updateAnimationTimer()
             needsDisplay = true
         }
+    }
+
+    private var isSimulationActive: Bool {
+        displayOptions.isSimulating || isSimulating
     }
 
     public var onZoomChange: ((CGFloat) -> Void)?
@@ -79,6 +104,8 @@ public final class CircuitCanvasNSView: NSView {
     private var hoveredPin: (componentID: UUID, pinID: String)?
     private var hoveredBreadboardHole: (breadboardID: UUID, holeID: String, stripID: String)?
     private var hoveredWireID: UUID?
+    private var hoveredNetWires: Set<UUID> = []
+    private var hoveredNetStrips: [UUID: Set<String>] = [:]
     private var hoverTooltip: String?
     private var lastReportedHoverStatus: String?
 
@@ -166,20 +193,34 @@ public final class CircuitCanvasNSView: NSView {
         trackingArea = area
     }
 
-    public override func resetCursorRects() {
-        let cursor: NSCursor
+    private func desiredCursor() -> NSCursor {
         if isSpaceHeld || tool == .pan {
-            cursor = .openHand
-        } else if tool == .wire || wiringStart != nil {
-            cursor = .crosshair
-        } else {
-            cursor = .arrow
+            return .openHand
         }
-        addCursorRect(bounds, cursor: cursor)
+        if tool == .wire || wiringStart != nil {
+            return .crosshair
+        }
+        if tool == .select && displayOptions.autoWireOnNodeClick && (hoveredPin != nil || hoveredBreadboardHole != nil) {
+            return .crosshair
+        }
+        return .arrow
+    }
+
+    private func updateCursor() {
+        if case .panning = dragMode { return }
+        desiredCursor().set()
+    }
+
+    private var shouldHighlightWiringNode: Bool {
+        tool == .wire || wiringStart != nil || (tool == .select && displayOptions.autoWireOnNodeClick)
+    }
+
+    public override func resetCursorRects() {
+        addCursorRect(bounds, cursor: desiredCursor())
     }
 
     private func updateAnimationTimer() {
-        if window != nil {
+        if window != nil && isSimulationActive {
             if animationTimer == nil {
                 lastTickTime = CACurrentMediaTime()
                 let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -191,23 +232,22 @@ public final class CircuitCanvasNSView: NSView {
         } else {
             animationTimer?.invalidate()
             animationTimer = nil
+            if !isSimulationActive {
+                animationPhase = 0
+            }
         }
     }
 
     private func animationTick() {
+        guard isSimulationActive else {
+            updateAnimationTimer()
+            return
+        }
         let now = CACurrentMediaTime()
         let dt = min(0.1, max(0, now - lastTickTime))
         lastTickTime = now
-
-        let hasLiveMotion = isSimulating
-            || snapshot.wireTelemetry.values.contains { abs($0.current) > 1e-6 }
-            || snapshot.componentTelemetry.values.contains { $0.isActive || $0.isOvercurrent || abs($0.motorRPM) > 1 }
-            || document.components.contains { document.descriptor(for: $0.typeID)?.category == .boards }
-
-        if hasLiveMotion {
-            animationPhase += dt
-            needsDisplay = true
-        }
+        animationPhase += dt
+        needsDisplay = true
     }
 
     private func rebuildConnectedEndpointCache() {
@@ -292,7 +332,17 @@ public final class CircuitCanvasNSView: NSView {
 
     public override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let theme = CanvasTheme.current(for: effectiveAppearance)
+        let theme = CanvasTheme.current(
+            for: effectiveAppearance,
+            override: displayOptions.appearanceOverride,
+            accentHex: displayOptions.accentHex
+        )
+        let simActive = isSimulationActive
+        let effectiveSnapshot: SimulationSnapshot = simActive ? snapshot : .empty
+        let showVoltage = simActive && displayOptions.showVoltageColors
+        let showCurrent = simActive && displayOptions.showCurrentFlow
+        let renderStyle = displayOptions.renderStyle
+        let wireWidth = CGFloat(max(0.8, min(10.0, displayOptions.wireThickness)))
 
         // Background
         ctx.setFillColor(theme.canvasBackground)
@@ -303,7 +353,7 @@ public final class CircuitCanvasNSView: NSView {
         ctx.scaleBy(x: zoom, y: zoom)
 
         // Grid
-        if displayOptions.showGrid {
+        if displayOptions.showGrid && displayOptions.gridStyle != .hidden {
             drawGrid(in: ctx, theme: theme)
         }
 
@@ -326,11 +376,11 @@ public final class CircuitCanvasNSView: NSView {
 
         // 1. Breadboards
         for bb in document.breadboards {
-            let stripID: String?
-            if let hit = hoveredBreadboardHole, hit.breadboardID == bb.id {
-                stripID = hit.stripID
+            let stripIDs: Set<String>
+            if displayOptions.highlightConnectedNet {
+                stripIDs = hoveredNetStrips[bb.id] ?? []
             } else {
-                stripID = nil
+                stripIDs = []
             }
             let bbOffset = freeMovingBBs.contains(bb.id) ? freeDragOffset : .zero
             if bbOffset != .zero {
@@ -342,10 +392,13 @@ public final class CircuitCanvasNSView: NSView {
                 in: ctx,
                 theme: theme,
                 isSelected: selection.breadboardIDs.contains(bb.id),
-                highlightedStripID: stripID,
+                highlightedStripIDs: stripIDs,
                 alignedWorldPoints: alignedPoints,
-                nodeVoltages: snapshot.nodeVoltages,
-                showVoltageColors: displayOptions.showVoltageColors
+                nodeVoltages: effectiveSnapshot.nodeVoltages,
+                showVoltageColors: showVoltage,
+                showReferenceDesignators: displayOptions.showReferenceDesignators,
+                isSimulating: simActive,
+                renderStyle: renderStyle
             )
             if bbOffset != .zero {
                 ctx.restoreGState()
@@ -369,8 +422,8 @@ public final class CircuitCanvasNSView: NSView {
                     applyEndpointPreviewOffset(freeDragOffset, atStart: false, style: wire.routingStyle, to: &canvasPts)
                 }
             }
-            let wTel = snapshot.wireTelemetry[wire.id]
-            let voltageCol = displayOptions.showVoltageColors ? wTel.map { theme.voltageColor(for: $0.voltage) } : nil
+            let wTel = simActive ? effectiveSnapshot.wireTelemetry[wire.id] : nil
+            let voltageCol = showVoltage ? wTel.map { theme.voltageColor(for: $0.voltage) } : nil
 
             ComponentRenderer.drawWire(
                 points: canvasPts,
@@ -378,10 +431,15 @@ public final class CircuitCanvasNSView: NSView {
                 baseColor: theme.color(for: wire.color),
                 voltageColor: voltageCol,
                 current: wTel?.current ?? 0,
-                showCurrentFlow: displayOptions.showCurrentFlow,
+                showCurrentFlow: showCurrent,
                 isSelected: selection.wireIDs.contains(wire.id),
                 isHovered: hoveredWireID == wire.id,
+                isNetHighlighted: displayOptions.highlightConnectedNet && hoveredNetWires.contains(wire.id),
                 animationPhase: animationPhase,
+                wireThickness: wireWidth,
+                currentDotSpeed: displayOptions.currentDotSpeed,
+                isSimulating: simActive,
+                renderStyle: renderStyle,
                 theme: theme,
                 in: ctx
             )
@@ -399,23 +457,38 @@ public final class CircuitCanvasNSView: NSView {
             ComponentRenderer.drawComponent(
                 comp,
                 descriptor: desc,
-                telemetry: snapshot.componentTelemetry[comp.id],
-                nodeVoltages: snapshot.nodeVoltages,
+                telemetry: effectiveSnapshot.componentTelemetry[comp.id],
+                nodeVoltages: effectiveSnapshot.nodeVoltages,
                 in: ctx,
                 theme: theme,
                 isSelected: selection.componentIDs.contains(comp.id),
                 isHovered: hoveredComponentID == comp.id && hPin == nil,
                 showPinLabels: displayOptions.showPinLabels,
+                showReferenceDesignators: displayOptions.showReferenceDesignators,
+                showComponentValues: displayOptions.showComponentValues,
                 hoveredPinID: hPin,
                 connectedEndpoints: connectedEndpoints,
-                animationPhase: animationPhase
+                animationPhase: animationPhase,
+                isSimulating: simActive,
+                renderStyle: renderStyle
             )
             if compOffset != .zero {
                 ctx.restoreGState()
             }
         }
 
-        // 4. Active wire preview
+        // 4. Hovered wiring node glowing ring (pin or breadboard hole)
+        if shouldHighlightWiringNode {
+            if let hp = hoveredPin,
+               let epPt = document.worldPosition(for: .componentPin(componentID: hp.componentID, pinID: hp.pinID)) {
+                ComponentRenderer.drawHoveredNodeRing(at: epPt.toCanvasPoint(), isPin: true, theme: theme, in: ctx)
+            } else if let hh = hoveredBreadboardHole,
+                      let epPt = document.worldPosition(for: .breadboardHole(breadboardID: hh.breadboardID, holeID: hh.holeID)) {
+                ComponentRenderer.drawHoveredNodeRing(at: epPt.toCanvasPoint(), isPin: false, theme: theme, in: ctx)
+            }
+        }
+
+        // 5. Active wire preview
         if let startEP = wiringStart, let startGrid = document.worldPosition(for: startEP) {
             let endGrid = wiringPreviewEndpoint.flatMap { document.worldPosition(for: $0) } ?? snappedGridPoint(for: hoverWorldPoint)
             let route = WireRouter.route(from: startGrid, to: endGrid, style: displayOptions.wireRoutingStyle, waypoints: wiringWaypoints)
@@ -425,17 +498,25 @@ public final class CircuitCanvasNSView: NSView {
                 baseColor: theme.color(for: displayOptions.wireColor),
                 showCurrentFlow: false,
                 isPreview: true,
+                wireThickness: wireWidth,
+                isSimulating: false,
+                renderStyle: renderStyle,
                 theme: theme,
                 in: ctx
             )
-            // Endpoint ring highlight
+            // Start & endpoint ring highlights
+            let startPt = startGrid.toCanvasPoint()
+            ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.7) ?? theme.accentBlue)
+            ctx.setLineWidth(1.8)
+            ctx.strokeEllipse(in: CGRect(x: startPt.x - 6, y: startPt.y - 6, width: 12, height: 12))
+
             let endPt = endGrid.toCanvasPoint()
             ctx.setStrokeColor(theme.accentBlue)
             ctx.setLineWidth(2.0)
             ctx.strokeEllipse(in: CGRect(x: endPt.x - 7, y: endPt.y - 7, width: 14, height: 14))
         }
 
-        // 5. Drag-and-drop ghost preview from sidebar
+        // 6. Drag-and-drop ghost preview from sidebar
         if let payload = activeDropPayload, let gridPt = activeDropGridPoint {
             let ghostOffset: CGPoint
             if !displayOptions.snapToGrid, let worldPt = activeDropWorldPoint {
@@ -464,18 +545,30 @@ public final class CircuitCanvasNSView: NSView {
                         in: ctx,
                         theme: theme,
                         showPinLabels: false,
-                        ghostAlpha: 0.62
+                        showReferenceDesignators: displayOptions.showReferenceDesignators,
+                        showComponentValues: displayOptions.showComponentValues,
+                        ghostAlpha: 0.62,
+                        isSimulating: false,
+                        renderStyle: renderStyle
                     )
                 }
             case .breadboard(let kind):
                 let ghost = BreadboardInstance(kind: kind, label: kind.shortName, position: gridPt)
                 ctx.setAlpha(0.55)
-                ComponentRenderer.drawBreadboard(ghost, in: ctx, theme: theme, isSelected: true)
+                ComponentRenderer.drawBreadboard(
+                    ghost,
+                    in: ctx,
+                    theme: theme,
+                    isSelected: true,
+                    showReferenceDesignators: displayOptions.showReferenceDesignators,
+                    isSimulating: false,
+                    renderStyle: renderStyle
+                )
             }
             ctx.restoreGState()
         }
 
-        // 6. Marquee box selection
+        // 7. Marquee box selection
         if case .marquee(let startW, let currW, _) = dragMode {
             let rect = CGRect(
                 x: min(startW.x, currW.x),
@@ -495,14 +588,18 @@ public final class CircuitCanvasNSView: NSView {
 
         ctx.restoreGState()
 
-        // 7. Hover tooltip pill in screen coordinates (always crisp at any zoom)
-        if let tooltip = hoverTooltip, wiringStart == nil {
+        // 8. Hover tooltip pill in screen coordinates (always crisp at any zoom)
+        if displayOptions.showHoverTooltips, let tooltip = hoverTooltip, wiringStart == nil {
             drawTooltipPill(tooltip, in: ctx, theme: theme)
         }
     }
 
     private func drawGrid(in ctx: CGContext, theme: CanvasTheme) {
+        let style = displayOptions.gridStyle
+        guard style != .hidden else { return }
+
         let pitch = CGFloat(CircuitMetrics.gridPitch)
+        let interval = max(1, displayOptions.majorGridInterval)
         let topLeft = viewToWorld(CGPoint(x: bounds.minX, y: bounds.minY))
         let bottomRight = viewToWorld(CGPoint(x: bounds.maxX, y: bounds.maxY))
 
@@ -511,63 +608,132 @@ public final class CircuitCanvasNSView: NSView {
         let startY = Int(floor(topLeft.y / pitch)) - 1
         let endY = Int(ceil(bottomRight.y / pitch)) + 1
 
-        // Fade minor lines smoothly when zoomed out
-        let minorAlpha = max(0, min(1, (zoom - 0.35) / 0.45))
+        switch style {
+        case .hidden:
+            return
 
-        if minorAlpha > 0.05 {
+        case .blueprintLines:
+            // Fade minor lines smoothly when zoomed out
+            let minorAlpha = max(0, min(1, (zoom - 0.35) / 0.45))
+
+            if minorAlpha > 0.05 {
+                ctx.saveGState()
+                ctx.setAlpha(minorAlpha)
+                ctx.setStrokeColor(theme.gridMinorLine)
+                ctx.setLineWidth(0.75 / zoom)
+                ctx.beginPath()
+                for x in startX...endX where interval == 1 || x % interval != 0 {
+                    let px = CGFloat(x) * pitch
+                    ctx.move(to: CGPoint(x: px, y: topLeft.y))
+                    ctx.addLine(to: CGPoint(x: px, y: bottomRight.y))
+                }
+                for y in startY...endY where interval == 1 || y % interval != 0 {
+                    let py = CGFloat(y) * pitch
+                    ctx.move(to: CGPoint(x: topLeft.x, y: py))
+                    ctx.addLine(to: CGPoint(x: bottomRight.x, y: py))
+                }
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
+
+            // Major grid lines every `interval` units
             ctx.saveGState()
-            ctx.setAlpha(minorAlpha)
-            ctx.setStrokeColor(theme.gridMinorLine)
-            ctx.setLineWidth(0.75 / zoom)
+            ctx.setStrokeColor(theme.gridMajorLine)
+            ctx.setLineWidth(1.0 / zoom)
             ctx.beginPath()
-            for x in startX...endX where x % 5 != 0 {
+            for x in startX...endX where x % interval == 0 {
                 let px = CGFloat(x) * pitch
                 ctx.move(to: CGPoint(x: px, y: topLeft.y))
                 ctx.addLine(to: CGPoint(x: px, y: bottomRight.y))
             }
-            for y in startY...endY where y % 5 != 0 {
+            for y in startY...endY where y % interval == 0 {
                 let py = CGFloat(y) * pitch
                 ctx.move(to: CGPoint(x: topLeft.x, y: py))
                 ctx.addLine(to: CGPoint(x: bottomRight.x, y: py))
             }
             ctx.strokePath()
             ctx.restoreGState()
-        }
 
-        // Major grid lines every 5 units
-        ctx.saveGState()
-        ctx.setStrokeColor(theme.gridMajorLine)
-        ctx.setLineWidth(1.0 / zoom)
-        ctx.beginPath()
-        for x in startX...endX where x % 5 == 0 {
-            let px = CGFloat(x) * pitch
-            ctx.move(to: CGPoint(x: px, y: topLeft.y))
-            ctx.addLine(to: CGPoint(x: px, y: bottomRight.y))
-        }
-        for y in startY...endY where y % 5 == 0 {
-            let py = CGFloat(y) * pitch
-            ctx.move(to: CGPoint(x: topLeft.x, y: py))
-            ctx.addLine(to: CGPoint(x: bottomRight.x, y: py))
-        }
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        // Crisp dot accents at grid intersections when zoomed in enough
-        if zoom >= 0.7 {
-            let dotR = 1.15 / zoom
-            ctx.setFillColor(theme.gridDot)
-            for x in startX...endX {
-                let px = CGFloat(x) * pitch
-                for y in startY...endY {
-                    let py = CGFloat(y) * pitch
-                    ctx.fill(CGRect(x: px - dotR, y: py - dotR, width: dotR * 2, height: dotR * 2))
+            // Crisp dot accents at grid intersections when zoomed in enough
+            if zoom >= 0.7 {
+                let dotR = 1.15 / zoom
+                ctx.setFillColor(theme.gridDot)
+                for x in startX...endX {
+                    let px = CGFloat(x) * pitch
+                    for y in startY...endY {
+                        let py = CGFloat(y) * pitch
+                        ctx.fill(CGRect(x: px - dotR, y: py - dotR, width: dotR * 2, height: dotR * 2))
+                    }
                 }
             }
+
+        case .dots:
+            let showMinor = zoom >= 0.45
+            let minorR = 1.1 / zoom
+            let majorR = 1.9 / zoom
+            if showMinor {
+                ctx.setFillColor(theme.gridDot.copy(alpha: 0.55) ?? theme.gridDot)
+                for x in startX...endX {
+                    let px = CGFloat(x) * pitch
+                    let xMajor = (x % interval == 0)
+                    for y in startY...endY where !(xMajor && y % interval == 0) {
+                        let py = CGFloat(y) * pitch
+                        ctx.fillEllipse(in: CGRect(x: px - minorR, y: py - minorR, width: minorR * 2, height: minorR * 2))
+                    }
+                }
+            }
+            ctx.setFillColor(theme.gridDot)
+            for x in startX...endX where x % interval == 0 {
+                let px = CGFloat(x) * pitch
+                for y in startY...endY where y % interval == 0 {
+                    let py = CGFloat(y) * pitch
+                    ctx.fillEllipse(in: CGRect(x: px - majorR, y: py - majorR, width: majorR * 2, height: majorR * 2))
+                }
+            }
+
+        case .crosshairs:
+            let armMajor = 4.2 / zoom
+            let armMinor = 2.0 / zoom
+            if zoom >= 0.65 {
+                ctx.saveGState()
+                ctx.setStrokeColor(theme.gridMinorLine)
+                ctx.setLineWidth(0.8 / zoom)
+                ctx.beginPath()
+                for x in startX...endX {
+                    let px = CGFloat(x) * pitch
+                    let xMajor = (x % interval == 0)
+                    for y in startY...endY where !(xMajor && y % interval == 0) {
+                        let py = CGFloat(y) * pitch
+                        ctx.move(to: CGPoint(x: px - armMinor, y: py))
+                        ctx.addLine(to: CGPoint(x: px + armMinor, y: py))
+                        ctx.move(to: CGPoint(x: px, y: py - armMinor))
+                        ctx.addLine(to: CGPoint(x: px, y: py + armMinor))
+                    }
+                }
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
+            ctx.saveGState()
+            ctx.setStrokeColor(theme.gridMajorLine)
+            ctx.setLineWidth(1.15 / zoom)
+            ctx.beginPath()
+            for x in startX...endX where x % interval == 0 {
+                let px = CGFloat(x) * pitch
+                for y in startY...endY where y % interval == 0 {
+                    let py = CGFloat(y) * pitch
+                    ctx.move(to: CGPoint(x: px - armMajor, y: py))
+                    ctx.addLine(to: CGPoint(x: px + armMajor, y: py))
+                    ctx.move(to: CGPoint(x: px, y: py - armMajor))
+                    ctx.addLine(to: CGPoint(x: px, y: py + armMajor))
+                }
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
         }
     }
 
     private func drawTooltipPill(_ text: String, in ctx: CGContext, theme: CanvasTheme) {
-        let font = ComponentRenderer.retained(NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold))
+        let font = ComponentRenderer.cachedMonospacedFont(size: 10.5, weight: .semibold)
         let nsColor = NSColor(cgColor: theme.textPrimary) ?? .labelColor
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: nsColor]
         let size = (text as NSString).size(withAttributes: attrs)
@@ -816,12 +982,16 @@ public final class CircuitCanvasNSView: NSView {
         hoveredPin = nil
         hoveredBreadboardHole = nil
         hoveredWireID = nil
+        hoveredNetWires.removeAll()
+        hoveredNetStrips.removeAll()
         hoverTooltip = nil
         reportHover(nil)
+        updateCursor()
         needsDisplay = true
     }
 
     private func updateHoverState(at wp: CGPoint) {
+        let simActive = isSimulationActive
         if let pinHit = hitTestPin(worldPoint: wp) {
             hoveredPin = (pinHit.component.id, pinHit.pin.id)
             hoveredComponentID = pinHit.component.id
@@ -832,8 +1002,9 @@ public final class CircuitCanvasNSView: NSView {
                 hoveredBreadboardHole = nil
             }
             hoveredWireID = nil
+            recomputeHoveredNet()
             let nodePt = pinHit.component.worldPosition(for: pinHit.pin)
-            let v = snapshot.componentTelemetry[pinHit.component.id]?.pinVoltages[pinHit.pin.id] ?? snapshot.nodeVoltages[nodePt]
+            let v = simActive ? (snapshot.componentTelemetry[pinHit.component.id]?.pinVoltages[pinHit.pin.id] ?? snapshot.nodeVoltages[nodePt]) : nil
             let tip: String
             if let v {
                 tip = "\(pinHit.component.label).\(pinHit.pin.label) • \(String(format: "%.2f V", v))"
@@ -842,6 +1013,7 @@ public final class CircuitCanvasNSView: NSView {
             }
             hoverTooltip = tip
             reportHover(tip)
+            updateCursor()
             needsDisplay = true
             return
         }
@@ -851,15 +1023,17 @@ public final class CircuitCanvasNSView: NSView {
             hoveredPin = nil
             hoveredComponentID = nil
             hoveredWireID = nil
+            recomputeHoveredNet()
             let nodePt = holeHit.breadboard.worldPosition(for: holeHit.hole)
             let tip: String
-            if let v = snapshot.nodeVoltages[nodePt] {
+            if simActive, let v = snapshot.nodeVoltages[nodePt] {
                 tip = "\(holeHit.breadboard.label).\(holeHit.hole.displayLabel) • \(String(format: "%.2f V", v))"
             } else {
                 tip = "\(holeHit.breadboard.label).\(holeHit.hole.displayLabel)"
             }
             hoverTooltip = tip
             reportHover(tip)
+            updateCursor()
             needsDisplay = true
             return
         }
@@ -869,15 +1043,17 @@ public final class CircuitCanvasNSView: NSView {
             hoveredPin = nil
             hoveredBreadboardHole = nil
             hoveredWireID = nil
-            if let tel = snapshot.componentTelemetry[comp.id], abs(tel.current) > 1e-6 || abs(tel.voltageDrop) > 1e-4 {
+            hoveredNetWires.removeAll()
+            hoveredNetStrips.removeAll()
+            if simActive, let tel = snapshot.componentTelemetry[comp.id], abs(tel.current) > 1e-6 || abs(tel.voltageDrop) > 1e-4 {
                 let tip = "\(comp.label) • \(String(format: "%.2f V", tel.voltageDrop)) • \(EngineeringFormatter.format(tel.current, unit: "A", precision: 1))"
                 hoverTooltip = tip
                 reportHover(tip)
             } else {
-                let tip = comp.label
                 hoverTooltip = nil
-                reportHover(tip)
+                reportHover(comp.label)
             }
+            updateCursor()
             needsDisplay = true
             return
         }
@@ -887,7 +1063,8 @@ public final class CircuitCanvasNSView: NSView {
             hoveredComponentID = nil
             hoveredPin = nil
             hoveredBreadboardHole = nil
-            if let tel = snapshot.wireTelemetry[wire.id] {
+            recomputeHoveredNet()
+            if simActive, let tel = snapshot.wireTelemetry[wire.id] {
                 let tip = "Wire • \(String(format: "%.2f V", tel.voltage)) • \(EngineeringFormatter.format(tel.current, unit: "A", precision: 1))"
                 hoverTooltip = tip
                 reportHover(tip)
@@ -895,18 +1072,83 @@ public final class CircuitCanvasNSView: NSView {
                 hoverTooltip = nil
                 reportHover("Wire (\(wire.color.rawValue))")
             }
+            updateCursor()
             needsDisplay = true
             return
         }
 
-        if hoveredComponentID != nil || hoveredPin != nil || hoveredBreadboardHole != nil || hoveredWireID != nil || hoverTooltip != nil {
+        if hoveredComponentID != nil || hoveredPin != nil || hoveredBreadboardHole != nil || hoveredWireID != nil || hoverTooltip != nil || !hoveredNetWires.isEmpty || !hoveredNetStrips.isEmpty {
             hoveredComponentID = nil
             hoveredPin = nil
             hoveredBreadboardHole = nil
             hoveredWireID = nil
+            hoveredNetWires.removeAll()
+            hoveredNetStrips.removeAll()
             hoverTooltip = nil
             reportHover(nil)
+            updateCursor()
             needsDisplay = true
+        }
+    }
+
+    private func recomputeHoveredNet() {
+        hoveredNetWires.removeAll()
+        hoveredNetStrips.removeAll()
+        guard displayOptions.highlightConnectedNet else { return }
+
+        var seedPoints = Set<GridPoint>()
+        if let hp = hoveredPin,
+           let pt = document.worldPosition(for: .componentPin(componentID: hp.componentID, pinID: hp.pinID)) {
+            seedPoints.insert(pt)
+        }
+        if let hh = hoveredBreadboardHole {
+            hoveredNetStrips[hh.breadboardID, default: []].insert(hh.stripID)
+            if let bb = document.breadboards.first(where: { $0.id == hh.breadboardID }) {
+                for h in bb.spec.holes where h.stripID == hh.stripID {
+                    seedPoints.insert(bb.worldPosition(for: h))
+                }
+            }
+        }
+        if let wireID = hoveredWireID,
+           let wire = document.wires.first(where: { $0.id == wireID }) {
+            hoveredNetWires.insert(wire.id)
+            if let a = document.worldPosition(for: wire.start) { seedPoints.insert(a) }
+            if let b = document.worldPosition(for: wire.end) { seedPoints.insert(b) }
+        }
+        guard !seedPoints.isEmpty else { return }
+
+        // BFS over wires & breadboard strips
+        var visitedPoints = seedPoints
+        var queue = Array(seedPoints)
+        var head = 0
+        while head < queue.count {
+            let pt = queue[head]
+            head += 1
+
+            for bb in document.breadboards {
+                if let hole = bb.hole(atWorldPoint: pt) {
+                    if hoveredNetStrips[bb.id, default: []].insert(hole.stripID).inserted {
+                        for h in bb.spec.holes where h.stripID == hole.stripID {
+                            let wp = bb.worldPosition(for: h)
+                            if visitedPoints.insert(wp).inserted {
+                                queue.append(wp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            for wire in document.wires {
+                guard let a = document.worldPosition(for: wire.start),
+                      let b = document.worldPosition(for: wire.end) else { continue }
+                if a == pt || b == pt {
+                    hoveredNetWires.insert(wire.id)
+                    let other = (a == pt) ? b : a
+                    if visitedPoints.insert(other).inserted {
+                        queue.append(other)
+                    }
+                }
+            }
         }
     }
 
@@ -966,8 +1208,8 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
-        // Click on pin starts wire (works in both .wire and .select modes!)
-        if let pinHit = hitTestPin(worldPoint: wp) {
+        // Click on pin starts wire (always in .wire mode, and in .select mode when autoWireOnNodeClick is enabled)
+        if tool == .wire || displayOptions.autoWireOnNodeClick, let pinHit = hitTestPin(worldPoint: wp) {
             beginWire(from: .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id))
             return
         }
@@ -1030,8 +1272,8 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
-        // Breadboard hole click in .select mode starts a jumper wire immediately!
-        if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
+        // Breadboard hole click in .select mode starts a jumper wire immediately when autoWireOnNodeClick is enabled
+        if displayOptions.autoWireOnNodeClick, let holeHit = hitTestBreadboardHole(worldPoint: wp) {
             beginWire(from: .breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id))
             return
         }
@@ -1256,7 +1498,9 @@ public final class CircuitCanvasNSView: NSView {
 
     public override func scrollWheel(with event: NSEvent) {
         if event.modifierFlags.contains(.option) || event.modifierFlags.contains(.command) {
-            let factor = pow(1.0 + 0.008, -event.scrollingDeltaY)
+            let sensitivity = max(0.1, min(4.0, displayOptions.zoomSensitivity))
+            let deltaY = displayOptions.invertScrollZoom ? event.scrollingDeltaY : -event.scrollingDeltaY
+            let factor = pow(1.0 + 0.008 * sensitivity, deltaY)
             zoomBy(factor: CGFloat(factor), anchorViewPoint: eventViewPoint(event))
         } else {
             panOffset = CGPoint(
@@ -1267,7 +1511,8 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func magnify(with event: NSEvent) {
-        let factor = max(0.5, min(2.0, 1.0 + event.magnification))
+        let sensitivity = max(0.1, min(4.0, displayOptions.zoomSensitivity))
+        let factor = max(0.5, min(2.0, 1.0 + event.magnification * sensitivity))
         zoomBy(factor: factor, anchorViewPoint: eventViewPoint(event))
     }
 
@@ -1288,6 +1533,7 @@ public final class CircuitCanvasNSView: NSView {
             if !isSpaceHeld {
                 isSpaceHeld = true
                 window?.invalidateCursorRects(for: self)
+                updateCursor()
             }
         default:
             let hasModifiers = event.modifierFlags.contains(.command)
@@ -1319,6 +1565,7 @@ public final class CircuitCanvasNSView: NSView {
         if event.keyCode == 49 {
             isSpaceHeld = false
             window?.invalidateCursorRects(for: self)
+            updateCursor()
         } else {
             super.keyUp(with: event)
         }
@@ -1545,6 +1792,7 @@ public final class CircuitCanvasNSView: NSView {
         wiringWaypoints = []
         wiringPreviewEndpoint = nil
         window?.invalidateCursorRects(for: self)
+        updateCursor()
         needsDisplay = true
     }
 
@@ -1568,6 +1816,7 @@ public final class CircuitCanvasNSView: NSView {
         wiringWaypoints = []
         wiringPreviewEndpoint = nil
         window?.invalidateCursorRects(for: self)
+        updateCursor()
         needsDisplay = true
     }
 

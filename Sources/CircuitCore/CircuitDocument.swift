@@ -1,6 +1,6 @@
 import Foundation
 
-/// The complete serializable circuit document (.voltcraft JSON).
+/// The complete serializable circuit document (.breadboard JSON).
 public struct CircuitDocument: Hashable, Codable, Sendable {
     public static let currentSchemaVersion = 1
 

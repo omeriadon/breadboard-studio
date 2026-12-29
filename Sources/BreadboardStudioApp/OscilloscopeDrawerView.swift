@@ -49,9 +49,7 @@ public struct OscilloscopeDrawerView: View {
                 }
 
                 Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        viewModel.showOscilloscopeDrawer = false
-                    }
+                    viewModel.showOscilloscopeDrawer = false
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .bold))
@@ -63,7 +61,6 @@ public struct OscilloscopeDrawerView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(Color(nsColor: .windowBackgroundColor))
 
             Divider()
 
@@ -78,7 +75,6 @@ public struct OscilloscopeDrawerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(height: 205)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     // MARK: - Oscilloscope Tab
@@ -137,7 +133,6 @@ public struct OscilloscopeDrawerView: View {
                     .padding(10)
                 }
                 .frame(width: 190)
-                .background(Color(nsColor: .windowBackgroundColor))
             }
         }
     }
@@ -180,7 +175,7 @@ public struct OscilloscopeDrawerView: View {
                                 .foregroundStyle(StudioTheme.xcodeBlue)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(StudioTheme.xcodeBlue.opacity(0.12)))
+                                .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.xcodeBlue.opacity(0.12)))
                         }
                     }
                     .padding(.vertical, 2)
@@ -189,6 +184,7 @@ public struct OscilloscopeDrawerView: View {
                 .buttonStyle(.plain)
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
         }
     }
 }
@@ -228,10 +224,10 @@ private struct ChannelReadoutCard: View {
         }
         .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(color.opacity(0.10))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(color.opacity(0.32), lineWidth: 1)
                 )
         )

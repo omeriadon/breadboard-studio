@@ -78,9 +78,13 @@ public struct CircuitCanvasRepresentable: NSViewRepresentable {
         view.snapshot = snapshot
         view.tool = tool
         view.selection = selection
-        view.displayOptions = displayOptions
+        var effectiveOptions = displayOptions
+        if isSimulating {
+            effectiveOptions.isSimulating = true
+        }
+        view.displayOptions = effectiveOptions
         view.callbacks = callbacks
-        view.isSimulating = isSimulating
+        view.isSimulating = effectiveOptions.isSimulating
         DispatchQueue.main.async {
             view.zoomToFit(animated: false)
         }
@@ -90,9 +94,19 @@ public struct CircuitCanvasRepresentable: NSViewRepresentable {
     public func updateNSView(_ nsView: CircuitCanvasNSView, context: Context) {
         controller?.canvasView = nsView
         nsView.callbacks = callbacks
-        nsView.tool = tool
-        nsView.displayOptions = displayOptions
-        nsView.isSimulating = isSimulating
+        if nsView.tool != tool {
+            nsView.tool = tool
+        }
+        var effectiveOptions = displayOptions
+        if isSimulating {
+            effectiveOptions.isSimulating = true
+        }
+        if nsView.displayOptions != effectiveOptions {
+            nsView.displayOptions = effectiveOptions
+        }
+        if nsView.isSimulating != effectiveOptions.isSimulating {
+            nsView.isSimulating = effectiveOptions.isSimulating
+        }
         if nsView.document != document {
             nsView.document = document
         }
@@ -100,6 +114,5 @@ public struct CircuitCanvasRepresentable: NSViewRepresentable {
             nsView.selection = selection
         }
         nsView.snapshot = snapshot
-        nsView.needsDisplay = true
     }
 }

@@ -1,16 +1,16 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.4
 import PackageDescription
 
 let package = Package(
-    name: "VoltCraft",
+    name: "BreadboardStudio",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v27)
     ],
     products: [
         .library(name: "CircuitCore", targets: ["CircuitCore"]),
         .library(name: "CircuitEngine", targets: ["CircuitEngine"]),
         .library(name: "CircuitCanvas", targets: ["CircuitCanvas"]),
-        .executable(name: "VoltCraft", targets: ["VoltCraftApp"])
+        .executable(name: "BreadboardStudio", targets: ["BreadboardStudioApp"])
     ],
     targets: [
         .target(
@@ -38,7 +38,7 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "VoltCraftApp",
+            name: "BreadboardStudioApp",
             dependencies: ["CircuitCore", "CircuitEngine", "CircuitCanvas"],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
