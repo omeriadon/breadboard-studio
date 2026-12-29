@@ -1,0 +1,181 @@
+import Foundation
+
+/// The complete serializable circuit document (.voltcraft JSON).
+public struct CircuitDocument: Hashable, Codable, Sendable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
+    public var title: String
+    public var notes: String
+    public var breadboards: [BreadboardInstance]
+    public var components: [ComponentInstance]
+    public var wires: [Wire]
+    public var subcircuits: [SubcircuitDefinition]
+
+    public init(
+        schemaVersion: Int = CircuitDocument.currentSchemaVersion,
+        title: String = "Untitled Circuit",
+        notes: String = "",
+        breadboards: [BreadboardInstance] = [],
+        components: [ComponentInstance] = [],
+        wires: [Wire] = [],
+        subcircuits: [SubcircuitDefinition] = []
+    ) {
+        self.schemaVersion = schemaVersion
+        self.title = title
+        self.notes = notes
+        self.breadboards = breadboards
+        self.components = components
+        self.wires = wires
+        self.subcircuits = subcircuits
+    }
+
+    public func encodeJSON() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
+
+    public static func decodeJSON(_ data: Data) throws -> CircuitDocument {
+        let decoder = JSONDecoder()
+        return try decoder.decode(CircuitDocument.self, from: data)
+    }
+
+    public func component(id: UUID) -> ComponentInstance? {
+        components.first { $0.id == id }
+    }
+
+    public func breadboard(id: UUID) -> BreadboardInstance? {
+        breadboards.first { $0.id == id }
+    }
+
+    public func subcircuit(typeID: String) -> SubcircuitDefinition? {
+        subcircuits.first { $0.typeID == typeID }
+    }
+
+    /// Resolves any `PinEndpoint` to its current world grid coordinate.
+    public func worldPosition(for endpoint: PinEndpoint, catalog: ComponentCatalog = .shared) -> GridPoint? {
+        switch endpoint {
+        case .componentPin(let componentID, let pinID):
+            guard let comp = component(id: componentID),
+                  let desc = descriptor(for: comp.typeID, catalog: catalog),
+                  let pin = desc.pins.first(where: { $0.id == pinID }) else {
+                return nil
+            }
+            return comp.worldPosition(for: pin)
+        case .breadboardHole(let breadboardID, let holeID):
+            guard let bb = breadboard(id: breadboardID) else { return nil }
+            return bb.worldPosition(forHoleID: holeID)
+        case .gridJunction(let point):
+            return point
+        }
+    }
+
+    /// Looks up a component descriptor from either the built-in/plugin catalog or document-local custom ICs.
+    public func descriptor(for typeID: String, catalog: ComponentCatalog = .shared) -> ComponentDescriptor? {
+        if let builtIn = catalog.descriptor(for: typeID) {
+            return builtIn
+        }
+        if let sub = subcircuits.first(where: { $0.typeID == typeID }) {
+            return sub.makeDescriptor()
+        }
+        return nil
+    }
+
+    /// Generates the next sequential label for a component prefix (e.g., "R1", "R2", "D3").
+    public func nextLabel(forPrefix prefix: String) -> String {
+        let existing = Set(components.map(\.label))
+        var idx = 1
+        while existing.contains("\(prefix)\(idx)") {
+            idx += 1
+        }
+        return "\(prefix)\(idx)"
+    }
+
+    /// Generates the next sequential label for a breadboard.
+    public func nextBreadboardLabel(prefix: String = "BB") -> String {
+        let existing = Set(breadboards.map(\.label))
+        var idx = 1
+        while existing.contains("\(prefix)\(idx)") {
+            idx += 1
+        }
+        return "\(prefix)\(idx)"
+    }
+
+    /// Removes components and any dangling wires connected to them.
+    public mutating func removeComponents(ids: Set<UUID>) {
+        components.removeAll { ids.contains($0.id) }
+        wires.removeAll { wire in
+            switch wire.start {
+            case .componentPin(let cid, _) where ids.contains(cid): return true
+            default: break
+            }
+            switch wire.end {
+            case .componentPin(let cid, _) where ids.contains(cid): return true
+            default: break
+            }
+            return false
+        }
+    }
+
+    /// Removes breadboards and any wires explicitly attached to their holes.
+    public mutating func removeBreadboards(ids: Set<UUID>) {
+        breadboards.removeAll { ids.contains($0.id) }
+        wires.removeAll { wire in
+            switch wire.start {
+            case .breadboardHole(let bid, _) where ids.contains(bid): return true
+            default: break
+            }
+            switch wire.end {
+            case .breadboardHole(let bid, _) where ids.contains(bid): return true
+            default: break
+            }
+            return false
+        }
+    }
+
+    /// Removes wires by ID.
+    public mutating func removeWires(ids: Set<UUID>) {
+        wires.removeAll { ids.contains($0.id) }
+    }
+}
+
+/// Snapshot-based undo/redo history stack for `CircuitDocument`.
+public final class CircuitHistory {
+    private var undoStack: [CircuitDocument] = []
+    private var redoStack: [CircuitDocument] = []
+    public let maxDepth: Int
+
+    public init(maxDepth: Int = 100) {
+        self.maxDepth = maxDepth
+    }
+
+    public var canUndo: Bool { !undoStack.isEmpty }
+    public var canRedo: Bool { !redoStack.isEmpty }
+
+    public func recordSnapshot(_ document: CircuitDocument) {
+        if undoStack.last == document { return }
+        undoStack.append(document)
+        if undoStack.count > maxDepth {
+            undoStack.removeFirst()
+        }
+        redoStack.removeAll()
+    }
+
+    public func undo(current: CircuitDocument) -> CircuitDocument? {
+        guard let previous = undoStack.popLast() else { return nil }
+        redoStack.append(current)
+        return previous
+    }
+
+    public func redo(current: CircuitDocument) -> CircuitDocument? {
+        guard let next = redoStack.popLast() else { return nil }
+        undoStack.append(current)
+        return next
+    }
+
+    public func clear() {
+        undoStack.removeAll()
+        redoStack.removeAll()
+    }
+}

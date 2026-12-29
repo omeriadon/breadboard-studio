@@ -1,0 +1,345 @@
+import Foundation
+
+public enum ComponentCategory: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
+    case breadboards = "Breadboards"
+    case power = "Power & Sources"
+    case passives = "Passives"
+    case diodesLEDs = "Diodes & LEDs"
+    case switches = "Switches & Input"
+    case semiconductors = "Transistors & ICs"
+    case boards = "Boards & MCUs"
+    case outputs = "Outputs & Probes"
+    case customICs = "Custom ICs"
+
+    public var id: String { rawValue }
+
+    public var systemImage: String {
+        switch self {
+        case .breadboards: return "square.grid.3x3.fill"
+        case .power: return "bolt.batteryblock.fill"
+        case .passives: return "waveform.path.ecg"
+        case .diodesLEDs: return "lightbulb.led.fill"
+        case .switches: return "switch.2"
+        case .semiconductors: return "cpu"
+        case .boards: return "memorychip.fill"
+        case .outputs: return "gauge.with.dots.needle.67percent"
+        case .customICs: return "shippingbox.fill"
+        }
+    }
+}
+
+public enum PinRole: String, Codable, Hashable, Sendable {
+    case passive
+    case powerPositive
+    case ground
+    case anode
+    case cathode
+    case base
+    case collector
+    case emitter
+    case gate
+    case drain
+    case source
+    case input
+    case output
+    case gpio
+    case wiper
+    case probe
+}
+
+public struct PinDefinition: Hashable, Codable, Sendable, Identifiable {
+    public var id: String
+    public var label: String
+    public var offset: GridPoint
+    public var role: PinRole
+
+    public init(id: String, label: String, offset: GridPoint, role: PinRole = .passive) {
+        self.id = id
+        self.label = label
+        self.offset = offset
+        self.role = role
+    }
+}
+
+public enum PropertyValue: Hashable, Codable, Sendable {
+    case double(Double)
+    case int(Int)
+    case bool(Bool)
+    case string(String)
+
+    public var doubleValue: Double? {
+        switch self {
+        case .double(let v): return v
+        case .int(let v): return Double(v)
+        default: return nil
+        }
+    }
+
+    public var intValue: Int? {
+        switch self {
+        case .int(let v): return v
+        case .double(let v): return Int(v)
+        default: return nil
+        }
+    }
+
+    public var boolValue: Bool? {
+        if case .bool(let v) = self { return v }
+        return nil
+    }
+
+    public var stringValue: String? {
+        if case .string(let v) = self { return v }
+        return nil
+    }
+}
+
+public enum PropertyControlKind: Hashable, Codable, Sendable {
+    case numeric(min: Double, max: Double, step: Double, unit: String)
+    case slider(min: Double, max: Double, unit: String)
+    case toggle
+    case picker(options: [String])
+    case text
+}
+
+public struct PropertySpec: Hashable, Codable, Sendable, Identifiable {
+    public var id: String { key }
+    public var key: String
+    public var label: String
+    public var defaultValue: PropertyValue
+    public var control: PropertyControlKind
+
+    public init(key: String, label: String, defaultValue: PropertyValue, control: PropertyControlKind) {
+        self.key = key
+        self.label = label
+        self.defaultValue = defaultValue
+        self.control = control
+    }
+}
+
+public enum SymbolKind: String, Codable, Hashable, Sendable {
+    case voltageSource
+    case battery9V
+    case batteryPackAA
+    case coinCell
+    case usbPower
+    case ground
+    case functionGenerator
+    case resistor
+    case potentiometer
+    case capacitorElectrolytic
+    case capacitorCeramic
+    case inductor
+    case fuse
+    case diode
+    case zenerDiode
+    case led
+    case rgbLed
+    case sevenSegment
+    case switchSPST
+    case pushbutton
+    case switchSPDT
+    case dipSwitch4
+    case npnTransistor
+    case pnpTransistor
+    case nMosfet
+    case opAmp
+    case timer555
+    case raspberryPiHeader
+    case raspberryPiPico
+    case buzzer
+    case dcMotor
+    case voltmeter
+    case ammeter
+    case oscilloscopeProbe
+    case customIC
+}
+
+/// Modular, data-driven definition of a circuit component.
+/// New components can be added simply by registering a new `ComponentDescriptor` in `ComponentCatalog`.
+public struct ComponentDescriptor: Hashable, Codable, Sendable, Identifiable {
+    public var id: String { typeID }
+    public var typeID: String
+    public var displayName: String
+    public var shortPrefix: String
+    public var category: ComponentCategory
+    public var summary: String
+    public var bodySize: GridSize
+    public var pins: [PinDefinition]
+    public var properties: [PropertySpec]
+    public var symbolKind: SymbolKind
+    public var simulationModelID: String
+    public var isInteractive: Bool
+
+    public init(
+        typeID: String,
+        displayName: String,
+        shortPrefix: String,
+        category: ComponentCategory,
+        summary: String,
+        bodySize: GridSize,
+        pins: [PinDefinition],
+        properties: [PropertySpec] = [],
+        symbolKind: SymbolKind,
+        simulationModelID: String,
+        isInteractive: Bool = false
+    ) {
+        self.typeID = typeID
+        self.displayName = displayName
+        self.shortPrefix = shortPrefix
+        self.category = category
+        self.summary = summary
+        self.bodySize = bodySize
+        self.pins = pins
+        self.properties = properties
+        self.symbolKind = symbolKind
+        self.simulationModelID = simulationModelID
+        self.isInteractive = isInteractive
+    }
+
+    public var defaultPropertyMap: [String: PropertyValue] {
+        var map: [String: PropertyValue] = [:]
+        for prop in properties {
+            map[prop.key] = prop.defaultValue
+        }
+        return map
+    }
+}
+
+/// An instantiated component placed on the canvas.
+public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
+    public var id: UUID
+    public var typeID: String
+    public var label: String
+    public var position: GridPoint
+    public var rotation: Rotation
+    public var properties: [String: PropertyValue]
+
+    public init(
+        id: UUID = UUID(),
+        typeID: String,
+        label: String,
+        position: GridPoint,
+        rotation: Rotation = .deg0,
+        properties: [String: PropertyValue] = [:]
+    ) {
+        self.id = id
+        self.typeID = typeID
+        self.label = label
+        self.position = position
+        self.rotation = rotation
+        self.properties = properties
+    }
+
+    public func worldPosition(for pin: PinDefinition) -> GridPoint {
+        position + pin.offset.rotated(by: rotation)
+    }
+
+    public func doubleProperty(_ key: String, default fallback: Double) -> Double {
+        properties[key]?.doubleValue ?? fallback
+    }
+
+    public func boolProperty(_ key: String, default fallback: Bool) -> Bool {
+        properties[key]?.boolValue ?? fallback
+    }
+
+    public func stringProperty(_ key: String, default fallback: String) -> String {
+        properties[key]?.stringValue ?? fallback
+    }
+
+    public func intProperty(_ key: String, default fallback: Int) -> Int {
+        properties[key]?.intValue ?? fallback
+    }
+}
+
+/// Endpoints for wires: either a component pin, a breadboard tie-point hole, or a free grid junction.
+public enum PinEndpoint: Hashable, Codable, Sendable {
+    case componentPin(componentID: UUID, pinID: String)
+    case breadboardHole(breadboardID: UUID, holeID: String)
+    case gridJunction(GridPoint)
+}
+
+public enum WireColor: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
+    case red = "Red"
+    case black = "Black"
+    case blue = "Blue"
+    case green = "Green"
+    case yellow = "Yellow"
+    case orange = "Orange"
+    case purple = "Purple"
+    case cyan = "Cyan"
+    case white = "White"
+
+    public var id: String { rawValue }
+}
+
+public enum WireRoutingStyle: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
+    case orthogonal = "Orthogonal"
+    case jumperCurved = "Jumper"
+    case straight = "Straight"
+
+    public var id: String { rawValue }
+}
+
+public struct Wire: Hashable, Codable, Sendable, Identifiable {
+    public var id: UUID
+    public var start: PinEndpoint
+    public var end: PinEndpoint
+    public var color: WireColor
+    public var routingStyle: WireRoutingStyle
+    public var waypoints: [GridPoint]
+    public var label: String
+
+    public init(
+        id: UUID = UUID(),
+        start: PinEndpoint,
+        end: PinEndpoint,
+        color: WireColor = .green,
+        routingStyle: WireRoutingStyle = .orthogonal,
+        waypoints: [GridPoint] = [],
+        label: String = ""
+    ) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.color = color
+        self.routingStyle = routingStyle
+        self.waypoints = waypoints
+        self.label = label
+    }
+}
+
+/// Standard electrical value formatting helper (e.g., 4700 -> "4.7 kΩ").
+public enum EngineeringFormatter {
+    public static func format(_ value: Double, unit: String, precision: Int = 2) -> String {
+        let absVal = abs(value)
+        if absVal == 0 {
+            return "0 \(unit)"
+        }
+        let prefixes: [(Double, String)] = [
+            (1e9, "G"),
+            (1e6, "M"),
+            (1e3, "k"),
+            (1.0, ""),
+            (1e-3, "m"),
+            (1e-6, "µ"),
+            (1e-9, "n"),
+            (1e-12, "p")
+        ]
+        for (scale, prefix) in prefixes {
+            if absVal >= scale * 0.9999 {
+                let scaled = value / scale
+                let formatted: String
+                if abs(scaled - scaled.rounded()) < 0.005 {
+                    formatted = String(format: "%.0f", scaled)
+                } else {
+                    formatted = String(format: "%.\(precision)f", scaled)
+                        .replacingOccurrences(of: #"0+$"#, with: "", options: .regularExpression)
+                        .replacingOccurrences(of: #"\.$"#, with: "", options: .regularExpression)
+                }
+                return "\(formatted) \(prefix)\(unit)"
+            }
+        }
+        return String(format: "%.2e \(unit)", value)
+    }
+}
