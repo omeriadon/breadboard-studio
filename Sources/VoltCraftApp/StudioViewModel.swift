@@ -1,0 +1,827 @@
+import AppKit
+import CircuitCanvas
+import CircuitCore
+import CircuitEngine
+import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
+
+public enum DrawerTab: String, CaseIterable, Identifiable {
+    case oscilloscope = "Oscilloscope"
+    case diagnostics = "Diagnostics"
+
+    public var id: String { rawValue }
+}
+
+private struct ClipboardPayload {
+    var components: [ComponentInstance]
+    var breadboards: [BreadboardInstance]
+    var wires: [Wire]
+}
+
+@MainActor
+public final class StudioViewModel: ObservableObject {
+    // MARK: - Published State
+
+    @Published public var document: CircuitDocument
+    @Published public var selection = CanvasSelection()
+    @Published public var tool: CanvasTool = .select
+    @Published public var displayOptions = CanvasDisplayOptions()
+    @Published public var snapshot: SimulationSnapshot = .empty
+    @Published public var isSimulating: Bool = true
+    @Published public var simulationSpeed: Double = 1.0
+    @Published public var currentFileURL: URL?
+    @Published public var hasUnsavedChanges: Bool = false
+    @Published public var hoveredStatus: String?
+    @Published public var showOscilloscopeDrawer: Bool = false
+    @Published public var drawerTab: DrawerTab = .oscilloscope
+    @Published public var showTemplatesSheet: Bool = false
+    @Published public var showCreateICSheet: Bool = false
+    @Published public var statusToast: String?
+    @Published public var showLeftSidebar: Bool = true
+    @Published public var showRightSidebar: Bool = true
+    @Published public private(set) var canUndo: Bool = false
+    @Published public private(set) var canRedo: Bool = false
+
+    // MARK: - Controllers & Engine
+
+    public let canvasController = CanvasController()
+    public let history = CircuitHistory()
+    private let simulator = CircuitSimulator()
+    private var simulationTimer: Timer?
+    private var toastTask: Task<Void, Never>?
+    private var clipboard: ClipboardPayload?
+    private var pasteCount: Int = 0
+    private var placementCascade: Int = 0
+
+    // MARK: - Init & Lifecycle
+
+    public init(document: CircuitDocument = TemplateLibrary.makeBreadboardLED()) {
+        self.document = document
+        self.snapshot = simulator.solveDC(document: document)
+        updateHistoryFlags()
+        startSimulationTimer()
+    }
+
+    deinit {
+        simulationTimer?.invalidate()
+        toastTask?.cancel()
+    }
+
+    // MARK: - Simulation Loop
+
+    private func startSimulationTimer() {
+        simulationTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.simulationTick()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        simulationTimer = timer
+    }
+
+    private func simulationTick() {
+        guard isSimulating else { return }
+        let dt = (1.0 / 30.0) * max(0.05, min(10.0, simulationSpeed))
+        snapshot = simulator.step(document: document, dt: dt)
+    }
+
+    public func toggleSimulation() {
+        isSimulating.toggle()
+        if !isSimulating {
+            snapshot = simulator.solveDC(document: document)
+            showToast("Simulation paused")
+        } else {
+            showToast("Simulation running")
+        }
+    }
+
+    public func stepOnce() {
+        let wasRunning = isSimulating
+        isSimulating = false
+        let dt = (1.0 / 30.0) * max(0.05, min(10.0, simulationSpeed))
+        snapshot = simulator.step(document: document, dt: dt)
+        if wasRunning {
+            showToast("Paused — stepped \(EngineeringFormatter.format(dt, unit: "s", precision: 1))")
+        }
+    }
+
+    public func resetSimulation() {
+        simulator.reset()
+        snapshot = isSimulating
+            ? simulator.step(document: document, dt: 1.0 / 60.0)
+            : simulator.solveDC(document: document)
+        showToast("Simulation reset")
+    }
+
+    public func clearOscilloscope() {
+        simulator.reset()
+        snapshot = simulator.step(document: document, dt: 1.0 / 60.0)
+        showToast("Oscilloscope trace cleared")
+    }
+
+    private func refreshSolverAfterEdit() {
+        if !isSimulating {
+            snapshot = simulator.solveDC(document: document)
+        }
+    }
+
+    // MARK: - Mutation Helpers & Undo/Redo
+
+    public func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool = true) {
+        guard updated != document else { return }
+        if recordUndo {
+            history.recordSnapshot(document)
+        }
+        document = updated
+        hasUnsavedChanges = true
+        updateHistoryFlags()
+        refreshSolverAfterEdit()
+    }
+
+    public func undo() {
+        guard let previous = history.undo(current: document) else { return }
+        document = previous
+        pruneSelection()
+        hasUnsavedChanges = true
+        updateHistoryFlags()
+        refreshSolverAfterEdit()
+        showToast("Undo")
+    }
+
+    public func redo() {
+        guard let next = history.redo(current: document) else { return }
+        document = next
+        pruneSelection()
+        hasUnsavedChanges = true
+        updateHistoryFlags()
+        refreshSolverAfterEdit()
+        showToast("Redo")
+    }
+
+    private func updateHistoryFlags() {
+        canUndo = history.canUndo
+        canRedo = history.canRedo
+    }
+
+    private func pruneSelection() {
+        let validComps = Set(document.components.map(\.id))
+        let validBoards = Set(document.breadboards.map(\.id))
+        let validWires = Set(document.wires.map(\.id))
+        selection.componentIDs.formIntersection(validComps)
+        selection.breadboardIDs.formIntersection(validBoards)
+        selection.wireIDs.formIntersection(validWires)
+    }
+
+    public var hasSelection: Bool { !selection.isEmpty }
+
+    public var hasClipboard: Bool {
+        guard let clipboard else { return false }
+        return !clipboard.components.isEmpty || !clipboard.breadboards.isEmpty
+    }
+
+    // MARK: - Placement & Editing
+
+    public func addComponent(typeID: String, at position: GridPoint? = nil) {
+        guard let desc = document.descriptor(for: typeID) else { return }
+        let target = position ?? defaultPlacementPoint()
+        let label = document.nextLabel(forPrefix: desc.shortPrefix)
+        let instance = ComponentInstance(
+            typeID: typeID,
+            label: label,
+            position: target,
+            properties: desc.defaultPropertyMap
+        )
+        var updated = document
+        updated.components.append(instance)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(componentIDs: [instance.id])
+        showToast("Added \(desc.displayName) (\(label))")
+    }
+
+    public func addBreadboard(kind: BreadboardKind, at position: GridPoint? = nil) {
+        let target = position ?? defaultPlacementPoint()
+        let label = document.nextBreadboardLabel()
+        let bb = BreadboardInstance(kind: kind, label: label, position: target)
+        var updated = document
+        updated.breadboards.append(bb)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(breadboardIDs: [bb.id])
+        showToast("Added \(kind.shortName) Breadboard (\(label))")
+    }
+
+    private func defaultPlacementPoint() -> GridPoint {
+        let offset = (placementCascade % 6) * 2
+        placementCascade += 1
+        if let bb = document.breadboards.first {
+            return GridPoint(x: bb.position.x + 2 + offset, y: bb.position.y + 4 + (offset % 4))
+        }
+        return GridPoint(x: 8 + offset, y: 6 + offset)
+    }
+
+    public func rotateSelected(clockwise: Bool = true) {
+        guard !selection.componentIDs.isEmpty else { return }
+        var updated = document
+        for idx in updated.components.indices where selection.componentIDs.contains(updated.components[idx].id) {
+            updated.components[idx].rotation = clockwise
+                ? updated.components[idx].rotation.nextClockwise
+                : updated.components[idx].rotation.nextCounterClockwise
+        }
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    public func deleteSelected() {
+        guard !selection.isEmpty else { return }
+        var updated = document
+        if !selection.wireIDs.isEmpty {
+            updated.removeWires(ids: selection.wireIDs)
+        }
+        if !selection.componentIDs.isEmpty {
+            updated.removeComponents(ids: selection.componentIDs)
+        }
+        if !selection.breadboardIDs.isEmpty {
+            updated.removeBreadboards(ids: selection.breadboardIDs)
+        }
+        selection.clear()
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    public func duplicateSelected() {
+        guard !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty else { return }
+        let payload = buildPayloadFromSelection()
+        insertPayload(payload, offset: GridPoint(x: 3, y: 3), toastPrefix: "Duplicated")
+    }
+
+    public func copySelected() {
+        guard !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty else { return }
+        clipboard = buildPayloadFromSelection()
+        pasteCount = 0
+        let count = (clipboard?.components.count ?? 0) + (clipboard?.breadboards.count ?? 0)
+        showToast("Copied \(count) item\(count == 1 ? "" : "s")")
+    }
+
+    public func pasteClipboard() {
+        guard let clipboard else { return }
+        pasteCount += 1
+        let delta = pasteCount * 2
+        insertPayload(clipboard, offset: GridPoint(x: delta, y: delta), toastPrefix: "Pasted")
+    }
+
+    public func selectAll() {
+        selection = CanvasSelection(
+            componentIDs: Set(document.components.map(\.id)),
+            breadboardIDs: Set(document.breadboards.map(\.id)),
+            wireIDs: Set(document.wires.map(\.id))
+        )
+    }
+
+    private func buildPayloadFromSelection() -> ClipboardPayload {
+        let comps = document.components.filter { selection.componentIDs.contains($0.id) }
+        let boards = document.breadboards.filter { selection.breadboardIDs.contains($0.id) }
+        let compIDs = Set(comps.map(\.id))
+        let boardIDs = Set(boards.map(\.id))
+        let internalWires = document.wires.filter { wire in
+            endpointIsContained(wire.start, compIDs: compIDs, boardIDs: boardIDs)
+            && endpointIsContained(wire.end, compIDs: compIDs, boardIDs: boardIDs)
+        }
+        return ClipboardPayload(components: comps, breadboards: boards, wires: internalWires)
+    }
+
+    private func insertPayload(_ payload: ClipboardPayload, offset: GridPoint, toastPrefix: String) {
+        var updated = document
+        var compMap: [UUID: UUID] = [:]
+        var boardMap: [UUID: UUID] = [:]
+        var newCompIDs: Set<UUID> = []
+        var newBoardIDs: Set<UUID> = []
+        var newWireIDs: Set<UUID> = []
+
+        for bb in payload.breadboards {
+            let newID = UUID()
+            boardMap[bb.id] = newID
+            let label = updated.nextBreadboardLabel()
+            updated.breadboards.append(BreadboardInstance(
+                id: newID,
+                kind: bb.kind,
+                label: label,
+                position: bb.position + offset,
+                colorTheme: bb.colorTheme
+            ))
+            newBoardIDs.insert(newID)
+        }
+
+        for comp in payload.components {
+            let newID = UUID()
+            compMap[comp.id] = newID
+            let prefix = updated.descriptor(for: comp.typeID)?.shortPrefix ?? "U"
+            let label = updated.nextLabel(forPrefix: prefix)
+            updated.components.append(ComponentInstance(
+                id: newID,
+                typeID: comp.typeID,
+                label: label,
+                position: comp.position + offset,
+                rotation: comp.rotation,
+                properties: comp.properties
+            ))
+            newCompIDs.insert(newID)
+        }
+
+        for wire in payload.wires {
+            let newID = UUID()
+            let mappedStart = remapEndpoint(wire.start, compMap: compMap, boardMap: boardMap, offset: offset)
+            let mappedEnd = remapEndpoint(wire.end, compMap: compMap, boardMap: boardMap, offset: offset)
+            updated.wires.append(Wire(
+                id: newID,
+                start: mappedStart,
+                end: mappedEnd,
+                color: wire.color,
+                routingStyle: wire.routingStyle,
+                waypoints: wire.waypoints.map { $0 + offset },
+                label: wire.label
+            ))
+            newWireIDs.insert(newID)
+        }
+
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(componentIDs: newCompIDs, breadboardIDs: newBoardIDs, wireIDs: newWireIDs)
+        let total = newCompIDs.count + newBoardIDs.count
+        showToast("\(toastPrefix) \(total) item\(total == 1 ? "" : "s")")
+    }
+
+    private func endpointIsContained(_ endpoint: PinEndpoint, compIDs: Set<UUID>, boardIDs: Set<UUID>) -> Bool {
+        switch endpoint {
+        case .componentPin(let cid, _): return compIDs.contains(cid)
+        case .breadboardHole(let bid, _): return boardIDs.contains(bid)
+        case .gridJunction: return false
+        }
+    }
+
+    private func remapEndpoint(_ endpoint: PinEndpoint, compMap: [UUID: UUID], boardMap: [UUID: UUID], offset: GridPoint) -> PinEndpoint {
+        switch endpoint {
+        case .componentPin(let cid, let pid):
+            return .componentPin(componentID: compMap[cid] ?? cid, pinID: pid)
+        case .breadboardHole(let bid, let hid):
+            return .breadboardHole(breadboardID: boardMap[bid] ?? bid, holeID: hid)
+        case .gridJunction(let pt):
+            return .gridJunction(pt + offset)
+        }
+    }
+
+    // MARK: - Property Updates
+
+    public func updateComponentProperty(componentID: UUID, key: String, value: PropertyValue, recordUndo: Bool = true) {
+        guard let idx = document.components.firstIndex(where: { $0.id == componentID }) else { return }
+        var updated = document
+        updated.components[idx].properties[key] = value
+        applyDocumentChange(updated, recordUndo: recordUndo)
+    }
+
+    public func updateComponentLabel(componentID: UUID, label: String) {
+        guard let idx = document.components.firstIndex(where: { $0.id == componentID }) else { return }
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, updatedLabelDiffers(from: document.components[idx].label, to: trimmed) else { return }
+        var updated = document
+        updated.components[idx].label = trimmed
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    private func updatedLabelDiffers(from old: String, to new: String) -> Bool {
+        old != new
+    }
+
+    public func updateBreadboard(id: UUID, label: String? = nil, colorTheme: String? = nil) {
+        guard let idx = document.breadboards.firstIndex(where: { $0.id == id }) else { return }
+        var updated = document
+        if let label {
+            let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { updated.breadboards[idx].label = trimmed }
+        }
+        if let colorTheme {
+            updated.breadboards[idx].colorTheme = colorTheme
+        }
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    public func updateWire(id: UUID, color: WireColor? = nil, routingStyle: WireRoutingStyle? = nil, label: String? = nil) {
+        guard let idx = document.wires.firstIndex(where: { $0.id == id }) else { return }
+        var updated = document
+        if let color { updated.wires[idx].color = color }
+        if let routingStyle { updated.wires[idx].routingStyle = routingStyle }
+        if let label { updated.wires[idx].label = label }
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    public func updateDocumentMetadata(title: String? = nil, notes: String? = nil) {
+        var updated = document
+        if let title { updated.title = title }
+        if let notes { updated.notes = notes }
+        applyDocumentChange(updated, recordUndo: false)
+    }
+
+    // MARK: - Interactive Toggle Handler
+
+    public func handleInteractiveToggle(componentID: UUID, pinID: String?) {
+        guard let comp = document.component(id: componentID) else { return }
+
+        switch comp.typeID {
+        case "switch_spst":
+            let next = !comp.boolProperty("closed", default: true)
+            updateComponentProperty(componentID: componentID, key: "closed", value: .bool(next))
+            showToast("\(comp.label): \(next ? "Closed" : "Open")")
+
+        case "pushbutton":
+            let next = !comp.boolProperty("closed", default: false)
+            updateComponentProperty(componentID: componentID, key: "closed", value: .bool(next))
+
+        case "switch_spdt":
+            let curr = comp.stringProperty("position", default: "A")
+            let next = (curr == "A") ? "B" : "A"
+            updateComponentProperty(componentID: componentID, key: "position", value: .string(next))
+            showToast("\(comp.label): Throw \(next)")
+
+        case "dip_switch_4":
+            let key: String
+            if let pinID, ["sw1", "sw2", "sw3", "sw4"].contains(pinID) {
+                key = pinID
+            } else {
+                key = "sw1"
+            }
+            let defaultVal = (key == "sw1")
+            let next = !comp.boolProperty(key, default: defaultVal)
+            updateComponentProperty(componentID: componentID, key: key, value: .bool(next))
+            showToast("\(comp.label) \(key.uppercased()): \(next ? "ON" : "OFF")")
+
+        case "fuse":
+            updateComponentProperty(componentID: componentID, key: "blown", value: .bool(false))
+            simulator.reset()
+            refreshSolverAfterEdit()
+            showToast("\(comp.label) reset")
+
+        case "raspberry_pi_4", "raspberry_pi_pico":
+            guard let rawKey = pinID else { return }
+            let propKey = rawKey.hasPrefix("mode_") ? rawKey : "mode_\(rawKey)"
+            let current = comp.stringProperty(propKey, default: "LOW")
+            let order = ["LOW", "HIGH", "BLINK", "INPUT"]
+            let next = order[((order.firstIndex(of: current) ?? 0) + 1) % order.count]
+            updateComponentProperty(componentID: componentID, key: propKey, value: .string(next))
+            let pinLabel = propKey.replacingOccurrences(of: "mode_", with: "").uppercased()
+            showToast("\(comp.label) \(pinLabel) → \(next)")
+
+        default:
+            break
+        }
+    }
+
+    // MARK: - Subcircuit / Custom IC Creation
+
+    public func createSubcircuit(
+        name: String,
+        summary: String,
+        pinMappings: [SubcircuitPinMapping],
+        replaceSelection: Bool
+    ) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !selection.componentIDs.isEmpty else { return }
+
+        let selectedComps = document.components.filter { selection.componentIDs.contains($0.id) }
+        let selectedBoards = document.breadboards.filter { selection.breadboardIDs.contains($0.id) }
+        let compIDs = Set(selectedComps.map(\.id))
+        let boardIDs = Set(selectedBoards.map(\.id))
+
+        let internalWires = document.wires.filter { wire in
+            endpointIsContained(wire.start, compIDs: compIDs, boardIDs: boardIDs)
+            && endpointIsContained(wire.end, compIDs: compIDs, boardIDs: boardIDs)
+        }
+
+        let definition = SubcircuitDefinition(
+            name: trimmedName,
+            summary: summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Custom reusable IC subcircuit"
+                : summary.trimmingCharacters(in: .whitespacesAndNewlines),
+            components: selectedComps,
+            wires: internalWires,
+            breadboards: selectedBoards,
+            pinMappings: pinMappings
+        )
+
+        var updated = document
+        updated.subcircuits.append(definition)
+
+        if replaceSelection {
+            // Compute centroid for the replacement chip
+            let avgX = selectedComps.map(\.position.x).reduce(0, +) / max(1, selectedComps.count)
+            let avgY = selectedComps.map(\.position.y).reduce(0, +) / max(1, selectedComps.count)
+            let newIC = ComponentInstance(
+                typeID: definition.typeID,
+                label: updated.nextLabel(forPrefix: "IC"),
+                position: GridPoint(x: avgX, y: avgY)
+            )
+
+            // Build lookup from internal (compID, pinID) -> external pinID to preserve external wiring
+            var extLookup: [String: String] = [:]
+            for mapping in pinMappings {
+                extLookup["\(mapping.internalComponentID.uuidString):\(mapping.internalPinID)"] = mapping.externalPinID
+            }
+
+            var rewiredExternal: [Wire] = []
+            for wire in updated.wires {
+                let startInside = endpointIsContained(wire.start, compIDs: compIDs, boardIDs: boardIDs)
+                let endInside = endpointIsContained(wire.end, compIDs: compIDs, boardIDs: boardIDs)
+                if startInside != endInside {
+                    var copy = wire
+                    if case .componentPin(let cid, let pid) = wire.start, startInside,
+                       let extID = extLookup["\(cid.uuidString):\(pid)"] {
+                        copy.start = .componentPin(componentID: newIC.id, pinID: extID)
+                        rewiredExternal.append(copy)
+                    } else if case .componentPin(let cid, let pid) = wire.end, endInside,
+                              let extID = extLookup["\(cid.uuidString):\(pid)"] {
+                        copy.end = .componentPin(componentID: newIC.id, pinID: extID)
+                        rewiredExternal.append(copy)
+                    }
+                }
+            }
+
+            updated.removeComponents(ids: compIDs)
+            updated.removeBreadboards(ids: boardIDs)
+            updated.components.append(newIC)
+            updated.wires.append(contentsOf: rewiredExternal)
+            selection = CanvasSelection(componentIDs: [newIC.id])
+            applyDocumentChange(updated, recordUndo: true)
+            showToast("Created & placed Custom IC “\(trimmedName)”")
+        } else {
+            applyDocumentChange(updated, recordUndo: true)
+            showToast("Saved Custom IC “\(trimmedName)” to library")
+        }
+    }
+
+    // MARK: - Templates
+
+    public func loadTemplate(_ template: CircuitTemplate) {
+        let newDoc = template.build()
+        document = newDoc
+        currentFileURL = nil
+        hasUnsavedChanges = false
+        selection.clear()
+        history.clear()
+        updateHistoryFlags()
+        simulator.reset()
+        snapshot = isSimulating
+            ? simulator.step(document: newDoc, dt: 1.0 / 60.0)
+            : simulator.solveDC(document: newDoc)
+        if template.id == "rc_charging" || template.id == "raspberry_pi_breadboard" {
+            showOscilloscopeDrawer = true
+            drawerTab = .oscilloscope
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            self?.canvasController.zoomToFit()
+        }
+        showToast("Loaded “\(template.title)”")
+    }
+
+    // MARK: - Native File I/O & Export
+
+    public func newDocument() {
+        document = TemplateLibrary.makeBlankBreadboard()
+        currentFileURL = nil
+        hasUnsavedChanges = false
+        selection.clear()
+        history.clear()
+        updateHistoryFlags()
+        simulator.reset()
+        snapshot = simulator.solveDC(document: document)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            self?.canvasController.zoomToFit()
+        }
+        showToast("New breadboard circuit")
+    }
+
+    public func openDocument() {
+        let panel = NSOpenPanel()
+        panel.title = "Open Circuit Document"
+        panel.allowedContentTypes = [.voltcraft, .json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openDocument(at: url)
+    }
+
+    /// Loads a circuit file, e.g. one opened from Finder.
+    public func openDocument(at url: URL) {
+        do {
+            let data = try Data(contentsOf: url)
+            let loaded = try CircuitDocument.decodeJSON(data)
+            document = loaded
+            currentFileURL = url
+            hasUnsavedChanges = false
+            selection.clear()
+            history.clear()
+            updateHistoryFlags()
+            simulator.reset()
+            snapshot = simulator.solveDC(document: loaded)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                self?.canvasController.zoomToFit()
+            }
+            showToast("Opened \(url.lastPathComponent)")
+        } catch {
+            presentError(title: "Failed to Open Circuit", message: error.localizedDescription)
+        }
+    }
+
+    public func saveDocument() {
+        if let url = currentFileURL {
+            writeDocument(to: url)
+        } else {
+            saveDocumentAs()
+        }
+    }
+
+    public func saveDocumentAs() {
+        let panel = NSSavePanel()
+        panel.title = "Save Circuit Document"
+        panel.allowedContentTypes = [.voltcraft]
+        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).voltcraft"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        writeDocument(to: url)
+    }
+
+    private func writeDocument(to url: URL) {
+        do {
+            let data = try document.encodeJSON()
+            try data.write(to: url, options: .atomic)
+            currentFileURL = url
+            hasUnsavedChanges = false
+            showToast("Saved \(url.lastPathComponent)")
+        } catch {
+            presentError(title: "Failed to Save Circuit", message: error.localizedDescription)
+        }
+    }
+
+    public func exportPNG() {
+        let panel = NSSavePanel()
+        panel.title = "Export Circuit as PNG"
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).png"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        guard let data = CircuitExporter.exportPNG(
+            document: document,
+            snapshot: snapshot,
+            scale: 2.0,
+            isDarkMode: isDark,
+            showGrid: displayOptions.showGrid,
+            showVoltageColors: displayOptions.showVoltageColors,
+            showPinLabels: displayOptions.showPinLabels
+        ) else {
+            presentError(title: "PNG Export Failed", message: "Could not rasterize the circuit canvas.")
+            return
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+            showToast("Exported \(url.lastPathComponent)")
+        } catch {
+            presentError(title: "PNG Export Failed", message: error.localizedDescription)
+        }
+    }
+
+    public func exportPDF() {
+        let panel = NSSavePanel()
+        panel.title = "Export Circuit as Vector PDF"
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).pdf"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        guard let data = CircuitExporter.exportPDF(
+            document: document,
+            snapshot: snapshot,
+            isDarkMode: isDark,
+            showGrid: displayOptions.showGrid,
+            showVoltageColors: displayOptions.showVoltageColors,
+            showPinLabels: displayOptions.showPinLabels
+        ) else {
+            presentError(title: "PDF Export Failed", message: "Could not render vector PDF.")
+            return
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+            showToast("Exported \(url.lastPathComponent)")
+        } catch {
+            presentError(title: "PDF Export Failed", message: error.localizedDescription)
+        }
+    }
+
+    public func exportSVG() {
+        let panel = NSSavePanel()
+        panel.title = "Export Circuit as SVG"
+        panel.allowedContentTypes = [.svg]
+        panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).svg"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let svg = CircuitExporter.exportSVG(
+            document: document,
+            snapshot: snapshot,
+            isDarkMode: isDark,
+            showGrid: displayOptions.showGrid,
+            showVoltageColors: displayOptions.showVoltageColors,
+            showPinLabels: displayOptions.showPinLabels
+        )
+        do {
+            try Data(svg.utf8).write(to: url, options: .atomic)
+            showToast("Exported \(url.lastPathComponent)")
+        } catch {
+            presentError(title: "SVG Export Failed", message: error.localizedDescription)
+        }
+    }
+
+    private func sanitizedFilename(_ raw: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|")
+        let cleaned = raw.components(separatedBy: invalid).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Circuit" : cleaned
+    }
+
+    private func presentError(title: String, message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    // MARK: - Toast Notification
+
+    public func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            statusToast = message
+        }
+        toastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.22)) {
+                self?.statusToast = nil
+            }
+        }
+    }
+
+    // MARK: - Canvas Callbacks
+
+    public func makeCanvasCallbacks() -> CanvasInteractionCallbacks {
+        CanvasInteractionCallbacks(
+            onDocumentChange: { [weak self] updated, recordUndo in
+                self?.applyDocumentChange(updated, recordUndo: recordUndo)
+            },
+            onSelectionChange: { [weak self] newSelection in
+                self?.selection = newSelection
+            },
+            onDropComponent: { [weak self] typeID, position in
+                self?.addComponent(typeID: typeID, at: position)
+            },
+            onDropBreadboard: { [weak self] kind, position in
+                self?.addBreadboard(kind: kind, at: position)
+            },
+            onToggleComponent: { [weak self] componentID, propertyKey in
+                self?.handleInteractiveToggle(componentID: componentID, pinID: propertyKey)
+            },
+            onHoverStatusChange: { [weak self] status in
+                if self?.hoveredStatus != status {
+                    self?.hoveredStatus = status
+                }
+            }
+        )
+    }
+
+    // MARK: - Convenience Selection Accessors
+
+    public var singleSelectedComponent: ComponentInstance? {
+        guard selection.componentIDs.count == 1,
+              selection.breadboardIDs.isEmpty,
+              selection.wireIDs.isEmpty,
+              let id = selection.componentIDs.first else { return nil }
+        return document.component(id: id)
+    }
+
+    public var singleSelectedBreadboard: BreadboardInstance? {
+        guard selection.breadboardIDs.count == 1,
+              selection.componentIDs.isEmpty,
+              selection.wireIDs.isEmpty,
+              let id = selection.breadboardIDs.first else { return nil }
+        return document.breadboard(id: id)
+    }
+
+    public var singleSelectedWire: Wire? {
+        guard selection.wireIDs.count == 1,
+              selection.componentIDs.isEmpty,
+              selection.breadboardIDs.isEmpty,
+              let id = selection.wireIDs.first else { return nil }
+        return document.wires.first { $0.id == id }
+    }
+
+    public var selectedComponentsList: [ComponentInstance] {
+        document.components.filter { selection.componentIDs.contains($0.id) }
+    }
+}
