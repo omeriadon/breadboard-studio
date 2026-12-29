@@ -382,16 +382,7 @@ public enum ComponentRenderer {
             )
 
             // Draw pin labels (boards draw their own compact silkscreen labels inside)
-            if showPinLabels
-                && descriptor.symbolKind != .raspberryPiHeader
-                && descriptor.symbolKind != .raspberryPiPico
-                && descriptor.symbolKind != .customIC
-                && descriptor.symbolKind != .timer555
-                && descriptor.symbolKind != .sevenSegment
-                && descriptor.symbolKind != .arduinoUno
-                && descriptor.symbolKind != .esp32DevKit
-                && descriptor.symbolKind != .ic74HC00
-                && descriptor.symbolKind != .ic74HC04 {
+            if showPinLabels && !printsOwnPinLabels(descriptor.symbolKind, renderStyle: renderStyle) {
                 let offset = pinLabelOffset(for: pin, component: component, descriptor: descriptor)
                 let lblFont = cachedMonospacedFont(size: 8.5, weight: .semibold)
                 drawText(
@@ -527,6 +518,20 @@ public enum ComponentRenderer {
         }
     }
 
+    /// Parts whose artwork already names its pins.
+    private static func printsOwnPinLabels(_ kind: SymbolKind, renderStyle: ComponentRenderStyle) -> Bool {
+        switch kind {
+        case .raspberryPiHeader, .raspberryPiPico, .customIC, .timer555, .sevenSegment,
+             .arduinoUno, .esp32DevKit, .ic74HC00, .ic74HC04, .l293d, .levelShifter:
+            return true
+        case .pc817, .ledBarGraph, .rotaryEncoder, .joystick, .pirSensor,
+             .ultrasonicSensor, .oledDisplay, .stepperMotor:
+            return renderStyle == .physical
+        default:
+            return false
+        }
+    }
+
     private static func pinLabelOffset(for pin: PinDefinition, component: ComponentInstance, descriptor: ComponentDescriptor) -> CGPoint {
         let localCenter = CGPoint(x: Double(descriptor.bodySize.width) / 2.0, y: Double(descriptor.bodySize.height) / 2.0)
         let rot = pin.offset.rotated(by: component.rotation)
@@ -599,11 +604,11 @@ public enum ComponentRenderer {
             }
             return nil
         default:
-            return nil
+            return MegaComponentRenderer.subtitle(component, descriptor: descriptor, telemetry: telemetry, isSimulating: isSimulating)
         }
     }
 
-    // MARK: - Exhaustive Symbol Drawing (All 43 SymbolKind Cases)
+    // MARK: - Exhaustive Symbol Drawing
 
     private static func drawSymbol(
         component: ComponentInstance,
@@ -707,6 +712,12 @@ public enum ComponentRenderer {
             drawDIPPackage(rect: rect, title: "74HC00", subtitle: "QUAD NAND", descriptor: descriptor, in: ctx, theme: theme)
         case .ic74HC04:
             drawDIPPackage(rect: rect, title: "74HC04", subtitle: "HEX NOT", descriptor: descriptor, in: ctx, theme: theme)
+        case .lm7805, .ams1117, .lipoPack, .solarCell, .barrelJack,
+             .slidePotentiometer, .rotaryEncoder, .joystick, .pirSensor, .ultrasonicSensor,
+             .tmp36, .hallSensor, .ledBarGraph, .neoPixelStrip, .oledDisplay,
+             .stepperMotor, .speaker, .l293d, .pc817, .levelShifter,
+             .crystal:
+            MegaComponentRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase, isSimulating: isSimulating, renderStyle: .physical)
         }
     }
 
@@ -1040,6 +1051,13 @@ public enum ComponentRenderer {
             ExpansionRenderer.drawRelay(rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .schematic)
         case .servoMotor:
             ExpansionRenderer.drawServo(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .schematic)
+
+        case .lm7805, .ams1117, .lipoPack, .solarCell, .barrelJack,
+             .slidePotentiometer, .rotaryEncoder, .joystick, .pirSensor, .ultrasonicSensor,
+             .tmp36, .hallSensor, .ledBarGraph, .neoPixelStrip, .oledDisplay,
+             .stepperMotor, .speaker, .l293d, .pc817, .levelShifter,
+             .crystal:
+            MegaComponentRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase, isSimulating: isSimulating, renderStyle: .schematic)
 
         case .buzzer:
             let active = isSimulating && (telemetry?.isActive == true)
@@ -2025,7 +2043,7 @@ public enum ComponentRenderer {
         drawDIPPackage(rect: CGRect(x: 0, y: 0, width: w, height: h), title: descriptor.displayName, subtitle: "CUSTOM IC", descriptor: descriptor, in: ctx, theme: theme)
     }
 
-    private static func drawDIPPackage(rect: CGRect, title: String, subtitle: String, descriptor: ComponentDescriptor, in ctx: CGContext, theme: CanvasTheme) {
+    static func drawDIPPackage(rect: CGRect, title: String, subtitle: String, descriptor: ComponentDescriptor, in ctx: CGContext, theme: CanvasTheme) {
         let body = rect.insetBy(dx: 10, dy: 4)
         // Metallic pins sticking out
         ctx.setFillColor(CGColor(red: 0.76, green: 0.79, blue: 0.84, alpha: 1))

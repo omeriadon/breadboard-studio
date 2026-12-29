@@ -737,6 +737,26 @@ public final class StudioViewModel: ObservableObject {
             let next = !comp.boolProperty("closed", default: false)
             updateComponentProperty(componentID: componentID, key: "closed", value: .bool(next))
 
+        case "sensor_pir":
+            let next = !comp.boolProperty("motionDetected", default: false)
+            updateComponentProperty(componentID: componentID, key: "motionDetected", value: .bool(next))
+            showToast("\(comp.label): \(next ? "Motion" : "No motion")")
+
+        case "sensor_hall":
+            let next = !comp.boolProperty("magnetPresent", default: false)
+            updateComponentProperty(componentID: componentID, key: "magnetPresent", value: .bool(next))
+            showToast("\(comp.label): \(next ? "Magnet present" : "No magnet")")
+
+        case "joystick_2axis":
+            let next = !comp.boolProperty("pressed", default: false)
+            updateComponentProperty(componentID: componentID, key: "pressed", value: .bool(next))
+            showToast("\(comp.label): \(next ? "Pressed" : "Released")")
+
+        case "rotary_encoder":
+            let next = comp.intProperty("position", default: 0) + 1
+            updateComponentProperty(componentID: componentID, key: "position", value: .int(next))
+            showToast("\(comp.label): Step \(next)")
+
         case "switch_spdt":
             let curr = comp.stringProperty("position", default: "A")
             let next = (curr == "A") ? "B" : "A"

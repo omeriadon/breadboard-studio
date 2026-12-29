@@ -25,6 +25,7 @@ public final class ComponentCatalog: @unchecked Sendable {
             register(pack: BuiltInBoardsPack())
             register(pack: BuiltInOutputsProbesPack())
             register(pack: ExpansionBoardsSensorsPack())
+            register(pack: MegaComponentPack())
         }
     }
 

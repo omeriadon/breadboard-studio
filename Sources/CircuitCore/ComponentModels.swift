@@ -161,6 +161,27 @@ public enum SymbolKind: String, Codable, Hashable, Sendable {
     case servoMotor
     case ic74HC00
     case ic74HC04
+    case lm7805
+    case ams1117
+    case lipoPack
+    case solarCell
+    case barrelJack
+    case slidePotentiometer
+    case rotaryEncoder
+    case joystick
+    case pirSensor
+    case ultrasonicSensor
+    case tmp36
+    case hallSensor
+    case ledBarGraph
+    case neoPixelStrip
+    case oledDisplay
+    case stepperMotor
+    case speaker
+    case l293d
+    case pc817
+    case levelShifter
+    case crystal
 }
 
 /// Modular, data-driven definition of a circuit component.
