@@ -522,7 +522,8 @@ public enum ComponentRenderer {
     private static func printsOwnPinLabels(_ kind: SymbolKind, renderStyle: ComponentRenderStyle) -> Bool {
         switch kind {
         case .raspberryPiHeader, .raspberryPiPico, .customIC, .timer555, .sevenSegment,
-             .arduinoUno, .esp32DevKit, .ic74HC00, .ic74HC04, .l293d, .levelShifter:
+             .arduinoUno, .esp32DevKit, .ic74HC00, .ic74HC04, .l293d, .levelShifter,
+             .ic74HC08, .ic74HC32, .ic74HC86, .ic74HC02, .ic74HC74, .ic74HC595, .ic74HC161, .ic74HC138, .cd4511:
             return true
         case .pc817, .ledBarGraph, .rotaryEncoder, .joystick, .pirSensor,
              .ultrasonicSensor, .oledDisplay, .stepperMotor:
@@ -603,6 +604,8 @@ public enum ComponentRenderer {
                 return "\(Int(rpm.rounded())) RPM"
             }
             return nil
+        case .lcd1602, .logicProbe, .clockGenerator:
+            return DigitalLogicRenderer.subtitle(component, descriptor: descriptor, telemetry: telemetry, isSimulating: isSimulating)
         default:
             return MegaComponentRenderer.subtitle(component, descriptor: descriptor, telemetry: telemetry, isSimulating: isSimulating)
         }
@@ -718,6 +721,9 @@ public enum ComponentRenderer {
              .stepperMotor, .speaker, .l293d, .pc817, .levelShifter,
              .crystal:
             MegaComponentRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase, isSimulating: isSimulating, renderStyle: .physical)
+        case .ic74HC08, .ic74HC32, .ic74HC86, .ic74HC02, .ic74HC74, .ic74HC595, .ic74HC161, .ic74HC138, .cd4511,
+             .lcd1602, .logicProbe, .clockGenerator:
+            DigitalLogicRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .physical)
         }
     }
 
@@ -1058,6 +1064,9 @@ public enum ComponentRenderer {
              .stepperMotor, .speaker, .l293d, .pc817, .levelShifter,
              .crystal:
             MegaComponentRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase, isSimulating: isSimulating, renderStyle: .schematic)
+        case .ic74HC08, .ic74HC32, .ic74HC86, .ic74HC02, .ic74HC74, .ic74HC595, .ic74HC161, .ic74HC138, .cd4511,
+             .lcd1602, .logicProbe, .clockGenerator:
+            DigitalLogicRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .schematic)
 
         case .buzzer:
             let active = isSimulating && (telemetry?.isActive == true)
@@ -1126,7 +1135,7 @@ public enum ComponentRenderer {
         ctx.restoreGState()
     }
 
-    private static func drawSchematicBoxPackage(rect: CGRect, title: String, subtitle: String, descriptor: ComponentDescriptor, in ctx: CGContext, theme: CanvasTheme) {
+    static func drawSchematicBoxPackage(rect: CGRect, title: String, subtitle: String, descriptor: ComponentDescriptor, in ctx: CGContext, theme: CanvasTheme) {
         let body = rect.insetBy(dx: 10, dy: 4)
         ctx.setStrokeColor(theme.textPrimary)
         ctx.setLineWidth(1.5)

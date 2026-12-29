@@ -135,6 +135,18 @@ enum StudioTheme {
         case .pc817:                return "light.beacon.max"
         case .levelShifter:         return "arrow.up.arrow.down.square"
         case .crystal:              return "metronome"
+        case .ic74HC08:             return "cpu"
+        case .ic74HC32:             return "cpu"
+        case .ic74HC86:             return "cpu"
+        case .ic74HC02:             return "cpu"
+        case .ic74HC74:             return "cpu"
+        case .ic74HC595:            return "cpu"
+        case .ic74HC161:            return "cpu"
+        case .ic74HC138:            return "cpu"
+        case .cd4511:               return "cpu"
+        case .lcd1602:              return "textformat"
+        case .logicProbe:           return "waveform.path"
+        case .clockGenerator:       return "clock.fill"
         }
     }
 

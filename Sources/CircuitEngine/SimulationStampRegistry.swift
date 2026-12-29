@@ -159,6 +159,7 @@ public final class SimulationStampRegistry: @unchecked Sendable {
             BuiltInSimulationModels.all.forEach(register)
             ExpansionSimulationModels.all.forEach(register)
             MegaSimulationModels.all.forEach(register)
+            DigitalLogicSimulationModels.all.forEach(register)
         }
     }
 

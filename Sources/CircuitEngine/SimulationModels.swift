@@ -1,6 +1,14 @@
 import Foundation
 import CircuitCore
 
+/// What a logic probe reads on its pin.
+public enum LogicLevel: String, Sendable, Hashable {
+    case low = "LOW"
+    case high = "HIGH"
+    case floating = "FLOAT"
+    case pulse = "PULSE"
+}
+
 /// Live electrical readings for one component.
 ///
 /// Two-terminal parts report `voltageDrop` from their first (positive/anode) pin to their second and
@@ -19,6 +27,8 @@ public struct ComponentTelemetry: Sendable, Equatable {
     /// Servo shaft position in degrees.
     public var servoAngle: Double
     public var pinVoltages: [String: Double]
+    /// Set by logic probes only.
+    public var logicLevel: LogicLevel?
 
     public init(
         voltageDrop: Double = 0,
@@ -32,7 +42,8 @@ public struct ComponentTelemetry: Sendable, Equatable {
         isActive: Bool = false,
         motorRPM: Double = 0,
         servoAngle: Double = 0,
-        pinVoltages: [String: Double] = [:]
+        pinVoltages: [String: Double] = [:],
+        logicLevel: LogicLevel? = nil
     ) {
         self.voltageDrop = voltageDrop
         self.current = current
@@ -46,6 +57,7 @@ public struct ComponentTelemetry: Sendable, Equatable {
         self.motorRPM = motorRPM
         self.servoAngle = servoAngle
         self.pinVoltages = pinVoltages
+        self.logicLevel = logicLevel
     }
 
     public static func == (lhs: ComponentTelemetry, rhs: ComponentTelemetry) -> Bool {
@@ -61,6 +73,7 @@ public struct ComponentTelemetry: Sendable, Equatable {
             && lhs.motorRPM == rhs.motorRPM
             && lhs.servoAngle == rhs.servoAngle
             && lhs.pinVoltages == rhs.pinVoltages
+            && lhs.logicLevel == rhs.logicLevel
     }
 }
 
