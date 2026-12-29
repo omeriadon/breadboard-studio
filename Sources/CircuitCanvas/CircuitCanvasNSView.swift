@@ -567,7 +567,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func drawTooltipPill(_ text: String, in ctx: CGContext, theme: CanvasTheme) {
-        let font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
+        let font = ComponentRenderer.retained(NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold))
         let nsColor = NSColor(cgColor: theme.textPrimary) ?? .labelColor
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: nsColor]
         let size = (text as NSString).size(withAttributes: attrs)

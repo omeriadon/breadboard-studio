@@ -1777,6 +1777,21 @@ public enum ComponentRenderer {
         ctx.fillPath()
     }
 
+    /// Every font that has been used to draw text, kept alive for the life of the process.
+    /// On macOS 27.4, letting these be deallocated and re-created between frames makes CoreText
+    /// throw `NSInvalidArgumentException` (nil in `TAttributes::ApplyFont`), killing the app.
+    private static var retainedFonts: [String: NSFont] = [:]
+    private static let retainedFontsLock = NSLock()
+
+    static func retained(_ font: NSFont) -> NSFont {
+        retainedFontsLock.lock()
+        defer { retainedFontsLock.unlock() }
+        let key = "\(font.fontName)|\(font.pointSize)"
+        if let existing = retainedFonts[key] { return existing }
+        retainedFonts[key] = font
+        return font
+    }
+
     public static func drawText(
         _ text: String,
         at center: CGPoint,
@@ -1786,7 +1801,7 @@ public enum ComponentRenderer {
     ) {
         let nsColor = NSColor(cgColor: color) ?? .labelColor
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
+            .font: retained(font),
             .foregroundColor: nsColor
         ]
         let size = (text as NSString).size(withAttributes: attrs)
