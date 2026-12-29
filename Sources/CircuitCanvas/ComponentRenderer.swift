@@ -1,0 +1,1963 @@
+import AppKit
+import CircuitCore
+import CircuitEngine
+import CoreGraphics
+import Foundation
+
+/// High-craft procedural CoreGraphics renderer for breadboards and all circuit component symbols.
+/// Assumes a **flipped** CoreGraphics coordinate system (`y` increases downward), matching `CircuitCanvasNSView`.
+public enum ComponentRenderer {
+    public static let pitch: CGFloat = CGFloat(CircuitMetrics.gridPitch)
+
+    // MARK: - Breadboard Rendering
+
+    public static func drawBreadboard(
+        _ bb: BreadboardInstance,
+        in ctx: CGContext,
+        theme: CanvasTheme,
+        isSelected: Bool,
+        highlightedStripID: String? = nil,
+        alignedWorldPoints: Set<GridPoint> = [],
+        nodeVoltages: [GridPoint: Double] = [:],
+        showVoltageColors: Bool = false
+    ) {
+        let spec = bb.spec
+        let origin = bb.position.toCanvasPoint()
+        let width = CGFloat(spec.gridSize.width) * pitch
+        let height = CGFloat(spec.gridSize.height) * pitch
+        let bodyRect = CGRect(x: origin.x, y: origin.y, width: width, height: height)
+
+        ctx.saveGState()
+
+        // Drop shadow for tactile elevation
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: 3),
+            blur: 10,
+            color: CGColor(red: 0, green: 0, blue: 0, alpha: theme.isDark ? 0.45 : 0.16)
+        )
+        let bodyPath = CGPath(roundedRect: bodyRect, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        ctx.addPath(bodyPath)
+        ctx.setFillColor(theme.breadboardBody)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        // Subtle inner bevel highlight
+        ctx.addPath(bodyPath)
+        ctx.setStrokeColor(isSelected ? theme.selectionRing : theme.breadboardBorder)
+        ctx.setLineWidth(isSelected ? 2.5 : 1.25)
+        ctx.strokePath()
+
+        if isSelected {
+            let glowRect = bodyRect.insetBy(dx: -4, dy: -4)
+            ctx.addPath(CGPath(roundedRect: glowRect, cornerWidth: 13, cornerHeight: 13, transform: nil))
+            ctx.setStrokeColor(theme.selectionRing.copy(alpha: 0.35) ?? theme.selectionRing)
+            ctx.setLineWidth(3)
+            ctx.strokePath()
+        }
+
+        // Power rail stripes (red + and blue -)
+        let railRed = CGColor(red: 0.90, green: 0.22, blue: 0.22, alpha: theme.isDark ? 0.85 : 0.78)
+        let railBlue = CGColor(red: 0.08, green: 0.46, blue: 0.94, alpha: theme.isDark ? 0.85 : 0.78)
+
+        let lineLeft = origin.x + pitch * 0.9
+        let lineRight = origin.x + width - pitch * 0.9
+
+        if spec.hasTopPowerRails {
+            let yNeg = origin.y + pitch * 0.55
+            let yPos = origin.y + pitch * 2.45
+            drawRailStripe(from: CGPoint(x: lineLeft, y: yNeg), to: CGPoint(x: lineRight, y: yNeg), color: railBlue, sign: "−", in: ctx)
+            drawRailStripe(from: CGPoint(x: lineLeft, y: yPos), to: CGPoint(x: lineRight, y: yPos), color: railRed, sign: "+", in: ctx)
+
+            // Separator groove under top rail
+            let sepY = origin.y + pitch * 3.0
+            ctx.setStrokeColor(theme.breadboardBorder.copy(alpha: 0.55) ?? theme.breadboardBorder)
+            ctx.setLineWidth(1.0)
+            ctx.move(to: CGPoint(x: origin.x + 10, y: sepY))
+            ctx.addLine(to: CGPoint(x: origin.x + width - 10, y: sepY))
+            ctx.strokePath()
+        }
+
+        if spec.hasTerminalStrips {
+            let upperStartY = spec.hasTopPowerRails ? 4 : 1
+            // Center DIP trench shadow
+            let trenchY = origin.y + CGFloat(upperStartY + 5) * pitch - pitch * 0.42
+            let trenchRect = CGRect(
+                x: origin.x + 6,
+                y: trenchY,
+                width: width - 12,
+                height: pitch * 0.84
+            )
+            ctx.addPath(CGPath(roundedRect: trenchRect, cornerWidth: 3, cornerHeight: 3, transform: nil))
+            ctx.setFillColor(theme.breadboardTrench)
+            ctx.fillPath()
+
+            // Row letters A..E and F..J
+            let upperRows = ["A", "B", "C", "D", "E"]
+            let lowerRows = ["F", "G", "H", "I", "J"]
+            let labelFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .semibold)
+            let labelColor = theme.textSecondary.copy(alpha: 0.82) ?? theme.textSecondary
+
+            for (i, ch) in upperRows.enumerated() {
+                let y = origin.y + CGFloat(upperStartY + i) * pitch
+                drawText(ch, at: CGPoint(x: origin.x + pitch * 0.42, y: y), font: labelFont, color: labelColor, in: ctx)
+                drawText(ch, at: CGPoint(x: origin.x + width - pitch * 0.42, y: y), font: labelFont, color: labelColor, in: ctx)
+            }
+            for (i, ch) in lowerRows.enumerated() {
+                let y = origin.y + CGFloat(upperStartY + 6 + i) * pitch
+                drawText(ch, at: CGPoint(x: origin.x + pitch * 0.42, y: y), font: labelFont, color: labelColor, in: ctx)
+                drawText(ch, at: CGPoint(x: origin.x + width - pitch * 0.42, y: y), font: labelFont, color: labelColor, in: ctx)
+            }
+
+            // Column numbers: 1, 5, 10, 15, ...
+            let numFont = NSFont.monospacedSystemFont(ofSize: 8.0, weight: .semibold)
+            for col in 1...spec.columns {
+                if col == 1 || col % 5 == 0 {
+                    let x = origin.x + CGFloat(col) * pitch
+                    let topNumY = origin.y + CGFloat(upperStartY) * pitch - pitch * 0.56
+                    let botNumY = origin.y + CGFloat(upperStartY + 10) * pitch + pitch * 0.56
+                    drawText("\(col)", at: CGPoint(x: x, y: topNumY), font: numFont, color: labelColor, in: ctx)
+                    drawText("\(col)", at: CGPoint(x: x, y: botNumY), font: numFont, color: labelColor, in: ctx)
+                }
+            }
+        }
+
+        if spec.hasBottomPowerRails {
+            let botStartY = spec.gridSize.height - 3
+            let sepY = origin.y + CGFloat(botStartY) * pitch - pitch * 0.92
+            ctx.setStrokeColor(theme.breadboardBorder.copy(alpha: 0.55) ?? theme.breadboardBorder)
+            ctx.setLineWidth(1.0)
+            ctx.move(to: CGPoint(x: origin.x + 10, y: sepY))
+            ctx.addLine(to: CGPoint(x: origin.x + width - 10, y: sepY))
+            ctx.strokePath()
+
+            let yPos = origin.y + CGFloat(botStartY) * pitch - pitch * 0.45
+            let yNeg = origin.y + CGFloat(botStartY + 1) * pitch + pitch * 0.45
+            drawRailStripe(from: CGPoint(x: lineLeft, y: yPos), to: CGPoint(x: lineRight, y: yPos), color: railRed, sign: "+", in: ctx)
+            drawRailStripe(from: CGPoint(x: lineLeft, y: yNeg), to: CGPoint(x: lineRight, y: yNeg), color: railBlue, sign: "−", in: ctx)
+        }
+
+        // Highlight connected internal copper strip behind holes when hovered or dragged onto
+        if let stripID = highlightedStripID {
+            let stripHoles = spec.holes.filter { $0.stripID == stripID }
+            if let first = stripHoles.first {
+                var minX = origin.x + CGFloat(first.localOffset.x) * pitch
+                var maxX = minX
+                var minY = origin.y + CGFloat(first.localOffset.y) * pitch
+                var maxY = minY
+                for h in stripHoles {
+                    let pt = bb.worldPosition(for: h).toCanvasPoint()
+                    minX = min(minX, pt.x)
+                    maxX = max(maxX, pt.x)
+                    minY = min(minY, pt.y)
+                    maxY = max(maxY, pt.y)
+                }
+                let stripRect = CGRect(x: minX - 8, y: minY - 8, width: (maxX - minX) + 16, height: (maxY - minY) + 16)
+                let stripPath = CGPath(roundedRect: stripRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+                ctx.addPath(stripPath)
+                ctx.setFillColor(theme.accentBlue.copy(alpha: theme.isDark ? 0.28 : 0.20) ?? theme.accentBlue)
+                ctx.fillPath()
+                ctx.addPath(stripPath)
+                ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.85) ?? theme.accentBlue)
+                ctx.setLineWidth(1.5)
+                ctx.strokePath()
+            }
+        }
+
+        // Tie-point holes (metallic-rimmed square sockets)
+        let outerSize: CGFloat = 9.0
+        let innerSize: CGFloat = 5.4
+        for hole in spec.holes {
+            let wp = bb.worldPosition(for: hole)
+            let p = wp.toCanvasPoint()
+            let isStripHit = (highlightedStripID != nil && hole.stripID == highlightedStripID)
+            let isAligned = alignedWorldPoints.contains(wp)
+
+            let outerRect = CGRect(x: p.x - outerSize / 2, y: p.y - outerSize / 2, width: outerSize, height: outerSize)
+            let innerRect = CGRect(x: p.x - innerSize / 2, y: p.y - innerSize / 2, width: innerSize, height: innerSize)
+
+            let outerPath = CGPath(roundedRect: outerRect, cornerWidth: 1.8, cornerHeight: 1.8, transform: nil)
+            ctx.addPath(outerPath)
+            if isAligned {
+                ctx.setFillColor(theme.okGreen)
+            } else if isStripHit {
+                ctx.setFillColor(theme.accentBlue)
+            } else if showVoltageColors, let v = nodeVoltages[wp], abs(v) > 0.1 {
+                ctx.setFillColor(theme.voltageColor(for: v))
+            } else {
+                ctx.setFillColor(theme.breadboardHoleRim)
+            }
+            ctx.fillPath()
+
+            ctx.setFillColor(isAligned ? CGColor(red: 0.08, green: 0.25, blue: 0.12, alpha: 1) : theme.breadboardHoleInterior)
+            ctx.fill(innerRect)
+
+            if isAligned {
+                ctx.addEllipse(in: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16))
+                ctx.setStrokeColor(theme.okGreen)
+                ctx.setLineWidth(2.0)
+                ctx.strokePath()
+            }
+        }
+
+        // Board label pill at top-left outside edge
+        let titleFont = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        drawText(
+            "\(bb.label) • \(bb.kind.shortName)",
+            at: CGPoint(x: origin.x + width * 0.5, y: origin.y - 10),
+            font: titleFont,
+            color: theme.textSecondary,
+            in: ctx
+        )
+
+        ctx.restoreGState()
+    }
+
+    private static func drawRailStripe(from a: CGPoint, to b: CGPoint, color: CGColor, sign: String, in ctx: CGContext) {
+        ctx.saveGState()
+        ctx.setStrokeColor(color)
+        ctx.setLineWidth(2.2)
+        ctx.setLineCap(.round)
+        ctx.move(to: a)
+        ctx.addLine(to: b)
+        ctx.strokePath()
+
+        let signFont = NSFont.systemFont(ofSize: 10, weight: .bold)
+        drawText(sign, at: CGPoint(x: a.x - 10, y: a.y), font: signFont, color: color, in: ctx)
+        drawText(sign, at: CGPoint(x: b.x + 10, y: b.y), font: signFont, color: color, in: ctx)
+        ctx.restoreGState()
+    }
+
+    // MARK: - Component Rendering
+
+    public static func drawComponent(
+        _ component: ComponentInstance,
+        descriptor: ComponentDescriptor,
+        telemetry: ComponentTelemetry?,
+        nodeVoltages: [GridPoint: Double] = [:],
+        in ctx: CGContext,
+        theme: CanvasTheme,
+        isSelected: Bool = false,
+        isHovered: Bool = false,
+        showPinLabels: Bool = true,
+        hoveredPinID: String? = nil,
+        connectedEndpoints: Set<PinEndpoint> = [],
+        animationPhase: Double = 0,
+        ghostAlpha: CGFloat = 1.0
+    ) {
+        ctx.saveGState()
+        if ghostAlpha < 1.0 {
+            ctx.setAlpha(ghostAlpha)
+        }
+
+        let origin = component.position.toCanvasPoint()
+        let w = CGFloat(descriptor.bodySize.width) * pitch
+        let h = CGFloat(descriptor.bodySize.height) * pitch
+        let localRect = CGRect(x: 0, y: 0, width: w, height: h)
+
+        // Selection bounding box in world coordinates (rotated properly)
+        if isSelected || isHovered {
+            ctx.saveGState()
+            applyTransform(origin: origin, rotation: component.rotation, to: ctx)
+            let box = localRect.insetBy(dx: -7, dy: -7)
+            let selPath = CGPath(roundedRect: box, cornerWidth: 8, cornerHeight: 8, transform: nil)
+            if isSelected {
+                ctx.addPath(selPath)
+                ctx.setFillColor(theme.selectionFill)
+                ctx.fillPath()
+                ctx.addPath(selPath)
+                ctx.setStrokeColor(theme.selectionRing)
+                ctx.setLineWidth(1.8)
+                ctx.strokePath()
+            } else if isHovered {
+                ctx.addPath(selPath)
+                ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.42) ?? theme.accentBlue)
+                ctx.setLineWidth(1.2)
+                ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.strokePath()
+            }
+            ctx.restoreGState()
+        }
+
+        // Draw component artwork in local rotated coordinates
+        ctx.saveGState()
+        applyTransform(origin: origin, rotation: component.rotation, to: ctx)
+        drawSymbol(
+            component: component,
+            descriptor: descriptor,
+            telemetry: telemetry,
+            in: ctx,
+            theme: theme,
+            animationPhase: animationPhase
+        )
+        ctx.restoreGState()
+
+        // Draw pins in world coordinates so pads & labels stay crisp and upright
+        for pin in descriptor.pins {
+            let wp = component.worldPosition(for: pin)
+            let p = wp.toCanvasPoint()
+            let ep = PinEndpoint.componentPin(componentID: component.id, pinID: pin.id)
+            let isPinHovered = (hoveredPinID == pin.id)
+            let isConnected = connectedEndpoints.contains(ep)
+            let pinVoltage = telemetry?.pinVoltages[pin.id] ?? nodeVoltages[wp]
+
+            drawPinPad(
+                at: p,
+                pin: pin,
+                voltage: pinVoltage,
+                isHovered: isPinHovered,
+                isConnected: isConnected,
+                in: ctx,
+                theme: theme
+            )
+
+            // Draw pin labels (boards draw their own compact silkscreen labels inside)
+            if showPinLabels
+                && descriptor.symbolKind != .raspberryPiHeader
+                && descriptor.symbolKind != .raspberryPiPico
+                && descriptor.symbolKind != .customIC
+                && descriptor.symbolKind != .timer555
+                && descriptor.symbolKind != .sevenSegment {
+                let offset = pinLabelOffset(for: pin, component: component, descriptor: descriptor)
+                let lblFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .semibold)
+                drawText(
+                    pin.label,
+                    at: CGPoint(x: p.x + offset.x, y: p.y + offset.y),
+                    font: lblFont,
+                    color: isPinHovered ? theme.accentBlue : theme.textSecondary,
+                    in: ctx
+                )
+            }
+        }
+
+        // Overcurrent warning badge if applicable
+        if telemetry?.isOvercurrent == true || telemetry?.isBlown == true {
+            let worldBounds = componentWorldBounds(component: component, descriptor: descriptor)
+            let pulse = 0.75 + 0.25 * sin(animationPhase * 10.0)
+            let badgeCenter = CGPoint(x: worldBounds.maxX - 4, y: worldBounds.minY + 4)
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(pulse))
+            ctx.setFillColor(theme.dangerRed)
+            ctx.fillEllipse(in: CGRect(x: badgeCenter.x - 8, y: badgeCenter.y - 8, width: 16, height: 16))
+            ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+            ctx.setLineWidth(1.5)
+            ctx.strokeEllipse(in: CGRect(x: badgeCenter.x - 8, y: badgeCenter.y - 8, width: 16, height: 16))
+            drawText("!", at: badgeCenter, font: NSFont.systemFont(ofSize: 10.5, weight: .heavy), color: CGColor(red: 1, green: 1, blue: 1, alpha: 1), in: ctx)
+            ctx.restoreGState()
+        }
+
+        // Upright component label & value subtitle above component
+        let worldBounds = componentWorldBounds(component: component, descriptor: descriptor)
+        let titleText = component.label
+        let subText = componentValueSubtitle(component: component, descriptor: descriptor, telemetry: telemetry)
+        let labelFont = NSFont.systemFont(ofSize: 10.0, weight: .bold)
+        let subFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .medium)
+        let centerX = worldBounds.midX
+        let labelY = worldBounds.minY - (subText == nil ? 9 : 17)
+        drawText(titleText, at: CGPoint(x: centerX, y: labelY), font: labelFont, color: isSelected ? theme.accentBlue : theme.textPrimary, in: ctx)
+        if let subText {
+            drawText(subText, at: CGPoint(x: centerX, y: worldBounds.minY - 7), font: subFont, color: theme.textSecondary, in: ctx)
+        }
+
+        ctx.restoreGState()
+    }
+
+    public static func componentWorldBounds(component: ComponentInstance, descriptor: ComponentDescriptor) -> CGRect {
+        let corners = [
+            GridPoint(x: 0, y: 0),
+            GridPoint(x: descriptor.bodySize.width, y: 0),
+            GridPoint(x: descriptor.bodySize.width, y: descriptor.bodySize.height),
+            GridPoint(x: 0, y: descriptor.bodySize.height)
+        ].map { (component.position + $0.rotated(by: component.rotation)).toCanvasPoint() }
+
+        let minX = corners.map(\.x).min() ?? 0
+        let maxX = corners.map(\.x).max() ?? 0
+        let minY = corners.map(\.y).min() ?? 0
+        let maxY = corners.map(\.y).max() ?? 0
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    private static func applyTransform(origin: CGPoint, rotation: Rotation, to ctx: CGContext) {
+        ctx.translateBy(x: origin.x, y: origin.y)
+        ctx.rotate(by: CGFloat(rotation.radians))
+    }
+
+    private static func drawPinPad(
+        at p: CGPoint,
+        pin: PinDefinition,
+        voltage: Double?,
+        isHovered: Bool,
+        isConnected: Bool,
+        in ctx: CGContext,
+        theme: CanvasTheme
+    ) {
+        if isHovered {
+            ctx.setFillColor(theme.accentBlue.copy(alpha: 0.25) ?? theme.accentBlue)
+            ctx.fillEllipse(in: CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20))
+        }
+
+        let r: CGFloat = isHovered ? 5.2 : 3.9
+        let padRect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+        ctx.setFillColor(isHovered ? theme.accentBlue : (isConnected ? theme.componentBodyFill : theme.canvasBackground))
+        ctx.fillEllipse(in: padRect)
+
+        let ringColor: CGColor
+        if isHovered {
+            ringColor = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+        } else if let v = voltage, abs(v) > 0.2 {
+            ringColor = theme.voltageColor(for: v)
+        } else {
+            switch pin.role {
+            case .powerPositive: ringColor = CGColor(red: 0.92, green: 0.24, blue: 0.22, alpha: 1)
+            case .ground: ringColor = theme.isDark ? CGColor(red: 0.50, green: 0.56, blue: 0.65, alpha: 1) : CGColor(red: 0.20, green: 0.23, blue: 0.28, alpha: 1)
+            case .gpio: ringColor = theme.accentBlue
+            default: ringColor = theme.pinMetal
+            }
+        }
+
+        ctx.setStrokeColor(ringColor)
+        ctx.setLineWidth(isHovered ? 2.2 : 1.6)
+        ctx.strokeEllipse(in: padRect)
+
+        if isConnected && !isHovered {
+            ctx.setFillColor(ringColor)
+            ctx.fillEllipse(in: CGRect(x: p.x - 1.7, y: p.y - 1.7, width: 3.4, height: 3.4))
+        }
+    }
+
+    private static func pinLabelOffset(for pin: PinDefinition, component: ComponentInstance, descriptor: ComponentDescriptor) -> CGPoint {
+        let localCenter = CGPoint(x: Double(descriptor.bodySize.width) / 2.0, y: Double(descriptor.bodySize.height) / 2.0)
+        let rot = pin.offset.rotated(by: component.rotation)
+        let rotCenter = GridPoint(x: Int(localCenter.x.rounded()), y: Int(localCenter.y.rounded())).rotated(by: component.rotation)
+        let dx = rot.x - rotCenter.x
+        let dy = rot.y - rotCenter.y
+        if abs(dx) >= abs(dy) {
+            return CGPoint(x: dx < 0 ? -12 : 12, y: -9)
+        } else {
+            return CGPoint(x: 0, y: dy < 0 ? -12 : 12)
+        }
+    }
+
+    private static func componentValueSubtitle(component: ComponentInstance, descriptor: ComponentDescriptor, telemetry: ComponentTelemetry?) -> String? {
+        switch descriptor.symbolKind {
+        case .resistor:
+            return EngineeringFormatter.format(component.doubleProperty("resistance", default: 330), unit: "Ω")
+        case .potentiometer:
+            let pct = Int((component.doubleProperty("wiper", default: 0.5) * 100).rounded())
+            return "\(EngineeringFormatter.format(component.doubleProperty("resistance", default: 10000), unit: "Ω")) (\(pct)%)"
+        case .capacitorElectrolytic, .capacitorCeramic:
+            return EngineeringFormatter.format(component.doubleProperty("capacitance", default: 1e-4), unit: "F")
+        case .inductor:
+            return EngineeringFormatter.format(component.doubleProperty("inductance", default: 0.01), unit: "H")
+        case .voltageSource, .battery9V, .batteryPackAA, .coinCell, .usbPower:
+            return EngineeringFormatter.format(component.doubleProperty("voltage", default: 5.0), unit: "V")
+        case .functionGenerator:
+            let freq = EngineeringFormatter.format(component.doubleProperty("frequency", default: 1.0), unit: "Hz", precision: 1)
+            return "\(component.stringProperty("waveform", default: "Sine")) • \(freq)"
+        case .fuse:
+            return telemetry?.isBlown == true || component.boolProperty("blown", default: false)
+                ? "BLOWN"
+                : EngineeringFormatter.format(component.doubleProperty("maxCurrent", default: 0.5), unit: "A")
+        case .diode:
+            return "Vf \(String(format: "%.1f", component.doubleProperty("forwardVoltage", default: 0.7)))V"
+        case .zenerDiode:
+            return "Vz \(String(format: "%.1f", component.doubleProperty("zenerVoltage", default: 5.1)))V"
+        case .led:
+            if let i = telemetry?.current, i > 0.0002 {
+                return EngineeringFormatter.format(i, unit: "A", precision: 1)
+            }
+            return nil
+        case .dcMotor:
+            if let rpm = telemetry?.motorRPM, abs(rpm) > 1 {
+                return "\(Int(rpm.rounded())) RPM"
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Exhaustive Symbol Drawing (All 35 SymbolKind Cases)
+
+    private static func drawSymbol(
+        component: ComponentInstance,
+        descriptor: ComponentDescriptor,
+        telemetry: ComponentTelemetry?,
+        in ctx: CGContext,
+        theme: CanvasTheme,
+        animationPhase: Double
+    ) {
+        let w = CGFloat(descriptor.bodySize.width) * pitch
+        let h = CGFloat(descriptor.bodySize.height) * pitch
+        let rect = CGRect(x: 0, y: 0, width: w, height: h)
+
+        switch descriptor.symbolKind {
+        case .voltageSource:
+            drawDCPowerSupply(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .battery9V:
+            drawBattery9V(component, rect: rect, in: ctx, theme: theme)
+        case .batteryPackAA:
+            drawBatteryPackAA(component, rect: rect, in: ctx, theme: theme)
+        case .coinCell:
+            drawCoinCell(component, rect: rect, in: ctx, theme: theme)
+        case .usbPower:
+            drawUSBPower(component, rect: rect, in: ctx, theme: theme)
+        case .ground:
+            drawGround(rect: rect, in: ctx, theme: theme)
+        case .functionGenerator:
+            drawFunctionGenerator(component, rect: rect, in: ctx, theme: theme)
+        case .resistor:
+            drawResistor(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .potentiometer:
+            drawPotentiometer(component, rect: rect, in: ctx, theme: theme)
+        case .capacitorElectrolytic:
+            drawElectrolyticCap(component, rect: rect, in: ctx, theme: theme)
+        case .capacitorCeramic:
+            drawCeramicCap(component, rect: rect, in: ctx, theme: theme)
+        case .inductor:
+            drawInductor(rect: rect, in: ctx, theme: theme)
+        case .fuse:
+            drawFuse(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .diode:
+            drawDiode(rect: rect, isZener: false, in: ctx, theme: theme)
+        case .zenerDiode:
+            drawDiode(rect: rect, isZener: true, in: ctx, theme: theme)
+        case .led:
+            drawLED(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase)
+        case .rgbLed:
+            drawRGBLED(rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .sevenSegment:
+            drawSevenSegment(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .switchSPST:
+            drawSwitchSPST(component, rect: rect, in: ctx, theme: theme)
+        case .pushbutton:
+            drawPushbutton(component, rect: rect, in: ctx, theme: theme)
+        case .switchSPDT:
+            drawSwitchSPDT(component, rect: rect, in: ctx, theme: theme)
+        case .dipSwitch4:
+            drawDIPSwitch4(component, rect: rect, in: ctx, theme: theme)
+        case .npnTransistor:
+            drawBJT(rect: rect, isPNP: false, telemetry: telemetry, in: ctx, theme: theme)
+        case .pnpTransistor:
+            drawBJT(rect: rect, isPNP: true, telemetry: telemetry, in: ctx, theme: theme)
+        case .nMosfet:
+            drawNMOSFET(rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .opAmp:
+            drawOpAmp(rect: rect, in: ctx, theme: theme)
+        case .timer555:
+            drawTimer555(rect: rect, descriptor: descriptor, telemetry: telemetry, in: ctx, theme: theme)
+        case .raspberryPiHeader:
+            drawRaspberryPi4(component, descriptor: descriptor, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase)
+        case .raspberryPiPico:
+            drawRaspberryPiPico(component, descriptor: descriptor, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase)
+        case .buzzer:
+            drawBuzzer(rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase)
+        case .dcMotor:
+            drawDCMotor(rect: rect, telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase)
+        case .voltmeter:
+            drawMeter(rect: rect, label: "VOLTMETER", valueText: formatVoltage(telemetry?.voltageDrop ?? 0), accent: CGColor(red: 0.96, green: 0.72, blue: 0.12, alpha: 1), in: ctx, theme: theme)
+        case .ammeter:
+            drawMeter(rect: rect, label: "AMMETER", valueText: EngineeringFormatter.format(telemetry?.current ?? 0, unit: "A", precision: 2), accent: theme.electricCyan, in: ctx, theme: theme)
+        case .oscilloscopeProbe:
+            drawScopeProbe(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+        case .customIC:
+            drawCustomIC(component, descriptor: descriptor, in: ctx, theme: theme)
+        }
+    }
+
+    // MARK: - Power & Sources
+
+    private static func drawLeadsHorizontal(y: CGFloat, from x1: CGFloat, to x2: CGFloat, bodyStart: CGFloat, bodyEnd: CGFloat, in ctx: CGContext, theme: CanvasTheme) {
+        ctx.setStrokeColor(theme.pinMetal)
+        ctx.setLineWidth(2.4)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: x1, y: y))
+        ctx.addLine(to: CGPoint(x: bodyStart, y: y))
+        ctx.move(to: CGPoint(x: bodyEnd, y: y))
+        ctx.addLine(to: CGPoint(x: x2, y: y))
+        ctx.strokePath()
+    }
+
+    private static func drawDCPowerSupply(_ c: ComponentInstance, rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        let pinY = pitch
+        drawLeadsHorizontal(y: pinY, from: 0, to: rect.width, bodyStart: 10, bodyEnd: rect.width - 10, in: ctx, theme: theme)
+
+        let body = CGRect(x: 10, y: 4, width: rect.width - 20, height: rect.height - 8)
+        let path = CGPath(roundedRect: body, cornerWidth: 8, cornerHeight: 8, transform: nil)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 5, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.2))
+        ctx.addPath(path)
+        ctx.setFillColor(theme.isDark ? CGColor(red: 0.16, green: 0.19, blue: 0.24, alpha: 1) : CGColor(red: 0.92, green: 0.94, blue: 0.97, alpha: 1))
+        ctx.fillPath()
+        ctx.restoreGState()
+        ctx.addPath(path)
+        ctx.setStrokeColor(theme.componentBodyStroke)
+        ctx.setLineWidth(1.4)
+        ctx.strokePath()
+
+        // Mini blue LCD readout
+        let lcd = CGRect(x: body.minX + 6, y: body.minY + 10, width: body.width - 12, height: 26)
+        ctx.addPath(CGPath(roundedRect: lcd, cornerWidth: 4, cornerHeight: 4, transform: nil))
+        ctx.setFillColor(theme.lcdBackground)
+        ctx.fillPath()
+        let v = c.doubleProperty("voltage", default: 5.0)
+        drawText(String(format: "%.1f V", v), at: CGPoint(x: lcd.midX, y: lcd.midY), font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold), color: theme.lcdForeground, in: ctx)
+
+        // Terminal jacks
+        ctx.setFillColor(CGColor(red: 0.15, green: 0.16, blue: 0.19, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: body.minX + 12, y: body.maxY - 18, width: 10, height: 10))
+        ctx.setFillColor(CGColor(red: 0.90, green: 0.22, blue: 0.20, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: body.maxX - 22, y: body.maxY - 18, width: 10, height: 10))
+        drawText("DC PSU", at: CGPoint(x: body.midX, y: body.maxY - 13), font: NSFont.systemFont(ofSize: 7.5, weight: .bold), color: theme.textSecondary, in: ctx)
+    }
+
+    private static func drawBattery9V(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let pinY = pitch
+        drawLeadsHorizontal(y: pinY, from: 0, to: rect.width, bodyStart: 12, bodyEnd: rect.width - 14, in: ctx, theme: theme)
+
+        let body = CGRect(x: 12, y: 10, width: rect.width - 26, height: rect.height - 20)
+        let rPath = CGPath(roundedRect: body, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        // Copper top + matte black lower half (iconic 9V aesthetic)
+        ctx.saveGState()
+        ctx.addPath(rPath)
+        ctx.clip()
+        ctx.setFillColor(CGColor(red: 0.14, green: 0.15, blue: 0.17, alpha: 1))
+        ctx.fill(body)
+        ctx.setFillColor(CGColor(red: 0.80, green: 0.50, blue: 0.20, alpha: 1))
+        ctx.fill(CGRect(x: body.maxX - 24, y: body.minY, width: 24, height: body.height))
+        ctx.restoreGState()
+
+        ctx.addPath(rPath)
+        ctx.setStrokeColor(CGColor(red: 0.45, green: 0.45, blue: 0.48, alpha: 0.8))
+        ctx.setLineWidth(1.2)
+        ctx.strokePath()
+
+        // Positive snap nub
+        let nub = CGRect(x: body.maxX, y: pinY - 6, width: 6, height: 12)
+        ctx.addPath(CGPath(roundedRect: nub, cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.78, green: 0.80, blue: 0.84, alpha: 1))
+        ctx.fillPath()
+
+        let v = c.doubleProperty("voltage", default: 9.0)
+        drawText(String(format: "%.0fV", v), at: CGPoint(x: body.minX + 24, y: body.midY), font: NSFont.systemFont(ofSize: 15, weight: .heavy), color: CGColor(red: 0.96, green: 0.96, blue: 0.96, alpha: 1), in: ctx)
+        drawText("+", at: CGPoint(x: body.maxX - 12, y: body.midY), font: NSFont.systemFont(ofSize: 14, weight: .bold), color: CGColor(red: 0.12, green: 0.08, blue: 0.04, alpha: 1), in: ctx)
+        drawText("−", at: CGPoint(x: body.minX + 8, y: body.midY), font: NSFont.systemFont(ofSize: 13, weight: .bold), color: CGColor(red: 0.85, green: 0.85, blue: 0.85, alpha: 1), in: ctx)
+    }
+
+    private static func drawBatteryPackAA(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        drawLeadsHorizontal(y: pitch, from: 0, to: rect.width, bodyStart: 10, bodyEnd: rect.width - 10, in: ctx, theme: theme)
+        let body = CGRect(x: 10, y: 6, width: rect.width - 20, height: rect.height - 12)
+        ctx.addPath(CGPath(roundedRect: body, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.12, green: 0.14, blue: 0.17, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(theme.componentBodyStroke)
+        ctx.setLineWidth(1.2)
+        ctx.strokePath()
+
+        let count = max(1, min(6, c.intProperty("cellCount", default: 4)))
+        let pad: CGFloat = 5
+        let cellH = (body.height - pad * 2) / CGFloat(count) - 2
+        for i in 0..<count {
+            let cy = body.minY + pad + CGFloat(i) * (cellH + 2)
+            let cr = CGRect(x: body.minX + 8, y: cy, width: body.width - 16, height: max(4, cellH))
+            ctx.addPath(CGPath(roundedRect: cr, cornerWidth: 2, cornerHeight: 2, transform: nil))
+            ctx.setFillColor(CGColor(red: 0.15, green: 0.56, blue: 0.34, alpha: 1))
+            ctx.fillPath()
+            ctx.setFillColor(CGColor(red: 0.88, green: 0.62, blue: 0.18, alpha: 1))
+            ctx.fill(CGRect(x: cr.maxX - 10, y: cr.minY, width: 10, height: cr.height))
+        }
+        drawText("\(count)×AA", at: CGPoint(x: body.midX, y: body.midY), font: NSFont.systemFont(ofSize: 9.5, weight: .bold), color: CGColor(red: 1, green: 1, blue: 1, alpha: 0.95), in: ctx)
+    }
+
+    private static func drawCoinCell(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        drawLeadsHorizontal(y: pitch, from: 0, to: rect.width, bodyStart: 8, bodyEnd: rect.width - 8, in: ctx, theme: theme)
+        let r = min(rect.width, rect.height) * 0.42
+        let cRect = CGRect(x: rect.midX - r, y: rect.midY - r, width: r * 2, height: r * 2)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 4, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25))
+        ctx.setFillColor(CGColor(red: 0.80, green: 0.83, blue: 0.87, alpha: 1))
+        ctx.fillEllipse(in: cRect)
+        ctx.restoreGState()
+        ctx.setStrokeColor(CGColor(red: 0.46, green: 0.49, blue: 0.54, alpha: 1))
+        ctx.setLineWidth(2.0)
+        ctx.strokeEllipse(in: cRect)
+        ctx.strokeEllipse(in: cRect.insetBy(dx: 5, dy: 5))
+        drawText("CR2032", at: CGPoint(x: rect.midX, y: rect.midY - 6), font: NSFont.systemFont(ofSize: 8.5, weight: .bold), color: CGColor(red: 0.18, green: 0.20, blue: 0.24, alpha: 1), in: ctx)
+        drawText("3V +", at: CGPoint(x: rect.midX, y: rect.midY + 6), font: NSFont.systemFont(ofSize: 9.5, weight: .heavy), color: CGColor(red: 0.18, green: 0.20, blue: 0.24, alpha: 1), in: ctx)
+    }
+
+    private static func drawUSBPower(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let body = CGRect(x: 4, y: 4, width: rect.width - 14, height: rect.height - 8)
+        // PCB green breakout
+        ctx.addPath(CGPath(roundedRect: body, cornerWidth: 5, cornerHeight: 5, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.10, green: 0.44, blue: 0.25, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.20, green: 0.65, blue: 0.40, alpha: 1))
+        ctx.setLineWidth(1.2)
+        ctx.strokePath()
+
+        // Silver USB shell
+        let usb = CGRect(x: -2, y: body.midY - 12, width: 22, height: 24)
+        ctx.addPath(CGPath(roundedRect: usb, cornerWidth: 3, cornerHeight: 3, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.78, green: 0.81, blue: 0.86, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.42, green: 0.46, blue: 0.52, alpha: 1))
+        ctx.setLineWidth(1.2)
+        ctx.strokePath()
+
+        // Leads to pins at (3,0) and (3,2)
+        ctx.setStrokeColor(theme.pinMetal)
+        ctx.setLineWidth(2.2)
+        ctx.move(to: CGPoint(x: body.maxX, y: 0))
+        ctx.addLine(to: CGPoint(x: rect.width, y: 0))
+        ctx.move(to: CGPoint(x: body.maxX, y: rect.height))
+        ctx.addLine(to: CGPoint(x: rect.width, y: rect.height))
+        ctx.strokePath()
+
+        drawText("USB", at: CGPoint(x: usb.midX, y: usb.midY), font: NSFont.systemFont(ofSize: 7.5, weight: .heavy), color: CGColor(red: 0.22, green: 0.25, blue: 0.30, alpha: 1), in: ctx)
+        drawText("5V", at: CGPoint(x: body.maxX - 16, y: body.midY), font: NSFont.systemFont(ofSize: 10, weight: .heavy), color: CGColor(red: 1, green: 1, blue: 1, alpha: 1), in: ctx)
+    }
+
+    private static func drawGround(rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let cx = rect.midX
+        ctx.setStrokeColor(theme.textPrimary)
+        ctx.setLineWidth(2.4)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: cx, y: 0))
+        ctx.addLine(to: CGPoint(x: cx, y: pitch * 0.85))
+        ctx.strokePath()
+
+        let widths: [(CGFloat, CGFloat)] = [(16, pitch * 0.85), (10, pitch * 1.15), (4.5, pitch * 1.45)]
+        for (hw, y) in widths {
+            ctx.move(to: CGPoint(x: cx - hw, y: y))
+            ctx.addLine(to: CGPoint(x: cx + hw, y: y))
+            ctx.strokePath()
+        }
+    }
+
+    private static func drawFunctionGenerator(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        drawLeadsHorizontal(y: pitch, from: 0, to: rect.width, bodyStart: 10, bodyEnd: rect.width - 10, in: ctx, theme: theme)
+        let body = CGRect(x: 10, y: 4, width: rect.width - 20, height: rect.height - 8)
+        let path = CGPath(roundedRect: body, cornerWidth: 8, cornerHeight: 8, transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor(theme.isDark ? CGColor(red: 0.14, green: 0.18, blue: 0.25, alpha: 1) : CGColor(red: 0.20, green: 0.24, blue: 0.31, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.7) ?? theme.accentBlue)
+        ctx.setLineWidth(1.5)
+        ctx.strokePath()
+
+        let screen = CGRect(x: body.minX + 6, y: body.minY + 7, width: body.width - 12, height: 30)
+        ctx.addPath(CGPath(roundedRect: screen, cornerWidth: 4, cornerHeight: 4, transform: nil))
+        ctx.setFillColor(theme.lcdBackground)
+        ctx.fillPath()
+
+        // Tiny waveform icon
+        let wave = c.stringProperty("waveform", default: "Sine")
+        ctx.saveGState()
+        ctx.setStrokeColor(theme.electricCyan)
+        ctx.setLineWidth(1.8)
+        ctx.setLineJoin(.round)
+        let sx = screen.minX + 6
+        let ex = screen.maxX - 6
+        let midY = screen.midY
+        let amp: CGFloat = 9
+        let steps = 28
+        for i in 0...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            let x = sx + (ex - sx) * t
+            let y: CGFloat
+            switch wave {
+            case "Square":
+                y = (t < 0.25 || (t >= 0.5 && t < 0.75)) ? midY - amp : midY + amp
+            case "Triangle":
+                let phase = (t * 2).truncatingRemainder(dividingBy: 1.0)
+                y = phase < 0.5 ? midY + amp - 4 * amp * phase : midY - amp + 4 * amp * (phase - 0.5)
+            default:
+                y = midY - sin(t * 2 * .pi * 2) * amp
+            }
+            if i == 0 { ctx.move(to: CGPoint(x: x, y: y)) } else { ctx.addLine(to: CGPoint(x: x, y: y)) }
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        drawText("FUNC GEN", at: CGPoint(x: body.midX, y: body.maxY - 12), font: NSFont.systemFont(ofSize: 7.5, weight: .bold), color: CGColor(red: 0.75, green: 0.82, blue: 0.92, alpha: 1), in: ctx)
+    }
+
+    // MARK: - Passives
+
+    private static func drawResistor(_ c: ComponentInstance, rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        let bodyW: CGFloat = 52
+        let bodyH: CGFloat = 20
+        let bx = (rect.width - bodyW) / 2
+        let by = cy - bodyH / 2
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: bx, bodyEnd: bx + bodyW, in: ctx, theme: theme)
+
+        let bodyRect = CGRect(x: bx, y: by, width: bodyW, height: bodyH)
+        let path = CGPath(roundedRect: bodyRect, cornerWidth: 8, cornerHeight: 8, transform: nil)
+        ctx.saveGState()
+        if telemetry?.isOvercurrent == true {
+            ctx.setShadow(offset: .zero, blur: 10, color: theme.dangerRed)
+        } else {
+            ctx.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 3, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.22))
+        }
+        ctx.addPath(path)
+        ctx.setFillColor(CGColor(red: 0.87, green: 0.77, blue: 0.60, alpha: 1)) // classic beige axial body
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        // Authentic 4-band EIA color code clipped inside resistor body
+        let bands = ResistorColorCode.fourBands(for: c.doubleProperty("resistance", default: 330))
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        let xs: [CGFloat] = [bx + 9, bx + 18, bx + 27, bx + 40]
+        for (i, bandColor) in bands.enumerated() {
+            ctx.setFillColor(bandColor)
+            ctx.fill(CGRect(x: xs[i], y: by, width: 5, height: bodyH))
+        }
+        // Glossy specular strip
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.22))
+        ctx.fill(CGRect(x: bx, y: by + 2, width: bodyW, height: 4))
+        ctx.restoreGState()
+
+        ctx.addPath(path)
+        ctx.setStrokeColor(CGColor(red: 0.55, green: 0.45, blue: 0.30, alpha: 0.85))
+        ctx.setLineWidth(1.1)
+        ctx.strokePath()
+    }
+
+    private static func drawPotentiometer(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let leadY = pitch * 2
+        drawLeadsHorizontal(y: leadY, from: 0, to: rect.width, bodyStart: rect.midX - 24, bodyEnd: rect.midX + 24, in: ctx, theme: theme)
+        // Wiper pin lead at top center (2, 0)
+        ctx.setStrokeColor(theme.pinMetal)
+        ctx.setLineWidth(2.4)
+        ctx.move(to: CGPoint(x: rect.midX, y: 0))
+        ctx.addLine(to: CGPoint(x: rect.midX, y: rect.midY - 12))
+        ctx.strokePath()
+
+        let base = CGRect(x: rect.midX - 26, y: rect.midY - 22, width: 52, height: 48)
+        ctx.addPath(CGPath(roundedRect: base, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.14, green: 0.40, blue: 0.72, alpha: 1)) // classic blue trimpot
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.08, green: 0.26, blue: 0.50, alpha: 1))
+        ctx.setLineWidth(1.4)
+        ctx.strokePath()
+
+        // Rotating dial knob matching wiper (0.01..0.99 mapped across 270 deg)
+        let center = CGPoint(x: base.midX, y: base.midY)
+        let knobR: CGFloat = 16
+        ctx.setFillColor(CGColor(red: 0.90, green: 0.92, blue: 0.95, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: center.x - knobR, y: center.y - knobR, width: knobR * 2, height: knobR * 2))
+        ctx.setStrokeColor(CGColor(red: 0.30, green: 0.34, blue: 0.40, alpha: 1))
+        ctx.setLineWidth(1.4)
+        ctx.strokeEllipse(in: CGRect(x: center.x - knobR, y: center.y - knobR, width: knobR * 2, height: knobR * 2))
+
+        let wiper = max(0, min(1, c.doubleProperty("wiper", default: 0.5)))
+        let angle = (135.0 + wiper * 270.0) * .pi / 180.0
+        ctx.setStrokeColor(theme.accentBlue)
+        ctx.setLineWidth(3.0)
+        ctx.setLineCap(.round)
+        ctx.move(to: center)
+        ctx.addLine(to: CGPoint(x: center.x + CGFloat(cos(angle)) * (knobR - 3), y: center.y + CGFloat(sin(angle)) * (knobR - 3)))
+        ctx.strokePath()
+    }
+
+    private static func drawElectrolyticCap(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        let bodyW: CGFloat = 46
+        let bodyH: CGFloat = 28
+        let bx = (rect.width - bodyW) / 2
+        let by = cy - bodyH / 2
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: bx, bodyEnd: bx + bodyW, in: ctx, theme: theme)
+
+        let bodyRect = CGRect(x: bx, y: by, width: bodyW, height: bodyH)
+        let path = CGPath(roundedRect: bodyRect, cornerWidth: 5, cornerHeight: 5, transform: nil)
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        // Teal electrolytic cylinder
+        ctx.setFillColor(CGColor(red: 0.08, green: 0.38, blue: 0.62, alpha: 1))
+        ctx.fill(bodyRect)
+        // White/silver negative polarity stripe on right side
+        ctx.setFillColor(CGColor(red: 0.88, green: 0.91, blue: 0.95, alpha: 0.92))
+        ctx.fill(CGRect(x: bx + bodyW - 11, y: by, width: 11, height: bodyH))
+        ctx.restoreGState()
+
+        ctx.addPath(path)
+        ctx.setStrokeColor(CGColor(red: 0.06, green: 0.25, blue: 0.44, alpha: 1))
+        ctx.setLineWidth(1.2)
+        ctx.strokePath()
+
+        drawText("+", at: CGPoint(x: bx + 10, y: cy), font: NSFont.systemFont(ofSize: 12, weight: .heavy), color: CGColor(red: 1, green: 1, blue: 1, alpha: 0.95), in: ctx)
+        drawText("−", at: CGPoint(x: bx + bodyW - 5.5, y: cy), font: NSFont.systemFont(ofSize: 11, weight: .heavy), color: CGColor(red: 0.14, green: 0.20, blue: 0.28, alpha: 1), in: ctx)
+    }
+
+    private static func drawCeramicCap(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: rect.midX - 16, bodyEnd: rect.midX + 16, in: ctx, theme: theme)
+        let disc = CGRect(x: rect.midX - 16, y: cy - 16, width: 32, height: 32)
+        ctx.setFillColor(CGColor(red: 0.88, green: 0.56, blue: 0.24, alpha: 1)) // classic orange ceramic disc
+        ctx.fillEllipse(in: disc)
+        ctx.setStrokeColor(CGColor(red: 0.62, green: 0.36, blue: 0.12, alpha: 1))
+        ctx.setLineWidth(1.4)
+        ctx.strokeEllipse(in: disc)
+        let uf = c.doubleProperty("capacitance", default: 1e-6)
+        let code = uf < 1e-6 ? "102" : "104"
+        drawText(code, at: CGPoint(x: disc.midX, y: disc.midY), font: NSFont.monospacedSystemFont(ofSize: 9, weight: .bold), color: CGColor(red: 0.28, green: 0.14, blue: 0.04, alpha: 1), in: ctx)
+    }
+
+    private static func drawInductor(rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        let startX: CGFloat = 18
+        let coils = 4
+        let coilW = (rect.width - startX * 2) / CGFloat(coils)
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: startX, bodyEnd: rect.width - startX, in: ctx, theme: theme)
+
+        // Core bar
+        ctx.setStrokeColor(theme.textSecondary.copy(alpha: 0.5) ?? theme.textSecondary)
+        ctx.setLineWidth(2.0)
+        ctx.move(to: CGPoint(x: startX, y: cy - 14))
+        ctx.addLine(to: CGPoint(x: rect.width - startX, y: cy - 14))
+        ctx.strokePath()
+
+        // Copper coils (clockwise: false arches upward in flipped Y-down coords)
+        ctx.setStrokeColor(CGColor(red: 0.82, green: 0.48, blue: 0.22, alpha: 1))
+        ctx.setLineWidth(3.0)
+        ctx.setLineCap(.round)
+        for i in 0..<coils {
+            let cx = startX + coilW * (CGFloat(i) + 0.5)
+            ctx.addArc(center: CGPoint(x: cx, y: cy), radius: coilW * 0.5, startAngle: .pi, endAngle: 0, clockwise: false)
+            ctx.strokePath()
+        }
+    }
+
+    private static func drawFuse(_ c: ComponentInstance, rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        let bx: CGFloat = 18
+        let bw = rect.width - bx * 2
+        let bh: CGFloat = 18
+        let by = cy - bh / 2
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: bx, bodyEnd: bx + bw, in: ctx, theme: theme)
+
+        let glass = CGRect(x: bx + 8, y: by, width: bw - 16, height: bh)
+        ctx.setFillColor(CGColor(red: 0.85, green: 0.93, blue: 1.0, alpha: theme.isDark ? 0.20 : 0.55))
+        ctx.fill(glass)
+        ctx.setStrokeColor(theme.componentBodyStroke)
+        ctx.setLineWidth(1.2)
+        ctx.stroke(glass)
+
+        // End caps
+        ctx.setFillColor(CGColor(red: 0.78, green: 0.80, blue: 0.84, alpha: 1))
+        ctx.fill(CGRect(x: bx, y: by - 1, width: 10, height: bh + 2))
+        ctx.fill(CGRect(x: bx + bw - 10, y: by - 1, width: 10, height: bh + 2))
+
+        let isBlown = (telemetry?.isBlown == true) || c.boolProperty("blown", default: false)
+        ctx.setLineWidth(1.8)
+        if isBlown {
+            ctx.setStrokeColor(theme.dangerRed)
+            ctx.move(to: CGPoint(x: glass.minX, y: cy))
+            ctx.addLine(to: CGPoint(x: glass.midX - 5, y: cy - 3))
+            ctx.move(to: CGPoint(x: glass.midX + 5, y: cy + 3))
+            ctx.addLine(to: CGPoint(x: glass.maxX, y: cy))
+            ctx.strokePath()
+        } else {
+            ctx.setStrokeColor(theme.textPrimary)
+            ctx.move(to: CGPoint(x: glass.minX, y: cy))
+            ctx.addLine(to: CGPoint(x: glass.maxX, y: cy))
+            ctx.strokePath()
+        }
+    }
+
+    // MARK: - Diodes & LEDs
+
+    private static func drawDiode(rect: CGRect, isZener: Bool, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        let cx = rect.midX
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: cx - 12, bodyEnd: cx + 12, in: ctx, theme: theme)
+
+        ctx.setFillColor(theme.componentBodyFill)
+        ctx.setStrokeColor(theme.textPrimary)
+        ctx.setLineWidth(2.0)
+        ctx.move(to: CGPoint(x: cx - 12, y: cy - 11))
+        ctx.addLine(to: CGPoint(x: cx - 12, y: cy + 11))
+        ctx.addLine(to: CGPoint(x: cx + 10, y: cy))
+        ctx.closePath()
+        ctx.drawPath(using: .fillStroke)
+
+        // Cathode bar
+        ctx.move(to: CGPoint(x: cx + 11, y: cy - 11))
+        ctx.addLine(to: CGPoint(x: cx + 11, y: cy + 11))
+        if isZener {
+            ctx.move(to: CGPoint(x: cx + 6, y: cy - 13))
+            ctx.addLine(to: CGPoint(x: cx + 11, y: cy - 11))
+            ctx.move(to: CGPoint(x: cx + 11, y: cy + 11))
+            ctx.addLine(to: CGPoint(x: cx + 16, y: cy + 13))
+        }
+        ctx.strokePath()
+    }
+
+    private static func ledCGColor(for name: String) -> CGColor {
+        switch name.lowercased() {
+        case "green":  return CGColor(red: 0.16, green: 0.90, blue: 0.36, alpha: 1)
+        case "blue":   return CGColor(red: 0.10, green: 0.56, blue: 1.00, alpha: 1)
+        case "yellow": return CGColor(red: 1.00, green: 0.86, blue: 0.14, alpha: 1)
+        case "white":  return CGColor(red: 0.96, green: 0.98, blue: 1.00, alpha: 1)
+        default:       return CGColor(red: 1.00, green: 0.20, blue: 0.22, alpha: 1)
+        }
+    }
+
+    private static func drawLED(_ c: ComponentInstance, rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme, animationPhase: Double) {
+        let cy = pitch
+        let cx = rect.midX
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: cx - 16, bodyEnd: cx + 16, in: ctx, theme: theme)
+
+        let baseColor = ledCGColor(for: c.stringProperty("color", default: "Red"))
+        let brightness = max(0, min(1, telemetry?.brightness ?? 0))
+
+        // Luminous radial glow scaled by brightness
+        if brightness > 0.03 {
+            let glowR: CGFloat = 22 + CGFloat(brightness) * 26
+            let space = CGColorSpaceCreateDeviceRGB()
+            let comps = theme.rgbTuple(for: baseColor)
+            let colors = [
+                CGColor(red: comps.r, green: comps.g, blue: comps.b, alpha: CGFloat(brightness) * 0.72),
+                CGColor(red: comps.r, green: comps.g, blue: comps.b, alpha: CGFloat(brightness) * 0.22),
+                CGColor(red: comps.r, green: comps.g, blue: comps.b, alpha: 0.0)
+            ] as CFArray
+            if let grad = CGGradient(colorsSpace: space, colors: colors, locations: [0, 0.45, 1]) {
+                ctx.drawRadialGradient(grad, startCenter: CGPoint(x: cx, y: cy), startRadius: 2, endCenter: CGPoint(x: cx, y: cy), endRadius: glowR, options: [])
+            }
+        }
+
+        // Dome housing with flat cathode side
+        let domeR: CGFloat = 15
+        let domeRect = CGRect(x: cx - domeR, y: cy - domeR, width: domeR * 2, height: domeR * 2)
+        let rgb = theme.rgbTuple(for: baseColor)
+        let fillAlpha = 0.28 + brightness * 0.72
+        ctx.setFillColor(CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: CGFloat(fillAlpha)))
+        ctx.fillEllipse(in: domeRect)
+        ctx.setStrokeColor(CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.95))
+        ctx.setLineWidth(1.8)
+        ctx.strokeEllipse(in: domeRect)
+
+        // Bright white hot core when lit
+        if brightness > 0.25 {
+            let coreR = 5 + CGFloat(brightness) * 5
+            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: CGFloat(brightness) * 0.75))
+            ctx.fillEllipse(in: CGRect(x: cx - coreR / 2, y: cy - coreR / 2, width: coreR, height: coreR))
+        }
+
+        // Flat cathode notch bar on right
+        ctx.setStrokeColor(theme.textPrimary)
+        ctx.setLineWidth(2.4)
+        ctx.move(to: CGPoint(x: cx + domeR, y: cy - 8))
+        ctx.addLine(to: CGPoint(x: cx + domeR, y: cy + 8))
+        ctx.strokePath()
+
+        // Specular lens glint
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.55))
+        ctx.fillEllipse(in: CGRect(x: cx - 8, y: cy - 9, width: 7, height: 5))
+    }
+
+    private static func drawRGBLED(rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        let cx = rect.midX - pitch * 0.5
+        let cy = pitch * 1.35
+
+        // Legs to pins (0,3), (1,3), (2,3), (3,3)
+        ctx.setStrokeColor(theme.pinMetal)
+        ctx.setLineWidth(2.2)
+        for col in 0..<4 {
+            let px = CGFloat(col) * pitch
+            ctx.move(to: CGPoint(x: px, y: rect.height))
+            ctx.addLine(to: CGPoint(x: px, y: cy + 12))
+        }
+        ctx.strokePath()
+
+        let rgb = telemetry?.rgbBrightness ?? (r: 0, g: 0, b: 0)
+        let r = CGFloat(max(0, min(1, rgb.r)))
+        let g = CGFloat(max(0, min(1, rgb.g)))
+        let b = CGFloat(max(0, min(1, rgb.b)))
+        let intensity = max(r, g, b)
+
+        let mixR = intensity > 0.01 ? r / max(intensity, 0.01) : 0.85
+        let mixG = intensity > 0.01 ? g / max(intensity, 0.01) : 0.88
+        let mixB = intensity > 0.01 ? b / max(intensity, 0.01) : 0.92
+
+        if intensity > 0.04 {
+            let space = CGColorSpaceCreateDeviceRGB()
+            let colors = [
+                CGColor(red: mixR, green: mixG, blue: mixB, alpha: intensity * 0.72),
+                CGColor(red: mixR, green: mixG, blue: mixB, alpha: 0.0)
+            ] as CFArray
+            if let grad = CGGradient(colorsSpace: space, colors: colors, locations: [0, 1]) {
+                ctx.drawRadialGradient(grad, startCenter: CGPoint(x: cx, y: cy), startRadius: 4, endCenter: CGPoint(x: cx, y: cy), endRadius: 38, options: [])
+            }
+        }
+
+        let dome = CGRect(x: cx - 22, y: cy - 22, width: 44, height: 44)
+        ctx.setFillColor(CGColor(red: mixR, green: mixG, blue: mixB, alpha: 0.25 + intensity * 0.75))
+        ctx.fillEllipse(in: dome)
+        ctx.setStrokeColor(theme.componentBodyStroke)
+        ctx.setLineWidth(1.8)
+        ctx.strokeEllipse(in: dome)
+
+        // Tiny R / G / B internal dots
+        let dots: [(CGFloat, CGColor)] = [
+            (-10, CGColor(red: 1, green: 0.2, blue: 0.2, alpha: 0.3 + r * 0.7)),
+            (0, CGColor(red: 0.15, green: 0.92, blue: 0.35, alpha: 0.3 + g * 0.7)),
+            (10, CGColor(red: 0.15, green: 0.56, blue: 1, alpha: 0.3 + b * 0.7))
+        ]
+        for (dx, c) in dots {
+            ctx.setFillColor(c)
+            ctx.fillEllipse(in: CGRect(x: cx + dx - 3.5, y: cy - 3.5, width: 7, height: 7))
+        }
+    }
+
+    private static func drawSevenSegment(_ c: ComponentInstance, rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        let body = rect.insetBy(dx: 6, dy: 8)
+        // Metallic pin leads at top & bottom (columns 1..4)
+        ctx.setFillColor(CGColor(red: 0.76, green: 0.79, blue: 0.84, alpha: 1))
+        for col in 1...4 {
+            let px = CGFloat(col) * pitch
+            ctx.fill(CGRect(x: px - 2.5, y: 0, width: 5, height: 10))
+            ctx.fill(CGRect(x: px - 2.5, y: rect.height - 10, width: 5, height: 10))
+        }
+        let path = CGPath(roundedRect: body, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor(CGColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(theme.componentBodyStroke)
+        ctx.setLineWidth(1.5)
+        ctx.strokePath()
+
+        let baseColor = ledCGColor(for: c.stringProperty("color", default: "Red"))
+        let rgb = theme.rgbTuple(for: baseColor)
+        let segs = telemetry?.segmentBrightness ?? [:]
+
+        let sx = body.midX
+        let sy = body.midY
+        let sw: CGFloat = 40
+        let sh: CGFloat = 42
+        let t: CGFloat = 7
+
+        func drawSeg(_ key: String, _ segRect: CGRect) {
+            let lvl = CGFloat(max(0, min(1, segs[key] ?? 0)))
+            ctx.saveGState()
+            if lvl > 0.15 {
+                ctx.setShadow(offset: .zero, blur: 8 * lvl, color: CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: lvl * 0.8))
+            }
+            ctx.addPath(CGPath(roundedRect: segRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+            ctx.setFillColor(lvl > 0.05
+                ? CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.25 + lvl * 0.75)
+                : CGColor(red: 0.20, green: 0.22, blue: 0.25, alpha: 0.65))
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        drawSeg("a", CGRect(x: sx - sw / 2 + 3, y: sy - sh - t / 2, width: sw - 6, height: t))
+        drawSeg("g", CGRect(x: sx - sw / 2 + 3, y: sy - t / 2, width: sw - 6, height: t))
+        drawSeg("d", CGRect(x: sx - sw / 2 + 3, y: sy + sh - t / 2, width: sw - 6, height: t))
+        drawSeg("f", CGRect(x: sx - sw / 2 - t / 2, y: sy - sh + 3, width: t, height: sh - 6))
+        drawSeg("b", CGRect(x: sx + sw / 2 - t / 2, y: sy - sh + 3, width: t, height: sh - 6))
+        drawSeg("e", CGRect(x: sx - sw / 2 - t / 2, y: sy + 3, width: t, height: sh - 6))
+        drawSeg("c", CGRect(x: sx + sw / 2 - t / 2, y: sy + 3, width: t, height: sh - 6))
+    }
+
+    // MARK: - Switches
+
+    private static func drawSwitchSPST(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        let x1: CGFloat = 18
+        let x2: CGFloat = rect.width - 18
+        let isClosed = c.boolProperty("closed", default: true)
+
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: x1, bodyEnd: x2, in: ctx, theme: theme)
+
+        // Tactile backing pill
+        let bg = CGRect(x: 8, y: 4, width: rect.width - 16, height: rect.height - 8)
+        ctx.addPath(CGPath(roundedRect: bg, cornerWidth: 8, cornerHeight: 8, transform: nil))
+        ctx.setFillColor(isClosed
+            ? (theme.okGreen.copy(alpha: theme.isDark ? 0.16 : 0.12) ?? theme.componentBodyFill)
+            : theme.componentBodyFill)
+        ctx.fillPath()
+        ctx.setStrokeColor(isClosed ? theme.okGreen : theme.componentBodyStroke)
+        ctx.setLineWidth(1.4)
+        ctx.strokePath()
+
+        // Pivot lever
+        ctx.setStrokeColor(isClosed ? theme.okGreen : theme.textPrimary)
+        ctx.setLineWidth(3.2)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: x1, y: cy))
+        ctx.addLine(to: isClosed ? CGPoint(x: x2, y: cy) : CGPoint(x: x2 - 4, y: cy - 15))
+        ctx.strokePath()
+
+        // Contacts
+        ctx.setFillColor(theme.textPrimary)
+        ctx.fillEllipse(in: CGRect(x: x1 - 4, y: cy - 4, width: 8, height: 8))
+        ctx.fillEllipse(in: CGRect(x: x2 - 4, y: cy - 4, width: 8, height: 8))
+    }
+
+    private static func drawPushbutton(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        let isPressed = c.boolProperty("closed", default: false)
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: 14, bodyEnd: rect.width - 14, in: ctx, theme: theme)
+
+        let housing = CGRect(x: rect.midX - 20, y: rect.midY - 20, width: 40, height: 40)
+        ctx.addPath(CGPath(roundedRect: housing, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.72, green: 0.75, blue: 0.80, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.36, green: 0.40, blue: 0.46, alpha: 1))
+        ctx.setLineWidth(1.4)
+        ctx.strokePath()
+
+        // Inner circular cap (depresses visually when pressed)
+        let capR: CGFloat = isPressed ? 11.5 : 13.0
+        let capRect = CGRect(x: rect.midX - capR, y: rect.midY - capR + (isPressed ? 1.5 : 0), width: capR * 2, height: capR * 2)
+        ctx.setFillColor(isPressed ? theme.accentBlue : CGColor(red: 0.16, green: 0.18, blue: 0.22, alpha: 1))
+        ctx.fillEllipse(in: capRect)
+        ctx.setStrokeColor(isPressed ? theme.electricCyan : CGColor(red: 0.38, green: 0.42, blue: 0.48, alpha: 1))
+        ctx.setLineWidth(1.5)
+        ctx.strokeEllipse(in: capRect)
+    }
+
+    private static func drawSwitchSPDT(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let com = CGPoint(x: 0, y: pitch)
+        let a = CGPoint(x: rect.width, y: 0)
+        let b = CGPoint(x: rect.width, y: pitch * 2)
+        let pos = c.stringProperty("position", default: "A")
+
+        let body = CGRect(x: 10, y: -4, width: rect.width - 20, height: pitch * 2 + 8)
+        ctx.addPath(CGPath(roundedRect: body, cornerWidth: 7, cornerHeight: 7, transform: nil))
+        ctx.setFillColor(theme.componentBodyFill)
+        ctx.fillPath()
+        ctx.setStrokeColor(theme.componentBodyStroke)
+        ctx.setLineWidth(1.4)
+        ctx.strokePath()
+
+        let pCom = CGPoint(x: 18, y: com.y)
+        let pA = CGPoint(x: rect.width - 18, y: a.y + 8)
+        let pB = CGPoint(x: rect.width - 18, y: b.y - 8)
+
+        ctx.setStrokeColor(theme.pinMetal)
+        ctx.setLineWidth(2.2)
+        ctx.move(to: com); ctx.addLine(to: pCom)
+        ctx.move(to: a); ctx.addLine(to: pA)
+        ctx.move(to: b); ctx.addLine(to: pB)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(theme.accentBlue)
+        ctx.setLineWidth(3.2)
+        ctx.setLineCap(.round)
+        ctx.move(to: pCom)
+        ctx.addLine(to: pos == "A" ? pA : pB)
+        ctx.strokePath()
+
+        ctx.setFillColor(theme.textPrimary)
+        for pt in [pCom, pA, pB] {
+            ctx.fillEllipse(in: CGRect(x: pt.x - 3.5, y: pt.y - 3.5, width: 7, height: 7))
+        }
+    }
+
+    private static func drawDIPSwitch4(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let body = CGRect(x: 6, y: 10, width: rect.width - 12, height: rect.height - 20)
+        // Silver DIP legs connecting to pins (1..4, y=0 and y=3)
+        ctx.setFillColor(CGColor(red: 0.76, green: 0.79, blue: 0.84, alpha: 1))
+        for i in 1...4 {
+            let x = CGFloat(i) * pitch
+            ctx.fill(CGRect(x: x - 2.5, y: 0, width: 5, height: 12))
+            ctx.fill(CGRect(x: x - 2.5, y: rect.height - 12, width: 5, height: 12))
+        }
+        ctx.addPath(CGPath(roundedRect: body, cornerWidth: 5, cornerHeight: 5, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.78, green: 0.16, blue: 0.16, alpha: 1)) // iconic red DIP block
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.48, green: 0.08, blue: 0.08, alpha: 1))
+        ctx.setLineWidth(1.4)
+        ctx.strokePath()
+
+        drawText("ON", at: CGPoint(x: body.midX, y: body.minY + 6), font: NSFont.systemFont(ofSize: 6.5, weight: .heavy), color: CGColor(red: 1, green: 1, blue: 1, alpha: 0.9), in: ctx)
+
+        for i in 1...4 {
+            let x = CGFloat(i) * pitch
+            let isOn = c.boolProperty("sw\(i)", default: i == 1)
+            let slot = CGRect(x: x - 6, y: body.minY + 13, width: 12, height: body.height - 24)
+            ctx.setFillColor(CGColor(red: 0.15, green: 0.05, blue: 0.05, alpha: 1))
+            ctx.fill(slot)
+
+            let rockerY = isOn ? slot.minY + 1 : slot.midY
+            let rocker = CGRect(x: slot.minX + 1, y: rockerY, width: slot.width - 2, height: slot.height / 2 - 1)
+            ctx.setFillColor(CGColor(red: 0.96, green: 0.96, blue: 0.96, alpha: 1))
+            ctx.fill(rocker)
+            drawText("\(i)", at: CGPoint(x: x, y: body.maxY - 6), font: NSFont.systemFont(ofSize: 7, weight: .bold), color: CGColor(red: 1, green: 1, blue: 1, alpha: 0.9), in: ctx)
+        }
+    }
+
+    // MARK: - Semiconductors
+
+    private static func drawBJT(rect: CGRect, isPNP: Bool, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        let cx = pitch * 1.45
+        let cy = pitch * 1.35
+        let r: CGFloat = 22
+
+        ctx.setFillColor(theme.componentBodyFill)
+        ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+        ctx.setStrokeColor(telemetry?.isActive == true ? theme.accentBlue : theme.componentBodyStroke)
+        ctx.setLineWidth(1.8)
+        ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+
+        ctx.setStrokeColor(theme.textPrimary)
+        ctx.setLineWidth(2.2)
+        ctx.setLineCap(.round)
+        // Base lead
+        ctx.move(to: CGPoint(x: 0, y: pitch))
+        ctx.addLine(to: CGPoint(x: cx - 7, y: cy))
+        ctx.strokePath()
+        // Base vertical bar
+        ctx.setLineWidth(3.0)
+        ctx.move(to: CGPoint(x: cx - 7, y: cy - 12))
+        ctx.addLine(to: CGPoint(x: cx - 7, y: cy + 12))
+        ctx.strokePath()
+        // Collector & Emitter legs
+        ctx.setLineWidth(2.2)
+        ctx.move(to: CGPoint(x: cx - 7, y: cy - 6))
+        ctx.addLine(to: CGPoint(x: pitch * 2, y: 0))
+        ctx.move(to: CGPoint(x: cx - 7, y: cy + 6))
+        ctx.addLine(to: CGPoint(x: pitch * 2, y: pitch * 3))
+        ctx.strokePath()
+
+        // Arrow indicator
+        ctx.setFillColor(theme.textPrimary)
+        if isPNP {
+            // Arrow pointing inward on top emitter
+            drawArrowHead(tip: CGPoint(x: cx - 3, y: cy - 9), from: CGPoint(x: cx + 10, y: cy - 18), size: 6.5, in: ctx)
+        } else {
+            // Arrow pointing outward on bottom emitter
+            drawArrowHead(tip: CGPoint(x: cx + 9, y: cy + 20), from: CGPoint(x: cx - 7, y: cy + 6), size: 6.5, in: ctx)
+        }
+    }
+
+    private static func drawNMOSFET(rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        let cx = pitch * 1.45
+        let cy = pitch * 1.35
+        let r: CGFloat = 22
+        ctx.setFillColor(theme.componentBodyFill)
+        ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+        ctx.setStrokeColor(telemetry?.isActive == true ? theme.accentBlue : theme.componentBodyStroke)
+        ctx.setLineWidth(1.8)
+        ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+
+        ctx.setStrokeColor(theme.textPrimary)
+        ctx.setLineWidth(2.2)
+        // Gate lead
+        ctx.move(to: CGPoint(x: 0, y: pitch))
+        ctx.addLine(to: CGPoint(x: cx - 10, y: cy))
+        ctx.move(to: CGPoint(x: cx - 10, y: cy - 11))
+        ctx.addLine(to: CGPoint(x: cx - 10, y: cy + 11))
+        // Oxide gap broken channel
+        ctx.move(to: CGPoint(x: cx - 4, y: cy - 12))
+        ctx.addLine(to: CGPoint(x: cx - 4, y: cy - 5))
+        ctx.move(to: CGPoint(x: cx - 4, y: cy - 2))
+        ctx.addLine(to: CGPoint(x: cx - 4, y: cy + 3))
+        ctx.move(to: CGPoint(x: cx - 4, y: cy + 6))
+        ctx.addLine(to: CGPoint(x: cx - 4, y: cy + 12))
+        // Drain & Source
+        ctx.move(to: CGPoint(x: cx - 4, y: cy - 9))
+        ctx.addLine(to: CGPoint(x: pitch * 2, y: cy - 9))
+        ctx.addLine(to: CGPoint(x: pitch * 2, y: 0))
+        ctx.move(to: CGPoint(x: cx - 4, y: cy + 9))
+        ctx.addLine(to: CGPoint(x: pitch * 2, y: cy + 9))
+        ctx.addLine(to: CGPoint(x: pitch * 2, y: pitch * 3))
+        ctx.strokePath()
+    }
+
+    private static func drawOpAmp(rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let tri = CGMutablePath()
+        tri.move(to: CGPoint(x: 10, y: 10))
+        tri.addLine(to: CGPoint(x: 10, y: rect.height - 10))
+        tri.addLine(to: CGPoint(x: rect.width - 10, y: rect.midY))
+        tri.closeSubpath()
+
+        ctx.addPath(tri)
+        ctx.setFillColor(theme.componentBodyFill)
+        ctx.fillPath()
+        ctx.addPath(tri)
+        ctx.setStrokeColor(theme.componentBodyStroke)
+        ctx.setLineWidth(2.0)
+        ctx.strokePath()
+
+        // Leads
+        ctx.setStrokeColor(theme.pinMetal)
+        ctx.setLineWidth(2.0)
+        ctx.move(to: CGPoint(x: 0, y: pitch)); ctx.addLine(to: CGPoint(x: 10, y: pitch))
+        ctx.move(to: CGPoint(x: 0, y: pitch * 3)); ctx.addLine(to: CGPoint(x: 10, y: pitch * 3))
+        ctx.move(to: CGPoint(x: rect.width - 10, y: rect.midY)); ctx.addLine(to: CGPoint(x: rect.width, y: rect.midY))
+        ctx.move(to: CGPoint(x: rect.midX, y: 0)); ctx.addLine(to: CGPoint(x: rect.midX, y: rect.height * 0.28))
+        ctx.move(to: CGPoint(x: rect.midX, y: rect.height)); ctx.addLine(to: CGPoint(x: rect.midX, y: rect.height * 0.72))
+        ctx.strokePath()
+
+        drawText("+", at: CGPoint(x: 20, y: pitch), font: NSFont.systemFont(ofSize: 13, weight: .bold), color: theme.textPrimary, in: ctx)
+        drawText("−", at: CGPoint(x: 20, y: pitch * 3), font: NSFont.systemFont(ofSize: 13, weight: .bold), color: theme.textPrimary, in: ctx)
+    }
+
+    private static func drawTimer555(rect: CGRect, descriptor: ComponentDescriptor, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        drawDIPPackage(rect: rect, title: "NE555", subtitle: "TIMER", descriptor: descriptor, in: ctx, theme: theme)
+    }
+
+    private static func drawCustomIC(_ c: ComponentInstance, descriptor: ComponentDescriptor, in ctx: CGContext, theme: CanvasTheme) {
+        let w = CGFloat(descriptor.bodySize.width) * pitch
+        let h = CGFloat(descriptor.bodySize.height) * pitch
+        drawDIPPackage(rect: CGRect(x: 0, y: 0, width: w, height: h), title: descriptor.displayName, subtitle: "CUSTOM IC", descriptor: descriptor, in: ctx, theme: theme)
+    }
+
+    private static func drawDIPPackage(rect: CGRect, title: String, subtitle: String, descriptor: ComponentDescriptor, in ctx: CGContext, theme: CanvasTheme) {
+        let body = rect.insetBy(dx: 10, dy: 4)
+        // Metallic pins sticking out
+        ctx.setFillColor(CGColor(red: 0.76, green: 0.79, blue: 0.84, alpha: 1))
+        for pin in descriptor.pins {
+            let py = CGFloat(pin.offset.y) * pitch
+            if pin.offset.x == 0 {
+                ctx.fill(CGRect(x: 0, y: py - 3, width: 12, height: 6))
+            } else {
+                ctx.fill(CGRect(x: rect.width - 12, y: py - 3, width: 12, height: 6))
+            }
+        }
+
+        let path = CGPath(roundedRect: body, cornerWidth: 4, cornerHeight: 4, transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor(CGColor(red: 0.13, green: 0.14, blue: 0.16, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.34, green: 0.38, blue: 0.44, alpha: 1))
+        ctx.setLineWidth(1.4)
+        ctx.strokePath()
+
+        // Orientation notch at top
+        ctx.addArc(center: CGPoint(x: body.midX, y: body.minY), radius: 7, startAngle: 0, endAngle: .pi, clockwise: false)
+        ctx.setFillColor(CGColor(red: 0.24, green: 0.26, blue: 0.30, alpha: 1))
+        ctx.fillPath()
+
+        drawText(title, at: CGPoint(x: body.midX, y: body.midY - 6), font: NSFont.monospacedSystemFont(ofSize: 9.5, weight: .bold), color: CGColor(red: 0.90, green: 0.92, blue: 0.96, alpha: 1), in: ctx)
+        drawText(subtitle, at: CGPoint(x: body.midX, y: body.midY + 6), font: NSFont.systemFont(ofSize: 6.5, weight: .semibold), color: CGColor(red: 0.56, green: 0.62, blue: 0.72, alpha: 1), in: ctx)
+
+        let pinFont = NSFont.monospacedSystemFont(ofSize: 6.8, weight: .semibold)
+        for pin in descriptor.pins {
+            let py = CGFloat(pin.offset.y) * pitch
+            if pin.offset.x == 0 {
+                drawText(pin.label, at: CGPoint(x: body.minX + 13, y: py), font: pinFont, color: CGColor(red: 0.72, green: 0.78, blue: 0.86, alpha: 1), in: ctx)
+            } else {
+                drawText(pin.label, at: CGPoint(x: body.maxX - 14, y: py), font: pinFont, color: CGColor(red: 0.72, green: 0.78, blue: 0.86, alpha: 1), in: ctx)
+            }
+        }
+    }
+
+    // MARK: - Raspberry Pi 4 (40-Pin GPIO) & Raspberry Pi Pico
+
+    private static func drawRaspberryPi4(
+        _ c: ComponentInstance,
+        descriptor: ComponentDescriptor,
+        telemetry: ComponentTelemetry?,
+        in ctx: CGContext,
+        theme: CanvasTheme,
+        animationPhase: Double
+    ) {
+        let w = CGFloat(descriptor.bodySize.width) * pitch + 20
+        let h = CGFloat(descriptor.bodySize.height) * pitch
+        let pcb = CGRect(x: 0, y: 0, width: w, height: h)
+        let pcbPath = CGPath(roundedRect: pcb, cornerWidth: 10, cornerHeight: 10, transform: nil)
+
+        // Deep Raspberry Pi PCB green with shadow
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 4), blur: 10, color: CGColor(red: 0, green: 0, blue: 0, alpha: theme.isDark ? 0.5 : 0.22))
+        ctx.addPath(pcbPath)
+        ctx.setFillColor(CGColor(red: 0.08, green: 0.42, blue: 0.22, alpha: 1))
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.addPath(pcbPath)
+        ctx.setStrokeColor(CGColor(red: 0.16, green: 0.62, blue: 0.34, alpha: 1))
+        ctx.setLineWidth(1.6)
+        ctx.strokePath()
+
+        // 4 gold mounting holes
+        let holeOffsets = [
+            CGPoint(x: 16, y: 16),
+            CGPoint(x: w - 16, y: 16),
+            CGPoint(x: 16, y: h - 16),
+            CGPoint(x: w - 16, y: h - 16)
+        ]
+        for ho in holeOffsets {
+            ctx.setFillColor(CGColor(red: 0.85, green: 0.70, blue: 0.26, alpha: 1))
+            ctx.fillEllipse(in: CGRect(x: ho.x - 8, y: ho.y - 8, width: 16, height: 16))
+            ctx.setFillColor(theme.canvasBackground)
+            ctx.fillEllipse(in: CGRect(x: ho.x - 4.2, y: ho.y - 4.2, width: 8.4, height: 8.4))
+        }
+
+        // Silver Ethernet & Dual USB 3/2 ports on left edge
+        let ports: [(CGFloat, CGFloat, String)] = [
+            (pitch * 2.5, pitch * 3.2, "ETH"),
+            (pitch * 6.5, pitch * 2.8, "USB3"),
+            (pitch * 10.2, pitch * 2.8, "USB2")
+        ]
+        for (py, ph, lbl) in ports {
+            let pr = CGRect(x: -5, y: py, width: 42, height: ph)
+            ctx.addPath(CGPath(roundedRect: pr, cornerWidth: 3, cornerHeight: 3, transform: nil))
+            ctx.setFillColor(CGColor(red: 0.76, green: 0.79, blue: 0.83, alpha: 1))
+            ctx.fillPath()
+            ctx.setStrokeColor(CGColor(red: 0.42, green: 0.46, blue: 0.50, alpha: 1))
+            ctx.setLineWidth(1.2)
+            ctx.strokePath()
+            drawText(lbl, at: CGPoint(x: pr.midX, y: pr.midY), font: NSFont.monospacedSystemFont(ofSize: 8, weight: .bold), color: CGColor(red: 0.20, green: 0.22, blue: 0.26, alpha: 1), in: ctx)
+        }
+
+        // Broadcom SoC silver shield
+        let soc = CGRect(x: pitch * 2.3, y: pitch * 8.2, width: 52, height: 52)
+        ctx.addPath(CGPath(roundedRect: soc, cornerWidth: 4, cornerHeight: 4, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.74, green: 0.77, blue: 0.82, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.44, green: 0.48, blue: 0.52, alpha: 1))
+        ctx.setLineWidth(1.2)
+        ctx.strokePath()
+        drawText("BCM2711", at: CGPoint(x: soc.midX, y: soc.midY - 5), font: NSFont.monospacedSystemFont(ofSize: 7.5, weight: .bold), color: CGColor(red: 0.20, green: 0.22, blue: 0.26, alpha: 1), in: ctx)
+        drawText("ARM64", at: CGPoint(x: soc.midX, y: soc.midY + 6), font: NSFont.systemFont(ofSize: 6.5, weight: .semibold), color: CGColor(red: 0.34, green: 0.36, blue: 0.40, alpha: 1), in: ctx)
+
+        // RAM chip
+        let ram = CGRect(x: pitch * 2.5, y: pitch * 11.4, width: 42, height: 28)
+        ctx.addPath(CGPath(roundedRect: ram, cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.14, green: 0.15, blue: 0.17, alpha: 1))
+        ctx.fillPath()
+        drawText("4GB", at: CGPoint(x: ram.midX, y: ram.midY), font: NSFont.monospacedSystemFont(ofSize: 7, weight: .bold), color: CGColor(red: 0.70, green: 0.74, blue: 0.80, alpha: 1), in: ctx)
+
+        // Power LED indicator
+        let powered = c.boolProperty("powered", default: true)
+        ctx.setFillColor(powered ? CGColor(red: 1.0, green: 0.24, blue: 0.20, alpha: 1) : CGColor(red: 0.30, green: 0.10, blue: 0.10, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: 20, y: h - 46, width: 7, height: 7))
+        drawText("PWR", at: CGPoint(x: 23.5, y: h - 32), font: NSFont.systemFont(ofSize: 6, weight: .bold), color: CGColor(red: 1, green: 1, blue: 1, alpha: 0.85), in: ctx)
+
+        // Silkscreen branding
+        drawText("Raspberry Pi 4", at: CGPoint(x: pitch * 2.6, y: pitch * 15.2), font: NSFont.systemFont(ofSize: 10.5, weight: .bold), color: CGColor(red: 0.94, green: 0.98, blue: 0.95, alpha: 0.92), in: ctx)
+        drawText("40-PIN GPIO", at: CGPoint(x: pitch * 2.6, y: pitch * 16.0), font: NSFont.monospacedSystemFont(ofSize: 7.5, weight: .semibold), color: CGColor(red: 0.78, green: 0.92, blue: 0.82, alpha: 0.85), in: ctx)
+
+        // Black 40-pin header shroud on the right (x: 5.5..8.5, y: 0.5..20.5)
+        let headerRect = CGRect(x: pitch * 5.45, y: pitch * 0.45, width: pitch * 3.1, height: pitch * 20.1)
+        ctx.addPath(CGPath(roundedRect: headerRect, cornerWidth: 5, cornerHeight: 5, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.10, green: 0.12, blue: 0.14, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.28, green: 0.32, blue: 0.36, alpha: 1))
+        ctx.setLineWidth(1.2)
+        ctx.strokePath()
+
+        // Color-coded pin labels & live HIGH/LOW/BLINK LED dots
+        let lblFont = NSFont.monospacedSystemFont(ofSize: 6.4, weight: .bold)
+        for pin in descriptor.pins {
+            let px = CGFloat(pin.offset.x) * pitch
+            let py = CGFloat(pin.offset.y) * pitch
+            let isLeftCol = pin.offset.x == 6
+            let badgeColor: CGColor
+            switch pin.label {
+            case "5V": badgeColor = CGColor(red: 0.95, green: 0.26, blue: 0.22, alpha: 1)
+            case "3V3": badgeColor = CGColor(red: 0.98, green: 0.62, blue: 0.14, alpha: 1)
+            case "GND": badgeColor = CGColor(red: 0.62, green: 0.66, blue: 0.72, alpha: 1)
+            default: badgeColor = CGColor(red: 0.42, green: 0.80, blue: 1.0, alpha: 1)
+            }
+            let labelX = isLeftCol ? px - 27 : px + 26
+            drawText(pin.label, at: CGPoint(x: labelX, y: py), font: lblFont, color: badgeColor, in: ctx)
+
+            if pin.role == .gpio {
+                let mode = c.stringProperty("mode_\(pin.id)", default: "LOW")
+                let pinV = telemetry?.pinVoltages[pin.id] ?? 0
+                let isLit: Bool
+                if mode == "BLINK" {
+                    isLit = sin(animationPhase * 4.5) > 0 || pinV > 1.5
+                } else {
+                    isLit = (mode == "HIGH") || pinV > 1.5
+                }
+                let dotColor: CGColor
+                if !powered {
+                    dotColor = CGColor(red: 0.25, green: 0.28, blue: 0.30, alpha: 1)
+                } else if mode == "BLINK" {
+                    dotColor = isLit ? theme.accentBlue : CGColor(red: 0.18, green: 0.30, blue: 0.44, alpha: 1)
+                } else if mode == "HIGH" || isLit {
+                    dotColor = theme.okGreen
+                } else if mode == "INPUT" {
+                    dotColor = theme.warningAmber
+                } else {
+                    dotColor = CGColor(red: 0.28, green: 0.32, blue: 0.36, alpha: 1)
+                }
+                let dotX = isLeftCol ? px + 9 : px - 8
+                ctx.setFillColor(dotColor)
+                ctx.fillEllipse(in: CGRect(x: dotX - 2.6, y: py - 2.6, width: 5.2, height: 5.2))
+            }
+        }
+    }
+
+    private static func drawRaspberryPiPico(
+        _ c: ComponentInstance,
+        descriptor: ComponentDescriptor,
+        telemetry: ComponentTelemetry?,
+        in ctx: CGContext,
+        theme: CanvasTheme,
+        animationPhase: Double
+    ) {
+        let w = CGFloat(descriptor.bodySize.width) * pitch
+        let h = CGFloat(descriptor.bodySize.height) * pitch
+        let pcb = CGRect(x: 4, y: 0, width: w - 8, height: h)
+        let path = CGPath(roundedRect: pcb, cornerWidth: 6, cornerHeight: 6, transform: nil)
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 7, color: CGColor(red: 0, green: 0, blue: 0, alpha: theme.isDark ? 0.42 : 0.18))
+        ctx.addPath(path)
+        ctx.setFillColor(CGColor(red: 0.08, green: 0.48, blue: 0.24, alpha: 1))
+        ctx.fillPath()
+        ctx.restoreGState()
+        ctx.addPath(path)
+        ctx.setStrokeColor(CGColor(red: 0.20, green: 0.68, blue: 0.38, alpha: 1))
+        ctx.setLineWidth(1.4)
+        ctx.strokePath()
+
+        // Micro-USB port at top center
+        let usb = CGRect(x: pcb.midX - 15, y: -5, width: 30, height: 18)
+        ctx.addPath(CGPath(roundedRect: usb, cornerWidth: 3, cornerHeight: 3, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.78, green: 0.81, blue: 0.86, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 0.40, green: 0.44, blue: 0.50, alpha: 1))
+        ctx.setLineWidth(1.1)
+        ctx.strokePath()
+
+        // White BOOTSEL button
+        let btn = CGRect(x: pcb.midX - 8, y: 26, width: 16, height: 12)
+        ctx.addPath(CGPath(roundedRect: btn, cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.94, green: 0.94, blue: 0.96, alpha: 1))
+        ctx.fillPath()
+
+        // RP2040 chip
+        let chip = CGRect(x: pcb.midX - 16, y: pcb.midY - 22, width: 32, height: 32)
+        ctx.addPath(CGPath(roundedRect: chip, cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.setFillColor(CGColor(red: 0.12, green: 0.13, blue: 0.15, alpha: 1))
+        ctx.fillPath()
+        drawText("RP2040", at: CGPoint(x: chip.midX, y: chip.midY), font: NSFont.monospacedSystemFont(ofSize: 6.0, weight: .bold), color: CGColor(red: 0.82, green: 0.86, blue: 0.92, alpha: 1), in: ctx)
+
+        drawText("PICO", at: CGPoint(x: pcb.midX, y: pcb.maxY - 26), font: NSFont.systemFont(ofSize: 8.5, weight: .heavy), color: CGColor(red: 0.95, green: 0.98, blue: 0.95, alpha: 0.9), in: ctx)
+
+        // Pin labels & live GPIO indicator dots
+        let pinFont = NSFont.monospacedSystemFont(ofSize: 6.2, weight: .bold)
+        let powered = c.boolProperty("powered", default: true)
+        for pin in descriptor.pins {
+            let py = CGFloat(pin.offset.y) * pitch
+            let isLeft = pin.offset.x == 0
+            drawText(pin.label, at: CGPoint(x: isLeft ? pcb.minX + 14 : pcb.maxX - 14, y: py), font: pinFont, color: CGColor(red: 0.90, green: 0.98, blue: 0.92, alpha: 0.9), in: ctx)
+
+            if pin.role == .gpio {
+                let mode = c.stringProperty("mode_\(pin.id)", default: "LOW")
+                let pinV = telemetry?.pinVoltages[pin.id] ?? 0
+                let isLit = (mode == "BLINK") ? (sin(animationPhase * 4.5) > 0 || pinV > 1.5) : (mode == "HIGH" || pinV > 1.5)
+                let dotColor = !powered ? CGColor(red: 0.25, green: 0.28, blue: 0.30, alpha: 1) : (isLit ? theme.electricCyan : CGColor(red: 0.20, green: 0.28, blue: 0.30, alpha: 1))
+                ctx.setFillColor(dotColor)
+                ctx.fillEllipse(in: CGRect(x: (isLeft ? pcb.minX + 4 : pcb.maxX - 8), y: py - 2, width: 4, height: 4))
+            }
+        }
+    }
+
+    // MARK: - Outputs & Instruments
+
+    private static func drawBuzzer(rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme, animationPhase: Double) {
+        let cy = pitch
+        let cx = rect.midX
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: cx - 22, bodyEnd: cx + 22, in: ctx, theme: theme)
+
+        let active = telemetry?.isActive == true
+        if active {
+            for k in 0..<2 {
+                let wave = ((animationPhase * 2.4 + Double(k) * 0.5).truncatingRemainder(dividingBy: 1.0))
+                let r = 24 + CGFloat(wave) * 18
+                ctx.setStrokeColor(theme.electricCyan.copy(alpha: CGFloat(1.0 - wave) * 0.75) ?? theme.electricCyan)
+                ctx.setLineWidth(2.0)
+                ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+            }
+        }
+
+        let r: CGFloat = 22
+        ctx.setFillColor(CGColor(red: 0.14, green: 0.15, blue: 0.18, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+        ctx.setStrokeColor(active ? theme.electricCyan : CGColor(red: 0.42, green: 0.46, blue: 0.52, alpha: 1))
+        ctx.setLineWidth(1.8)
+        ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+
+        // Sound hole
+        ctx.setFillColor(CGColor(red: 0.80, green: 0.82, blue: 0.86, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: cx - 6, y: cy - 6, width: 12, height: 12))
+    }
+
+    private static func drawDCMotor(rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme, animationPhase: Double) {
+        let cy = pitch
+        let cx = rect.midX
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: cx - 26, bodyEnd: cx + 26, in: ctx, theme: theme)
+
+        let r: CGFloat = 25
+        ctx.setFillColor(CGColor(red: 0.72, green: 0.76, blue: 0.82, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+        ctx.setStrokeColor(CGColor(red: 0.36, green: 0.40, blue: 0.46, alpha: 1))
+        ctx.setLineWidth(2.0)
+        ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+
+        // Rotating rotor blades driven by motorRPM
+        let rpm = telemetry?.motorRPM ?? 0
+        let angle = rpm * 0.015 * animationPhase
+        ctx.saveGState()
+        ctx.translateBy(x: cx, y: cy)
+        ctx.rotate(by: CGFloat(angle))
+        ctx.setStrokeColor(abs(rpm) > 1 ? theme.accentBlue : CGColor(red: 0.25, green: 0.28, blue: 0.34, alpha: 1))
+        ctx.setLineWidth(4.0)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: -16, y: 0)); ctx.addLine(to: CGPoint(x: 16, y: 0))
+        ctx.move(to: CGPoint(x: 0, y: -16)); ctx.addLine(to: CGPoint(x: 0, y: 16))
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        ctx.setFillColor(CGColor(red: 0.22, green: 0.25, blue: 0.30, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: cx - 6, y: cy - 6, width: 12, height: 12))
+    }
+
+    private static func drawMeter(rect: CGRect, label: String, valueText: String, accent: CGColor, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: 6, bodyEnd: rect.width - 6, in: ctx, theme: theme)
+        let body = CGRect(x: 6, y: 4, width: rect.width - 12, height: rect.height - 8)
+        let path = CGPath(roundedRect: body, cornerWidth: 8, cornerHeight: 8, transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor(theme.isDark ? CGColor(red: 0.14, green: 0.17, blue: 0.22, alpha: 1) : CGColor(red: 0.20, green: 0.24, blue: 0.30, alpha: 1))
+        ctx.fillPath()
+        ctx.setStrokeColor(accent.copy(alpha: 0.85) ?? accent)
+        ctx.setLineWidth(1.6)
+        ctx.strokePath()
+
+        let lcd = CGRect(x: body.minX + 5, y: body.minY + 12, width: body.width - 10, height: 28)
+        ctx.addPath(CGPath(roundedRect: lcd, cornerWidth: 4, cornerHeight: 4, transform: nil))
+        ctx.setFillColor(theme.lcdBackground)
+        ctx.fillPath()
+
+        drawText(valueText, at: CGPoint(x: lcd.midX, y: lcd.midY), font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .bold), color: accent, in: ctx)
+        drawText(label, at: CGPoint(x: body.midX, y: body.maxY - 12), font: NSFont.systemFont(ofSize: 6.2, weight: .heavy), color: CGColor(red: 0.78, green: 0.84, blue: 0.92, alpha: 1), in: ctx)
+    }
+
+    private static func drawScopeProbe(_ c: ComponentInstance, rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+        let traceColor: CGColor
+        switch c.stringProperty("channelColor", default: "Blue").lowercased() {
+        case "green": traceColor = theme.okGreen
+        case "yellow": traceColor = CGColor(red: 0.98, green: 0.80, blue: 0.16, alpha: 1)
+        case "red": traceColor = theme.dangerRed
+        case "cyan": traceColor = theme.electricCyan
+        default: traceColor = theme.accentBlue
+        }
+
+        // Probe tip to pin (0, 1)
+        ctx.setStrokeColor(theme.pinMetal)
+        ctx.setLineWidth(2.6)
+        ctx.move(to: CGPoint(x: 0, y: pitch))
+        ctx.addLine(to: CGPoint(x: 16, y: pitch))
+        ctx.strokePath()
+
+        // Pill body
+        let body = CGRect(x: 14, y: pitch - 14, width: rect.width - 14, height: 28)
+        ctx.addPath(CGPath(roundedRect: body, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.setFillColor(traceColor)
+        ctx.fillPath()
+        drawText("CH", at: CGPoint(x: body.midX, y: body.midY), font: NSFont.systemFont(ofSize: 9.5, weight: .heavy), color: CGColor(red: 1, green: 1, blue: 1, alpha: 1), in: ctx)
+    }
+
+    // MARK: - Helpers
+
+    private static func drawArrowHead(tip: CGPoint, from tail: CGPoint, size: CGFloat, in ctx: CGContext) {
+        let angle = atan2(tip.y - tail.y, tip.x - tail.x)
+        let left = CGPoint(x: tip.x - size * cos(angle - 0.5), y: tip.y - size * sin(angle - 0.5))
+        let right = CGPoint(x: tip.x - size * cos(angle + 0.5), y: tip.y - size * sin(angle + 0.5))
+        ctx.move(to: tip)
+        ctx.addLine(to: left)
+        ctx.addLine(to: right)
+        ctx.closePath()
+        ctx.fillPath()
+    }
+
+    public static func drawText(
+        _ text: String,
+        at center: CGPoint,
+        font: NSFont,
+        color: CGColor,
+        in ctx: CGContext
+    ) {
+        let nsColor = NSColor(cgColor: color) ?? .labelColor
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: nsColor
+        ]
+        let size = (text as NSString).size(withAttributes: attrs)
+        let drawRect = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width + 2, height: size.height + 1)
+
+        NSGraphicsContext.saveGraphicsState()
+        let gfx = NSGraphicsContext(cgContext: ctx, flipped: true)
+        NSGraphicsContext.current = gfx
+        (text as NSString).draw(in: drawRect, withAttributes: attrs)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func formatVoltage(_ v: Double) -> String {
+        if abs(v) < 0.0005 { return "0.00 V" }
+        if abs(v) < 1.0 { return String(format: "%.0f mV", v * 1000.0) }
+        return String(format: "%.2f V", v)
+    }
+
+    // MARK: - Wire Rendering
+
+    public static func drawWire(
+        points: [CGPoint],
+        style: WireRoutingStyle,
+        baseColor: CGColor,
+        voltageColor: CGColor? = nil,
+        current: Double = 0,
+        showCurrentFlow: Bool = true,
+        isSelected: Bool = false,
+        isHovered: Bool = false,
+        isPreview: Bool = false,
+        animationPhase: Double = 0,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        guard points.count >= 2 else { return }
+
+        ctx.saveGState()
+        let path = makeWirePath(points: points, style: style)
+        let strokeColor = voltageColor ?? baseColor
+
+        if isSelected || isHovered {
+            ctx.addPath(path)
+            ctx.setStrokeColor(theme.accentBlue.copy(alpha: isSelected ? 0.45 : 0.25) ?? theme.accentBlue)
+            ctx.setLineWidth(isSelected ? 8.5 : 6.5)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.strokePath()
+        }
+
+        // Subtle shadow beneath jumper wires for depth
+        if style == .jumperCurved && !isPreview {
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: 2.5)
+            ctx.addPath(path)
+            ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: theme.isDark ? 0.35 : 0.14))
+            ctx.setLineWidth(3.5)
+            ctx.setLineCap(.round)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        ctx.addPath(path)
+        ctx.setStrokeColor(isPreview ? (strokeColor.copy(alpha: 0.78) ?? strokeColor) : strokeColor)
+        ctx.setLineWidth(isSelected ? 3.6 : 2.8)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        if isPreview {
+            ctx.setLineDash(phase: 0, lengths: [6, 5])
+        }
+        ctx.strokePath()
+
+        // Animated Xcode-blue current flow chevrons/dots scaled by current magnitude
+        if showCurrentFlow && !isPreview && abs(current) > 1e-6 {
+            let dir: Double = current >= 0 ? 1.0 : -1.0
+            let speed = min(4.5, max(0.35, log10(1.0 + abs(current) * 1000.0) * 1.4))
+            let spacing: CGFloat = 28.0
+            let samples = samplePointsAlongWire(points: points, style: style, spacing: spacing, phase: animationPhase * speed * dir)
+            ctx.setLineDash(phase: 0, lengths: [])
+            for sp in samples {
+                ctx.setFillColor(theme.electricCyan.copy(alpha: 0.38) ?? theme.electricCyan)
+                ctx.fillEllipse(in: CGRect(x: sp.point.x - 5.2, y: sp.point.y - 5.2, width: 10.4, height: 10.4))
+                ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.95))
+                ctx.fillEllipse(in: CGRect(x: sp.point.x - 2.3, y: sp.point.y - 2.3, width: 4.6, height: 4.6))
+            }
+        }
+
+        ctx.restoreGState()
+    }
+
+    public static func makeWirePath(points: [CGPoint], style: WireRoutingStyle) -> CGPath {
+        let path = CGMutablePath()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+
+        if style == .jumperCurved && points.count == 2 {
+            let a = points[0]
+            let b = points[1]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let dist = hypot(dx, dy)
+            let lift = min(56.0, max(16.0, dist * 0.24))
+            let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - lift)
+            path.addQuadCurve(to: b, control: mid)
+            return path
+        }
+
+        if style == .orthogonal && points.count > 2 {
+            let cornerR: CGFloat = 5.0
+            for i in 1..<(points.count - 1) {
+                path.addArc(tangent1End: points[i], tangent2End: points[i + 1], radius: cornerR)
+            }
+            path.addLine(to: points.last!)
+            return path
+        }
+
+        for p in points.dropFirst() {
+            path.addLine(to: p)
+        }
+        return path
+    }
+
+    private struct SamplePoint {
+        let point: CGPoint
+    }
+
+    private static func samplePointsAlongWire(points: [CGPoint], style: WireRoutingStyle, spacing: CGFloat, phase: Double) -> [SamplePoint] {
+        var polyline: [CGPoint] = []
+        if style == .jumperCurved && points.count == 2 {
+            let a = points[0]
+            let b = points[1]
+            let dist = hypot(b.x - a.x, b.y - a.y)
+            let lift = min(56.0, max(16.0, dist * 0.24))
+            let ctrl = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - lift)
+            let steps = 20
+            for i in 0...steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                let mt = 1 - t
+                polyline.append(CGPoint(
+                    x: mt * mt * a.x + 2 * mt * t * ctrl.x + t * t * b.x,
+                    y: mt * mt * a.y + 2 * mt * t * ctrl.y + t * t * b.y
+                ))
+            }
+        } else {
+            polyline = points
+        }
+
+        var lengths: [CGFloat] = [0]
+        var total: CGFloat = 0
+        for i in 1..<polyline.count {
+            total += hypot(polyline[i].x - polyline[i - 1].x, polyline[i].y - polyline[i - 1].y)
+            lengths.append(total)
+        }
+        guard total > 10 else { return [] }
+
+        let offset = CGFloat((phase * Double(spacing)).truncatingRemainder(dividingBy: Double(spacing)))
+        var d = offset >= 0 ? offset : offset + spacing
+        var out: [SamplePoint] = []
+        var segIdx = 0
+        while d < total {
+            while segIdx + 1 < lengths.count && lengths[segIdx + 1] < d {
+                segIdx += 1
+            }
+            if segIdx + 1 < polyline.count {
+                let segLen = max(0.001, lengths[segIdx + 1] - lengths[segIdx])
+                let t = (d - lengths[segIdx]) / segLen
+                let a = polyline[segIdx]
+                let b = polyline[segIdx + 1]
+                out.append(SamplePoint(point: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)))
+            }
+            d += spacing
+        }
+        return out
+    }
+}

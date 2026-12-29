@@ -1,0 +1,174 @@
+import Foundation
+import CircuitCore
+
+/// Persistent per-component values that survive between simulation steps
+/// (capacitor voltage, latch state, Newton warm start, ...).
+public typealias ComponentState = [String: Double]
+
+/// A linearised element contributed to the MNA system. Node `nil` is the ground reference.
+enum Stamp {
+    case conductance(a: Int?, b: Int?, g: Double)
+    /// Fixed current flowing from `a` through the element to `b`.
+    case current(a: Int?, b: Int?, amps: Double)
+    /// Current `gm * (v(cp) - v(cn))` flowing from `a` through the element to `b`.
+    case transconductance(a: Int?, b: Int?, cp: Int?, cn: Int?, gm: Double)
+}
+
+/// A stamp plus the pins it flows between (`nil` is the ground reference).
+struct StampEntry {
+    var stamp: Stamp
+    var from: String?
+    var to: String?
+}
+
+/// Everything a simulation model needs to stamp itself and report readings.
+/// Unknown pin IDs read as 0 V and are ignored when stamped.
+public struct StampContext {
+    public let component: ComponentInstance
+    public let descriptor: ComponentDescriptor
+    /// Time step in seconds. Meaningless when `isDC` is true.
+    public let dt: Double
+    public let time: Double
+    /// `true` while solving the DC operating point (capacitors open, inductors shorted).
+    public let isDC: Bool
+    public var state: ComponentState
+
+    let nodes: [String: Int?]
+    let wiredPins: Set<String>
+    var voltages: [Double] = []
+    var stamps: [StampEntry] = []
+    var needsIteration = false
+
+    // MARK: Properties (instance value, else catalog default)
+
+    public func property(_ key: String) -> PropertyValue? {
+        component.properties[key] ?? descriptor.properties.first { $0.key == key }?.defaultValue
+    }
+
+    public func double(_ key: String, _ fallback: Double) -> Double { property(key)?.doubleValue ?? fallback }
+    public func bool(_ key: String, _ fallback: Bool) -> Bool { property(key)?.boolValue ?? fallback }
+    public func string(_ key: String, _ fallback: String) -> String { property(key)?.stringValue ?? fallback }
+
+    // MARK: Readings
+
+    /// `true` if the pin shares its net with anything besides itself.
+    public func isConnected(_ pin: String) -> Bool { wiredPins.contains(pin) }
+
+    public func voltage(_ pin: String) -> Double {
+        guard let node = nodes[pin] ?? nil, node < voltages.count else { return 0 }
+        return voltages[node]
+    }
+
+    public func voltage(_ a: String, _ b: String) -> Double { voltage(a) - voltage(b) }
+
+    /// Current flowing from the circuit into `pin`, evaluated from this component's stamps.
+    public func pinCurrent(_ pin: String) -> Double {
+        func v(_ n: Int?) -> Double { n.map { $0 < voltages.count ? voltages[$0] : 0 } ?? 0 }
+        var total = 0.0
+        for entry in stamps where entry.from == pin || entry.to == pin {
+            let flow: Double
+            switch entry.stamp {
+            case let .conductance(a, b, g): flow = g * (v(a) - v(b))
+            case let .current(_, _, amps): flow = amps
+            case let .transconductance(_, _, cp, cn, gm): flow = gm * (v(cp) - v(cn))
+            }
+            if entry.from == pin { total += flow }
+            if entry.to == pin { total -= flow }
+        }
+        return total
+    }
+
+    // MARK: Stamping
+
+    public mutating func conductance(_ a: String, _ b: String, _ g: Double) {
+        guard let na = nodes[a], let nb = nodes[b] else { return }
+        add(.conductance(a: na, b: nb, g: g), a, b)
+    }
+
+    public mutating func resistor(_ a: String, _ b: String, _ ohms: Double) {
+        conductance(a, b, 1 / max(ohms, 1e-6))
+    }
+
+    /// Fixed current flowing from `a` through the component to `b`.
+    public mutating func current(from a: String, to b: String, _ amps: Double) {
+        guard let na = nodes[a], let nb = nodes[b] else { return }
+        add(.current(a: na, b: nb, amps: amps), a, b)
+    }
+
+    public mutating func transconductance(from a: String, to b: String, control cp: String, _ cn: String, _ gm: Double) {
+        guard let na = nodes[a], let nb = nodes[b], let ncp = nodes[cp], let ncn = nodes[cn] else { return }
+        add(.transconductance(a: na, b: nb, cp: ncp, cn: ncn, gm: gm), a, b)
+    }
+
+    /// Voltage source with series resistance (Norton equivalent).
+    public mutating func source(_ positive: String, _ negative: String, volts: Double, ohms: Double) {
+        let g = 1 / max(ohms, 1e-4)
+        conductance(positive, negative, g)
+        current(from: negative, to: positive, g * volts)
+    }
+
+    /// Voltage source with series resistance from the ground reference to `pin`.
+    public mutating func sourceToReference(_ pin: String, volts: Double, ohms: Double) {
+        guard let node = nodes[pin] else { return }
+        let g = 1 / max(ohms, 1e-4)
+        add(.conductance(a: node, b: nil, g: g), pin, nil)
+        add(.current(a: nil, b: node, amps: g * volts), nil, pin)
+    }
+
+    mutating func add(_ stamp: Stamp, _ from: String?, _ to: String?) {
+        stamps.append(StampEntry(stamp: stamp, from: from, to: to))
+    }
+
+    /// Ask the solver for another Newton iteration (a region changed or a step was limited).
+    public mutating func requireIteration() { needsIteration = true }
+}
+
+/// Custom MNA behaviour for a family of components, keyed by `ComponentDescriptor.simulationModelID`.
+public protocol ComponentSimulationModel: Sendable {
+    var modelID: String { get }
+    /// Called on every Newton iteration.
+    func stamp(_ context: inout StampContext)
+    /// Called after convergence. Return `true` to solve this step again (e.g. a fuse just blew).
+    func postSolve(_ context: inout StampContext) -> Bool
+    /// Called once per step with the final solution. May update `context.state`.
+    func telemetry(_ context: inout StampContext) -> ComponentTelemetry
+    /// Pins that are shorted together inside the part.
+    func internalPinGroups(_ descriptor: ComponentDescriptor) -> [[String]]
+    /// Pin used as node 0 when the circuit has no ground symbol.
+    func referencePinID(_ descriptor: ComponentDescriptor) -> String?
+    /// `true` if `ComponentTelemetry.power` is delivered to the circuit.
+    var isPowerSource: Bool { get }
+}
+
+public extension ComponentSimulationModel {
+    func postSolve(_ context: inout StampContext) -> Bool { false }
+    func internalPinGroups(_ descriptor: ComponentDescriptor) -> [[String]] { [] }
+    func referencePinID(_ descriptor: ComponentDescriptor) -> String? { nil }
+    var isPowerSource: Bool { false }
+}
+
+/// Thread-safe registry of simulation models. Register new ones to extend the solver.
+public final class SimulationStampRegistry: @unchecked Sendable {
+    public static let shared = SimulationStampRegistry()
+
+    private let lock = NSLock()
+    private var models: [String: ComponentSimulationModel] = [:]
+
+    public init(includeBuiltIns: Bool = true) {
+        if includeBuiltIns {
+            BuiltInSimulationModels.all.forEach(register)
+        }
+    }
+
+    public func register(_ model: ComponentSimulationModel) {
+        lock.lock()
+        defer { lock.unlock() }
+        models[model.modelID] = model
+    }
+
+    public func model(for modelID: String) -> ComponentSimulationModel? {
+        lock.lock()
+        defer { lock.unlock() }
+        return models[modelID]
+    }
+}
