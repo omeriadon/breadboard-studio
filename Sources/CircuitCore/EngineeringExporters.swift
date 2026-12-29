@@ -68,27 +68,23 @@ private struct NetBuilder {
             }
         }
 
-        // A pin or junction sitting on a breadboard hole is plugged into that hole's strip.
+        // As in the simulator, anything at the same grid point is connected, as is
+        // anything sitting on a breadboard hole to that hole's strip.
+        var points = junctions
         for component in document.components {
             guard let descriptor = document.descriptor(for: component.typeID) else {
                 continue
             }
             for pin in descriptor.pins {
                 let position = component.worldPosition(for: pin)
-                for board in document.breadboards {
-                    if let hole = board.hole(atWorldPoint: position) {
-                        connect(.pin(component.id, pin.id), .strip(board.id, hole.stripID))
-                    }
-                }
-                if junctions.contains(position) {
-                    connect(.pin(component.id, pin.id), .point(position))
-                }
+                points.insert(position)
+                connect(.pin(component.id, pin.id), .point(position))
             }
             // A development board's ground pins, and its same-voltage supply pins, are one copper net.
             if descriptor.category == .boards {
                 var first: [String: String] = [:]
                 for pin in descriptor.pins where pin.role == .ground || pin.role == .powerPositive {
-                    let key = pin.role == .ground ? "GND" : pin.label
+                    let key = pin.role == .ground ? "GND" : (pin.label == "3V3" ? "3V3" : "5V")
                     if let other = first[key] {
                         connect(.pin(component.id, other), .pin(component.id, pin.id))
                     } else {
@@ -97,7 +93,7 @@ private struct NetBuilder {
                 }
             }
         }
-        for point in junctions {
+        for point in points {
             for board in document.breadboards {
                 if let hole = board.hole(atWorldPoint: point) {
                     connect(.point(point), .strip(board.id, hole.stripID))
@@ -144,17 +140,23 @@ private struct SPICEWriter {
         var grounds = document.components
             .filter { $0.typeID == "ground" }
             .map { NetBuilder.Node.pin($0.id, "gnd") }
-        if grounds.isEmpty {
-            if let source = parts.first(where: { $0.1.simulationModelID == "voltage_source" || $0.1.simulationModelID == "function_generator" }) {
-                grounds = [.pin(source.0.id, "neg")]
-            } else if let board = parts.first(where: { $0.1.category == .boards }),
-                      let pin = board.1.pins.first(where: { $0.role == .ground }) {
-                grounds = [.pin(board.0.id, pin.id)]
-            }
+        if grounds.isEmpty, let fallback = parts.lazy.compactMap(Self.referencePin).first {
+            grounds = [fallback]
         }
         for ground in grounds {
             names[nets.find(ground)] = "0"
         }
+    }
+
+    /// The pin the simulator would pick as 0 V for this part, if it can supply one.
+    private static func referencePin(_ component: ComponentInstance, _ descriptor: ComponentDescriptor) -> NetBuilder.Node? {
+        if descriptor.simulationModelID == "voltage_source" || descriptor.simulationModelID == "function_generator" {
+            return .pin(component.id, "neg")
+        }
+        if descriptor.category == .boards, let pin = descriptor.pins.first(where: { $0.role == .ground }) {
+            return .pin(component.id, pin.id)
+        }
+        return nil
     }
 
     private mutating func net(_ component: ComponentInstance, _ pinID: String) -> String {
