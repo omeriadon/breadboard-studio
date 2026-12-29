@@ -13,6 +13,8 @@ public final class CircuitSimulator {
     private var states: [UUID: ComponentState] = [:]
     private var lastVoltages: [NodeKey: Double] = [:]
     private var history: [OscilloscopeSample] = []
+    /// The stamps of the last solution, kept for small-signal analysis.
+    private(set) var linearization: Linearization?
 
     public init() {}
 
@@ -36,9 +38,23 @@ public final class CircuitSimulator {
         return scratch.solve(document: document, catalog: catalog, dt: 1, isDC: true)
     }
 
+    /// The DC operating point together with the linearised parts around it.
+    static func operatingPoint(document: CircuitDocument, catalog: ComponentCatalog) -> Linearization? {
+        let scratch = CircuitSimulator()
+        _ = scratch.solve(document: document, catalog: catalog, dt: 1, isDC: true)
+        return scratch.linearization
+    }
+
     // MARK: - Solve
 
-    private struct Element {
+    struct Linearization {
+        var netlist: Netlist
+        var nodeOfNet: [Int?]
+        var nodeCount: Int
+        var elements: [Element]
+    }
+
+    struct Element {
         var flat: FlatComponent
         var model: ComponentSimulationModel
         var context: StampContext
@@ -113,6 +129,8 @@ public final class CircuitSimulator {
         if !converged {
             diagnostics.append(.make(.warning, "The solver did not fully converge; readings are approximate."))
         }
+
+        linearization = Linearization(netlist: netlist, nodeOfNet: nodeOfNet, nodeCount: nodeCount, elements: elements)
 
         // Telemetry
         var telemetry: [UUID: ComponentTelemetry] = [:]
