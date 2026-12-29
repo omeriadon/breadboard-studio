@@ -31,7 +31,10 @@ let package = Package(
             name: "CircuitCanvas",
             dependencies: ["CircuitCore", "CircuitEngine"],
             swiftSettings: [
-                .swiftLanguageMode(.v5)
+                .swiftLanguageMode(.v5),
+                // Swift 6.4 (Xcode 27.3 RC) crashes optimizing several functions in this
+                // module. Remove once a release build succeeds without it.
+                .unsafeFlags(["-Onone"], .when(configuration: .release))
             ]
         ),
         .executableTarget(

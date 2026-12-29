@@ -26,7 +26,7 @@ private func solve(_ components: [ComponentInstance], _ wires: [Wire]) -> Simula
         }
     }
 
-    @Test(arguments: [(0.0, 100_000.0), (100.0, 500.0)])
+    @Test(arguments: [(0.0, 100_000.0), (1.0, 500.0)])
     func photoresistorFollowsLight(level: Double, ohms: Double) throws {
         let ldr = part("photoresistor", "LDR1", x: 40, ["lightLevel": .double(level)])
         let snapshot = solve([supply, ground, ldr], [

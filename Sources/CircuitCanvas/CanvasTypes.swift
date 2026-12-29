@@ -112,6 +112,13 @@ public struct CanvasInteractionCallbacks {
     /// When `nil`, the canvas applies the built-in toggle and notifies `onDocumentChange`.
     public var onToggleComponent: ((_ componentID: UUID, _ propertyKey: String?) -> Void)?
 
+    /// Fired once right before the first document mutation of a continuous drag gesture
+    /// so the host can snapshot the pre-drag document for a single undo step.
+    public var onBeginUndoGroup: (() -> Void)?
+
+    /// Fired when the canvas requests a tool switch (e.g., V/W/H keyboard shortcuts).
+    public var onToolChange: ((_ tool: CanvasTool) -> Void)?
+
     /// Fired when the user hovers over a node, pin, breadboard hole, or component.
     public var onHoverStatusChange: ((_ status: String?) -> Void)?
 
@@ -121,7 +128,9 @@ public struct CanvasInteractionCallbacks {
         onDropComponent: @escaping (_ typeID: String, _ position: GridPoint) -> Void = { _, _ in },
         onDropBreadboard: @escaping (_ kind: BreadboardKind, _ position: GridPoint) -> Void = { _, _ in },
         onToggleComponent: ((_ componentID: UUID, _ propertyKey: String?) -> Void)? = nil,
-        onHoverStatusChange: ((_ status: String?) -> Void)? = nil
+        onHoverStatusChange: ((_ status: String?) -> Void)? = nil,
+        onBeginUndoGroup: (() -> Void)? = nil,
+        onToolChange: ((_ tool: CanvasTool) -> Void)? = nil
     ) {
         self.onDocumentChange = onDocumentChange
         self.onSelectionChange = onSelectionChange
@@ -129,6 +138,8 @@ public struct CanvasInteractionCallbacks {
         self.onDropBreadboard = onDropBreadboard
         self.onToggleComponent = onToggleComponent
         self.onHoverStatusChange = onHoverStatusChange
+        self.onBeginUndoGroup = onBeginUndoGroup
+        self.onToolChange = onToolChange
     }
 }
 

@@ -113,7 +113,7 @@ struct PhotoresistorModel: ComponentSimulationModel {
 
     func stamp(_ c: inout StampContext) {
         c.resistor("a", "b", SensorMath.photoresistance(
-            lightLevel: c.double("lightLevel", 50),
+            lightLevel: c.double("lightLevel", 0.5),
             dark: c.double("darkResistance", 100_000),
             bright: c.double("brightResistance", 500)
         ))

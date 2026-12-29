@@ -36,7 +36,7 @@ public enum TemplateLibrary {
         CircuitTemplate(
             id: "rc_charging",
             title: "RC Charging & Oscilloscope",
-            subtitle: "Watch a 100µF capacitor charge & discharge in real time on the Oscilloscope.",
+            subtitle: "Watch a 220µF capacitor charge & discharge in real time on the Oscilloscope.",
             category: "Analog",
             build: { makeRCCharging() }
         ),

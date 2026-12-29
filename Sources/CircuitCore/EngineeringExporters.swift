@@ -291,7 +291,7 @@ private struct SPICEWriter {
             resistor("\(label)_b", middle, net(part, "b"), total * (1 - wiper))
         case "photoresistor":
             resistor(label, net(part, "a"), net(part, "b"), SensorMath.photoresistance(
-                lightLevel: number("lightLevel"),
+                lightLevel: number("lightLevel", 0.5),
                 dark: number("darkResistance"),
                 bright: number("brightResistance")
             ))

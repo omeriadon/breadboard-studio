@@ -51,7 +51,7 @@ import Testing
 
     @Test func sensorCurves() {
         #expect(abs(SensorMath.photoresistance(lightLevel: 0) - 100_000) < 0.01)
-        #expect(abs(SensorMath.photoresistance(lightLevel: 100) - 500) < 0.01)
+        #expect(abs(SensorMath.photoresistance(lightLevel: 1) - 500) < 0.01)
         #expect(abs(SensorMath.thermistorResistance(celsius: 25) - 10_000) < 0.01)
         #expect(SensorMath.thermistorResistance(celsius: 60) < SensorMath.thermistorResistance(celsius: 0))
     }

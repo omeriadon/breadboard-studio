@@ -473,11 +473,11 @@ public enum ComponentRenderer {
             return nil
         case .photoresistor:
             let ohms = SensorMath.photoresistance(
-                lightLevel: component.doubleProperty("lightLevel", default: 50),
+                lightLevel: component.doubleProperty("lightLevel", default: 0.5),
                 dark: component.doubleProperty("darkResistance", default: 100_000),
                 bright: component.doubleProperty("brightResistance", default: 500)
             )
-            let level = Int(component.doubleProperty("lightLevel", default: 50).rounded())
+            let level = Int((component.doubleProperty("lightLevel", default: 0.5) * 100).rounded())
             return "\(level)% • \(EngineeringFormatter.format(ohms, unit: "Ω", precision: 1))"
         case .thermistor:
             let celsius = component.doubleProperty("temperature", default: 25)

@@ -103,7 +103,7 @@ enum ExpansionRenderer {
 
     static func drawPhotoresistor(_ c: ComponentInstance, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
         drawSensorLeads(rect: rect, in: ctx, theme: theme)
-        let level = min(max(c.doubleProperty("lightLevel", default: 50), 0), 100) / 100
+        let level = min(max(c.doubleProperty("lightLevel", default: 0.5), 0), 1)
 
         // The disc brightens with the light level.
         let disc = CGRect(x: rect.midX - 20, y: pitch - 20, width: 40, height: 40)

@@ -165,7 +165,7 @@ public struct ExpansionBoardsSensorsPack: ComponentPack {
                 PinDefinition(id: "b", label: "2", offset: GridPoint(x: 4, y: 1), role: .passive)
             ],
             properties: [
-                PropertySpec(key: "lightLevel", label: "Light Level", defaultValue: .double(50.0), control: .slider(min: 0.0, max: 100.0, unit: "%")),
+                PropertySpec(key: "lightLevel", label: "Light Level", defaultValue: .double(0.5), control: .slider(min: 0.0, max: 1.0, unit: "%")),
                 PropertySpec(key: "darkResistance", label: "Dark R", defaultValue: .double(100_000.0), control: .numeric(min: 1_000.0, max: 10_000_000.0, step: 1_000.0, unit: "Ω")),
                 PropertySpec(key: "brightResistance", label: "Bright R", defaultValue: .double(500.0), control: .numeric(min: 10.0, max: 100_000.0, step: 10.0, unit: "Ω"))
             ],
@@ -312,9 +312,9 @@ public struct ExpansionBoardsSensorsPack: ComponentPack {
 
 /// Resistance curves and thresholds of the sensors, shared by simulation and export.
 public enum SensorMath {
-    /// Logarithmic interpolation from `dark` (0 %) to `bright` (100 %).
+    /// Logarithmic interpolation from `dark` (level 0) to `bright` (level 1).
     public static func photoresistance(lightLevel: Double, dark: Double = 100_000.0, bright: Double = 500.0) -> Double {
-        let fraction = min(max(lightLevel, 0.0), 100.0) / 100.0
+        let fraction = min(max(lightLevel, 0.0), 1.0)
         return dark * pow(bright / dark, fraction)
     }
 
