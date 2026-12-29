@@ -150,7 +150,7 @@ private struct SPICEWriter {
 
     /// The pin the simulator would pick as 0 V for this part, if it can supply one.
     private static func referencePin(_ component: ComponentInstance, _ descriptor: ComponentDescriptor) -> NetBuilder.Node? {
-        if descriptor.simulationModelID == "voltage_source" || descriptor.simulationModelID == "function_generator" {
+        if ["voltage_source", "function_generator", "lipo_pack", "solar_cell"].contains(descriptor.simulationModelID) {
             return .pin(component.id, "neg")
         }
         if descriptor.category == .boards, let pin = descriptor.pins.first(where: { $0.role == .ground }) {
@@ -272,6 +272,13 @@ private struct SPICEWriter {
             break
         case "voltage_source":
             source(label, net(part, "pos"), net(part, "neg"), "DC \(format(number("voltage")))", series: number("internalResistance"))
+        case "lipo_pack":
+            let volts = MegaPartMath.lipoVoltage(cells: text("cells"))
+            source(label, net(part, "pos"), net(part, "neg"), "DC \(format(volts))", series: 0.15 * volts / MegaPartMath.lipoCellVoltage)
+        case "solar_cell":
+            let sunlight = min(max(number("sunlight", 0.8), 0), 1)
+            let volts = MegaPartMath.solarVoltage(sunlight: sunlight)
+            source(label, net(part, "pos"), net(part, "neg"), "DC \(format(volts))", series: number("internalResistance") / max(sunlight, 0.01))
         case "function_generator":
             source(label, net(part, "pos"), net(part, "neg"), waveform(
                 text("waveform"),
@@ -281,7 +288,7 @@ private struct SPICEWriter {
             ))
         case "resistor":
             resistor(label, net(part, "a"), net(part, "b"), number("resistance"))
-        case "buzzer", "dc_motor":
+        case "buzzer", "dc_motor", "speaker":
             resistor(label, net(part, "pos"), net(part, "neg"), number("resistance"))
         case "potentiometer":
             let total = number("resistance")
@@ -318,6 +325,10 @@ private struct SPICEWriter {
         case "rgb_led":
             for (channel, forwardVoltage) in [("r", 2.0), ("g", 3.0), ("b", 3.1)] {
                 diode("\(label)_\(channel)", net(part, channel), net(part, "cathode"), forwardVoltage: forwardVoltage)
+            }
+        case "led_bar_graph":
+            for index in 1...10 {
+                diode("\(label)_\(index)", net(part, "a\(index)"), net(part, "k\(index)"), forwardVoltage: 2.0)
             }
         case "seven_segment":
             for segment in ["a", "b", "c", "d", "e", "f", "g"] {
@@ -525,7 +536,7 @@ public enum BOMExporter {
         }
 
         switch descriptor.simulationModelID {
-        case "resistor", "potentiometer", "buzzer", "dc_motor":
+        case "resistor", "potentiometer", "buzzer", "dc_motor", "speaker":
             return format("resistance", "Ω")
         case "capacitor":
             return format("capacitance", "F")
@@ -533,6 +544,12 @@ public enum BOMExporter {
             return format("inductance", "H")
         case "voltage_source":
             return format("voltage", "V")
+        case "lipo_pack":
+            return document.value("cells", of: component, descriptor)?.stringValue ?? ""
+        case "crystal":
+            return "16 MHz"
+        case "led_bar_graph":
+            return document.value("color", of: component, descriptor)?.stringValue ?? ""
         case "zener_diode":
             return format("zenerVoltage", "V")
         case "fuse":
