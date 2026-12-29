@@ -1,0 +1,296 @@
+import AppKit
+import CircuitCore
+
+private struct PaletteCommand {
+    let title: String
+    let category: String
+    let symbol: String
+    var keywords = ""
+    var shortcut: String?
+    let run: @MainActor () -> Void
+}
+
+/// `⌘K` launcher over every part, board, template and studio action.
+@MainActor
+final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    private let viewModel: StudioViewModel
+    private let search = NSTextField()
+    private let table = NSTableView()
+    private let empty = UI.label("No matches", size: 12, color: .secondaryLabelColor)
+    private var glass: NSGlassEffectView!
+    private var results: [PaletteCommand] = []
+    private lazy var commands = actionCommands + boardCommands + templateCommands + partCommands
+
+    init(viewModel: StudioViewModel) {
+        self.viewModel = viewModel
+        super.init(frame: .zero)
+
+        search.placeholderString = "Search parts, boards, templates and actions"
+        search.font = .systemFont(ofSize: 15)
+        search.isBordered = false
+        search.drawsBackground = false
+        search.focusRingType = .none
+        search.delegate = self
+
+        let column = NSTableColumn(identifier: .init("command"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.backgroundColor = .clear
+        table.style = .inset
+        table.rowHeight = 30
+        table.refusesFirstResponder = true
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.action = #selector(clicked)
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+
+        let header = UI.stack([UI.image("magnifyingglass", size: 14), search], spacing: 9,
+                              insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
+        header.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: 336).isActive = true
+
+        let body = FlippedView()
+        UI.pin(UI.column([header, UI.divider(), scroll], spacing: 0), to: body)
+        empty.translatesAutoresizingMaskIntoConstraints = false
+        body.addSubview(empty)
+        NSLayoutConstraint.activate([
+            empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+        ])
+        glass = StudioTheme.glass(body)
+        addSubview(glass)
+        setAccessibilityModal(true)
+        filter()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layout() {
+        super.layout()
+        let size = NSSize(width: 480, height: 383)
+        glass.frame = NSRect(x: ((bounds.width - size.width) / 2).rounded(), y: (bounds.height * 0.14).rounded(),
+                             width: size.width, height: size.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(0.28).setFill()
+        bounds.fill(using: .sourceOver)
+    }
+
+    /// Clicking the scrim closes the palette.
+    override func mouseDown(with event: NSEvent) {
+        if !glass.frame.contains(convert(event.locationInWindow, from: nil)) {
+            viewModel.closeCommandPalette()
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {}
+
+    func focusSearch() {
+        window?.makeFirstResponder(search)
+    }
+
+    // MARK: - Keyboard
+
+    func controlTextDidChange(_ notification: Notification) { filter() }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveUp(_:)):
+            move(-1)
+        case #selector(NSResponder.moveDown(_:)):
+            move(1)
+        case #selector(NSResponder.insertNewline(_:)):
+            execute(table.selectedRow)
+        case #selector(NSResponder.cancelOperation(_:)):
+            viewModel.closeCommandPalette()
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func move(_ delta: Int) {
+        guard !results.isEmpty else { return }
+        select((table.selectedRow + delta + results.count) % results.count)
+    }
+
+    private func select(_ row: Int) {
+        table.selectRowIndexes([row], byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+    }
+
+    @objc private func clicked() {
+        execute(table.clickedRow)
+    }
+
+    private func execute(_ row: Int) {
+        guard results.indices.contains(row) else { return }
+        let command = results[row]
+        viewModel.closeCommandPalette()
+        // Let the palette leave the screen (and focus return to the canvas) first.
+        DispatchQueue.main.async {
+            DispatchQueue.main.async { command.run() }
+        }
+    }
+
+    // MARK: - Table
+
+    func numberOfRows(in tableView: NSTableView) -> Int { results.count }
+
+    func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+        let command = results[row]
+        let title = UI.label(command.title, size: 12.5, weight: .medium)
+        let icon = UI.image(command.symbol, size: 12)
+        icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
+        var views: [NSView] = [icon, title, UI.spacer()]
+        if let shortcut = command.shortcut {
+            views.append(UI.label(shortcut, color: .secondaryLabelColor))
+        }
+        views.append(UI.label(command.category, size: 9.5, weight: .semibold, color: .tertiaryLabelColor))
+        let cell = NSTableCellView()
+        let stack = UI.stack(views, spacing: 9)
+        cell.addSubview(stack)
+        cell.textField = title
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            stack.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
+    }
+
+    // MARK: - Search
+
+    private func filter() {
+        let tokens = search.stringValue.lowercased().split(separator: " ").map(String.init)
+        if tokens.isEmpty {
+            results = commands
+        } else {
+            results = commands.enumerated()
+                .compactMap { offset, command -> (Int, Int, PaletteCommand)? in
+                    let title = command.title.lowercased()
+                    let extra = "\(command.category) \(command.keywords)".lowercased()
+                    var total = 0
+                    for token in tokens {
+                        guard let score = Self.score(token, title: title, extra: extra) else { return nil }
+                        total += score
+                    }
+                    return (total, offset, command)
+                }
+                .sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
+                .map(\.2)
+        }
+        empty.isHidden = !results.isEmpty
+        table.reloadData()
+        if !results.isEmpty { select(0) }
+    }
+
+    /// Ranks word starts above substrings, substrings above scattered letters.
+    private static func score(_ token: String, title: String, extra: String) -> Int? {
+        if title.hasPrefix(token) { return 100 }
+        if title.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(where: { $0.hasPrefix(token) }) { return 80 }
+        if title.contains(token) { return 60 }
+        if extra.contains(token) { return 30 }
+        var remaining = token[...]
+        for character in title where character == remaining.first {
+            remaining = remaining.dropFirst()
+        }
+        return remaining.isEmpty ? 10 : nil
+    }
+
+    // MARK: - Commands
+
+    private var actionCommands: [PaletteCommand] {
+        func action(_ title: String, _ symbol: String, _ shortcut: String? = nil, keywords: String = "",
+                    run: @escaping @MainActor () -> Void) -> PaletteCommand {
+            PaletteCommand(title: title, category: "Action", symbol: symbol, keywords: keywords, shortcut: shortcut, run: run)
+        }
+
+        let viewModel = viewModel
+        var commands = [
+            action("Toggle Simulate Mode", "play.circle", "⌘P", keywords: "run edit") { viewModel.toggleSimulation() },
+            action("Open Benchtop Multimeter", "gauge.with.dots.needle.67percent", "⇧⌘M", keywords: "probe voltmeter ohm") {
+                viewModel.setMultimeterVisible(true)
+            },
+            action("Zoom to Fit", "arrow.up.left.and.arrow.down.right", "⌘9") { viewModel.zoomToFit() },
+            action("Toggle Oscilloscope", "waveform.path.ecg", "⌘3", keywords: "scope diagnostics") {
+                viewModel.showOscilloscopeDrawer.toggle()
+            },
+            action("View Bill of Materials", "list.bullet.rectangle", keywords: "bom parts csv markdown viewer") {
+                viewModel.showEngineering(.bom)
+            },
+            action("View SPICE Netlist", "doc.plaintext", keywords: "cir viewer export") { viewModel.showEngineering(.spice) },
+            action("Export PNG…", "photo") { viewModel.exportPNG() },
+            action("Export PDF…", "doc.richtext") { viewModel.exportPDF() },
+            action("Export SVG…", "square.on.circle") { viewModel.exportSVG() },
+        ]
+        if !viewModel.selection.componentIDs.isEmpty {
+            commands.append(action("Create Custom IC…", "shippingbox", keywords: "package subcircuit") {
+                viewModel.showCreateICSheet = true
+            })
+        }
+        if viewModel.canAlignSelection {
+            commands += ComponentAlignment.allCases.map { alignment in
+                action(alignment.title, alignment.systemImage, keywords: "selection arrange") {
+                    viewModel.alignSelected(alignment)
+                }
+            }
+        }
+        if viewModel.canDistributeSelection {
+            commands += [
+                action("Distribute Horizontally", "distribute.horizontal", keywords: "align selection") {
+                    viewModel.distributeSelected(horizontally: true)
+                },
+                action("Distribute Vertically", "distribute.vertical", keywords: "align selection") {
+                    viewModel.distributeSelected(horizontally: false)
+                },
+            ]
+        }
+        return commands
+    }
+
+    private var boardCommands: [PaletteCommand] {
+        let viewModel = viewModel
+        return BreadboardKind.allCases.map { kind in
+            PaletteCommand(title: kind.displayName, category: "Breadboard", symbol: "rectangle.grid.3x2", keywords: kind.shortName) {
+                viewModel.canvasController.beginInteractiveBreadboardPlacement(kind: kind)
+            }
+        }
+    }
+
+    private var templateCommands: [PaletteCommand] {
+        let viewModel = viewModel
+        return TemplateLibrary.all.map { template in
+            PaletteCommand(title: template.title, category: "Template", symbol: "sparkles.rectangle.stack", keywords: template.category) {
+                viewModel.loadTemplate(template)
+            }
+        }
+    }
+
+    private var partCommands: [PaletteCommand] {
+        let viewModel = viewModel
+        let builtIn = ComponentCatalog.shared.allDescriptors
+        let builtInIDs = Set(builtIn.map(\.typeID))
+        let custom = viewModel.document.subcircuits
+            .filter { !builtInIDs.contains($0.typeID) }
+            .map { $0.makeDescriptor() }
+
+        return (builtIn + custom).map { descriptor in
+            PaletteCommand(
+                title: descriptor.displayName, category: descriptor.category.rawValue,
+                symbol: StudioTheme.symbolName(for: descriptor.symbolKind),
+                keywords: "\(descriptor.typeID) \(descriptor.summary)"
+            ) {
+                // The part follows the cursor: R rotates it, a click drops it.
+                viewModel.canvasController.beginInteractivePlacement(typeID: descriptor.typeID)
+            }
+        }
+    }
+}

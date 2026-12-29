@@ -1,6 +1,7 @@
+import AppKit
 import CircuitCanvas
 import CircuitCore
-import SwiftUI
+import Combine
 
 // MARK: - Setting Choices
 
@@ -47,11 +48,11 @@ public enum ThemeChoice: String, SettingChoice {
         }
     }
 
-    var colorScheme: ColorScheme? {
+    var appearance: NSAppearance? {
         switch self {
         case .system: return nil
-        case .dark:   return .dark
-        case .light:  return .light
+        case .dark:   return NSAppearance(named: .darkAqua)
+        case .light:  return NSAppearance(named: .aqua)
         }
     }
 
@@ -79,12 +80,13 @@ public enum AccentChoice: String, SettingChoice {
         }
     }
 
-    var color: Color {
+    var color: NSColor {
         let value = UInt32(rawValue, radix: 16) ?? 0x007AFF
-        return Color(
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255
+        return NSColor(
+            srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: 1
         )
     }
 }
@@ -122,6 +124,8 @@ public final class StudioSettings: ObservableObject {
     @Published public var gridStyle: CanvasGridStyle { didSet { save(gridStyle.rawValue, "gridStyle") } }
     @Published public var majorGridInterval: Int { didSet { save(majorGridInterval, "majorGridInterval") } }
     @Published public var snapToGrid: Bool { didSet { save(snapToGrid, "snapToGrid") } }
+    @Published public var showMiniMap: Bool { didSet { save(showMiniMap, "showMiniMap") } }
+    @Published public var showFullCrosshair: Bool { didSet { save(showFullCrosshair, "showFullCrosshair") } }
     @Published public var showPinLabels: Bool { didSet { save(showPinLabels, "showPinLabels") } }
     @Published public var showReferenceDesignators: Bool { didSet { save(showReferenceDesignators, "showDesignators") } }
     @Published public var showComponentValues: Bool { didSet { save(showComponentValues, "showValues") } }
@@ -159,7 +163,7 @@ public final class StudioSettings: ObservableObject {
     @Published public var exportIncludesSimulation: Bool { didSet { save(exportIncludesSimulation, "exportSimulation") } }
     @Published public var bomFormat: BOMFormat { didSet { save(bomFormat.rawValue, "bomFormat") } }
 
-    public var accentColor: Color { accent.color }
+    public var accentColor: NSColor { accent.color }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -180,6 +184,8 @@ public final class StudioSettings: ObservableObject {
         gridStyle = choice("gridStyle", .blueprintLines)
         majorGridInterval = value("majorGridInterval", 5)
         snapToGrid = value("snapToGrid", true)
+        showMiniMap = value("showMiniMap", true)
+        showFullCrosshair = value("showFullCrosshair", false)
         showPinLabels = value("showPinLabels", true)
         showReferenceDesignators = value("showDesignators", true)
         showComponentValues = value("showValues", true)
@@ -236,6 +242,8 @@ public final class StudioSettings: ObservableObject {
         gridStyle = fresh.gridStyle
         majorGridInterval = fresh.majorGridInterval
         snapToGrid = fresh.snapToGrid
+        showMiniMap = fresh.showMiniMap
+        showFullCrosshair = fresh.showFullCrosshair
         showPinLabels = fresh.showPinLabels
         showReferenceDesignators = fresh.showReferenceDesignators
         showComponentValues = fresh.showComponentValues

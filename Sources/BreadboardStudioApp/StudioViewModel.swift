@@ -4,7 +4,6 @@ import CircuitCore
 import CircuitEngine
 import Combine
 import Foundation
-import SwiftUI
 import UniformTypeIdentifiers
 
 public enum DrawerTab: String, CaseIterable, Identifiable {
@@ -47,10 +46,17 @@ public final class StudioViewModel: ObservableObject {
     @Published public var currentFileURL: URL?
     @Published public var hasUnsavedChanges: Bool = false
     @Published public var hoveredStatus: String?
+    /// Breadboard hole or grid cell under the cursor, e.g. "BB1 · E14".
+    @Published public var cursorLocationText: String?
     @Published public var showOscilloscopeDrawer: Bool = false
     @Published public var drawerTab: DrawerTab = .oscilloscope
     @Published public var showTemplatesSheet: Bool = false
     @Published public var showCreateICSheet: Bool = false
+    @Published public var showCommandPalette: Bool = false
+    @Published public var showEngineeringSheet: Bool = false
+    @Published public var engineeringTab: EngineeringTab = .bom
+    @Published public var showMultimeter: Bool = false
+    @Published public var multimeterProbes = MultimeterProbes()
     @Published public var statusToast: String?
     @Published public var showLeftSidebar: Bool = true
     @Published public var showRightSidebar: Bool = true
@@ -73,6 +79,7 @@ public final class StudioViewModel: ObservableObject {
     private var scopeHistory: [OscilloscopeSample] = []
     private var toastTask: Task<Void, Never>?
     private var clipboard: ClipboardPayload?
+    weak var responderBeforePalette: NSResponder?
     private var pasteCount: Int = 0
     /// Document state from before an in-progress drag or slider edit, recorded on its first change.
     private var pendingUndoSnapshot: CircuitDocument?
@@ -139,6 +146,8 @@ public final class StudioViewModel: ObservableObject {
         options.accentHex = settings.accent.rawValue
         options.renderStyle = settings.renderStyle
         options.isSimulating = isSimulating
+        options.showMiniMap = settings.showMiniMap
+        options.showFullCrosshair = settings.showFullCrosshair
         return options
     }
 
@@ -172,25 +181,15 @@ public final class StudioViewModel: ObservableObject {
         objectWillChange.send()
     }
 
-    /// Toolbar and menu toggles write through to the persisted setting.
-    public func setting<Value>(_ keyPath: ReferenceWritableKeyPath<StudioSettings, Value>) -> Binding<Value> {
-        Binding(
-            get: { self.settings[keyPath: keyPath] },
-            set: {
-                self.settings[keyPath: keyPath] = $0
-                self.applySettings()
-            }
-        )
+    /// Toolbar, menu and inspector toggles write through to the persisted setting.
+    public func setSetting<Value>(_ keyPath: ReferenceWritableKeyPath<StudioSettings, Value>, _ value: Value) {
+        settings[keyPath: keyPath] = value
+        applySettings()
     }
 
-    public var showsGrid: Binding<Bool> {
-        Binding(
-            get: { self.settings.gridStyle != .hidden },
-            set: {
-                self.settings.gridStyle = $0 ? .blueprintLines : .hidden
-                self.applySettings()
-            }
-        )
+    public var showsGrid: Bool {
+        get { settings.gridStyle != .hidden }
+        set { setSetting(\.gridStyle, newValue ? .blueprintLines : .hidden) }
     }
 
     private static func applyFinish(_ finish: String, to document: inout CircuitDocument) {
@@ -394,6 +393,24 @@ public final class StudioViewModel: ObservableObject {
             typeID: typeID,
             label: label,
             position: target,
+            properties: desc.defaultPropertyMap
+        )
+        var updated = document
+        updated.components.append(instance)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(componentIDs: [instance.id])
+        showToast("Added \(desc.displayName) (\(label))")
+    }
+
+    /// Commits a part placed interactively on the canvas, keeping the rotation chosen while placing.
+    public func addComponent(typeID: String, at position: GridPoint, rotation: Rotation) {
+        guard let desc = document.descriptor(for: typeID) else { return }
+        let label = document.nextLabel(forPrefix: desc.shortPrefix)
+        let instance = ComponentInstance(
+            typeID: typeID,
+            label: label,
+            position: position,
+            rotation: rotation,
             properties: desc.defaultPropertyMap
         )
         var updated = document
@@ -951,6 +968,7 @@ public final class StudioViewModel: ObservableObject {
         currentFileURL = url
         hasUnsavedChanges = false
         selection.clear()
+        clearProbes()
         history.clear()
         updateHistoryFlags()
         resetEngine()
@@ -1211,7 +1229,7 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Canvas Callbacks
 
     public func makeCanvasCallbacks() -> CanvasInteractionCallbacks {
-        CanvasInteractionCallbacks(
+        var callbacks = CanvasInteractionCallbacks(
             onDocumentChange: { [weak self] updated, recordUndo in
                 self?.applyDocumentChange(updated, recordUndo: recordUndo)
             },
@@ -1239,6 +1257,18 @@ public final class StudioViewModel: ObservableObject {
                 self?.tool = newTool
             }
         )
+        callbacks.onProbePlaced = { [weak self] isRed, endpoint in
+            self?.placeProbe(isRed: isRed, at: endpoint)
+        }
+        callbacks.onPlaceComponent = { [weak self] typeID, position, rotation in
+            self?.addComponent(typeID: typeID, at: position, rotation: rotation)
+        }
+        callbacks.onCursorGridChange = { [weak self] text in
+            if self?.cursorLocationText != text {
+                self?.cursorLocationText = text
+            }
+        }
+        return callbacks
     }
 
     // MARK: - Convenience Selection Accessors

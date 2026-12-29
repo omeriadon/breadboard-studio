@@ -1,6 +1,7 @@
+import AppKit
+import CircuitCanvas
 import CircuitCore
 import CircuitEngine
-import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
@@ -8,62 +9,67 @@ extension UTType {
     public static let breadboard = UTType(exportedAs: "com.breadboardstudio.document", conformingTo: .json)
 }
 
-public enum StudioTheme {
+private func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
+    NSColor(srgbRed: r, green: g, blue: b, alpha: a)
+}
+
+@MainActor
+enum StudioTheme {
     /// The accent chosen in Settings (Xcode Blue by default).
-    public static var xcodeBlue: Color {
-        UserDefaults.standard.string(forKey: "studio.accent")
-            .flatMap(AccentChoice.init(rawValue:))?.color ?? Color(red: 0.0, green: 0.478, blue: 1.0)
+    static var accent: NSColor { StudioSettings.shared.accentColor }
+
+    /// Corner radii: panels and drawers, inner cards, controls.
+    nonisolated static let panelRadius: CGFloat = 10
+    nonisolated static let cardRadius: CGFloat = 8
+    nonisolated static let controlRadius: CGFloat = 6
+
+    static let scopeBackground = rgb(0.03, 0.055, 0.095)
+    static let scopeGridMinor = rgb(0.14, 0.25, 0.40, 0.45)
+    static let scopeGridMajor = rgb(0.20, 0.36, 0.56, 0.68)
+    static let lcdGreen = rgb(0.45, 0.98, 0.68)
+
+    static func wireColor(_ color: WireColor) -> NSColor {
+        let theme = CanvasTheme.current(
+            for: NSApp.effectiveAppearance,
+            override: StudioSettings.shared.theme.canvasOverride,
+            accentHex: StudioSettings.shared.accent.rawValue
+        )
+        return NSColor(cgColor: theme.color(for: color)) ?? accent
     }
 
-    /// Corner radii: panels and drawers, inner cards and toolbar groups, controls.
-    public static let panelRadius: CGFloat = 10
-    public static let cardRadius: CGFloat = 8
-    public static let controlRadius: CGFloat = 6
-    public static let electricCyan = Color(red: 0.10, green: 0.72, blue: 1.0)
-    public static let scopeBackground = Color(red: 0.03, green: 0.055, blue: 0.095)
-    public static let scopeGridMinor = Color(red: 0.14, green: 0.25, blue: 0.40).opacity(0.45)
-    public static let scopeGridMajor = Color(red: 0.20, green: 0.36, blue: 0.56).opacity(0.68)
-
-    public static func wireColor(_ wireColor: WireColor) -> Color {
-        switch wireColor {
-        case .red:    return Color(red: 0.92, green: 0.22, blue: 0.20)
-        case .black:  return Color(red: 0.18, green: 0.20, blue: 0.24)
-        case .blue:   return xcodeBlue
-        case .green:  return Color(red: 0.16, green: 0.72, blue: 0.34)
-        case .yellow: return Color(red: 0.96, green: 0.76, blue: 0.08)
-        case .orange: return Color(red: 0.98, green: 0.50, blue: 0.10)
-        case .purple: return Color(red: 0.65, green: 0.34, blue: 0.92)
-        case .cyan:   return electricCyan
-        case .white:  return Color(red: 0.86, green: 0.89, blue: 0.93)
-        }
-    }
-
-    public static func channelColor(named name: String) -> Color {
+    static func channelColor(named name: String) -> NSColor {
         switch name.lowercased() {
-        case "blue":   return Color(red: 0.18, green: 0.62, blue: 1.0)
-        case "green":  return Color(red: 0.22, green: 0.88, blue: 0.44)
-        case "yellow": return Color(red: 1.0, green: 0.84, blue: 0.16)
-        case "red":    return Color(red: 1.0, green: 0.34, blue: 0.30)
-        case "cyan":   return Color(red: 0.22, green: 0.88, blue: 0.98)
-        default:       return xcodeBlue
+        case "blue":   return rgb(0.18, 0.62, 1.0)
+        case "green":  return rgb(0.22, 0.88, 0.44)
+        case "yellow": return rgb(1.0, 0.84, 0.16)
+        case "red":    return rgb(1.0, 0.34, 0.30)
+        case "cyan":   return rgb(0.22, 0.88, 0.98)
+        default:       return accent
         }
     }
 
-    public static func categoryTint(_ category: ComponentCategory) -> Color {
+    static func categoryTint(_ category: ComponentCategory) -> NSColor {
         switch category {
-        case .breadboards:    return Color(red: 0.68, green: 0.56, blue: 0.38)
-        case .power:          return Color(red: 0.92, green: 0.28, blue: 0.24)
-        case .passives:       return Color(red: 0.88, green: 0.52, blue: 0.14)
-        case .diodesLEDs:     return Color(red: 0.95, green: 0.68, blue: 0.10)
-        case .switches:       return xcodeBlue
-        case .semiconductors: return Color(red: 0.56, green: 0.34, blue: 0.90)
-        case .boards:         return Color(red: 0.14, green: 0.62, blue: 0.34)
-        case .outputs:        return Color(red: 0.08, green: 0.68, blue: 0.82)
-        case .customICs:      return Color(red: 0.32, green: 0.42, blue: 0.96)
+        case .breadboards:    return rgb(0.68, 0.56, 0.38)
+        case .power:          return rgb(0.92, 0.28, 0.24)
+        case .passives:       return rgb(0.88, 0.52, 0.14)
+        case .diodesLEDs:     return rgb(0.95, 0.68, 0.10)
+        case .switches:       return accent
+        case .semiconductors: return rgb(0.56, 0.34, 0.90)
+        case .boards:         return rgb(0.14, 0.62, 0.34)
+        case .outputs:        return rgb(0.08, 0.68, 0.82)
+        case .customICs:      return rgb(0.32, 0.42, 0.96)
         }
     }
 
-    public static func symbolName(for kind: SymbolKind) -> String {
+    static func tint(for descriptor: ComponentDescriptor) -> NSColor {
+        if descriptor.typeID.hasPrefix("led_") {
+            return ledColor(named: descriptor.typeID.replacingOccurrences(of: "led_", with: ""))
+        }
+        return categoryTint(descriptor.category)
+    }
+
+    static func symbolName(for kind: SymbolKind) -> String {
         switch kind {
         case .voltageSource:         return "bolt.fill"
         case .battery9V:             return "battery.100percent.bolt"
@@ -111,41 +117,64 @@ public enum StudioTheme {
         }
     }
 
-    public static func ledDisplayColor(for name: String) -> Color {
+    static func ledColor(named name: String) -> NSColor {
         switch name.lowercased() {
-        case "red":    return Color(red: 1.0, green: 0.24, blue: 0.22)
-        case "green":  return Color(red: 0.20, green: 0.86, blue: 0.36)
-        case "blue":   return Color(red: 0.14, green: 0.56, blue: 1.0)
-        case "yellow": return Color(red: 1.0, green: 0.84, blue: 0.16)
-        case "white":  return Color(red: 0.94, green: 0.96, blue: 1.0)
-        default:       return xcodeBlue
+        case "red":    return rgb(1.0, 0.24, 0.22)
+        case "green":  return rgb(0.20, 0.86, 0.36)
+        case "blue":   return rgb(0.14, 0.56, 1.0)
+        case "yellow": return rgb(1.0, 0.84, 0.16)
+        case "white":  return rgb(0.94, 0.96, 1.0)
+        default:       return accent
         }
     }
 
-    public static func diagnosticColor(_ severity: DiagnosticSeverity) -> Color {
+    static func diagnosticColor(_ severity: DiagnosticSeverity) -> NSColor {
         switch severity {
-        case .info:    return xcodeBlue
-        case .warning: return Color(red: 0.98, green: 0.62, blue: 0.08)
-        case .error:   return Color(red: 0.98, green: 0.26, blue: 0.24)
+        case .info:    return accent
+        case .warning: return rgb(0.98, 0.62, 0.08)
+        case .error:   return rgb(0.98, 0.26, 0.24)
         }
     }
 
-    public static func diagnosticSymbol(_ severity: DiagnosticSeverity) -> String {
+    static func diagnosticSymbol(_ severity: DiagnosticSeverity) -> String {
         switch severity {
         case .info:    return "info.circle.fill"
         case .warning: return "exclamationmark.triangle.fill"
         case .error:   return "xmark.octagon.fill"
         }
     }
-}
 
-extension View {
-    /// Floating Liquid Glass panel that also keeps clicks from falling through to the canvas.
-    func glassPanel() -> some View {
-        let shape = RoundedRectangle(cornerRadius: StudioTheme.panelRadius, style: .continuous)
-        return clipShape(shape)
-            .contentShape(shape)
-            .onTapGesture {}
-            .glassEffect(.regular, in: shape)
+    // MARK: - Factories
+
+    static func symbol(_ name: String, size: CGFloat = 12, weight: NSFont.Weight = .medium, description: String? = nil) -> NSImage {
+        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
+        return NSImage(systemSymbolName: name, accessibilityDescription: description)?
+            .withSymbolConfiguration(configuration) ?? NSImage()
+    }
+
+    /// A round, non-template color chip for menus and toolbar items.
+    static func swatch(_ color: WireColor, diameter: CGFloat = 12) -> NSImage {
+        let fill = wireColor(color)
+        let image = NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
+            let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5))
+            fill.setFill()
+            circle.fill()
+            NSColor.separatorColor.setStroke()
+            circle.stroke()
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = color.rawValue
+        return image
+    }
+
+    /// A Liquid Glass surface wrapping `content`.
+    static func glass(_ content: NSView, radius: CGFloat = panelRadius, interactive: Bool = true) -> NSGlassEffectView {
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = radius
+        glass.style = .regular
+        glass.effectIsInteractive = interactive
+        glass.contentView = content
+        return glass
     }
 }

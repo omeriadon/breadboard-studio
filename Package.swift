@@ -12,6 +12,9 @@ let package = Package(
         .library(name: "CircuitCanvas", targets: ["CircuitCanvas"]),
         .executable(name: "BreadboardStudio", targets: ["BreadboardStudioApp"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/edwardsanchez/sf-giant.git", exact: "1.0.0")
+    ],
     targets: [
         .target(
             name: "CircuitCore",
@@ -39,9 +42,15 @@ let package = Package(
         ),
         .executableTarget(
             name: "BreadboardStudioApp",
-            dependencies: ["CircuitCore", "CircuitEngine", "CircuitCanvas"],
+            dependencies: [
+                "CircuitCore", "CircuitEngine", "CircuitCanvas",
+                .product(name: "SFGiant", package: "sf-giant")
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
+            ],
+            plugins: [
+                .plugin(name: "SFGiantBaker", package: "sf-giant")
             ]
         ),
         .testTarget(

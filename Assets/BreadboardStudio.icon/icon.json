@@ -13,6 +13,12 @@
       "blur-material" : 0.06,
       "layers" : [
         {
+          "fill-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : "system-light"
+            }
+          ],
           "glass" : true,
           "image-name" : "circuit-glyph.svg",
           "name" : "circuit-glyph",
@@ -45,7 +51,7 @@
       "blur-material" : null,
       "layers" : [
         {
-          "glass" : true,
+          "glass" : false,
           "image-name" : "grid.png",
           "name" : "grid",
           "opacity" : 0.45,

@@ -59,6 +59,30 @@ public struct CanvasSelection: Equatable, Hashable, Sendable {
     }
 }
 
+// MARK: - Multimeter Probes
+
+public enum MultimeterProbePlacementMode: String, Hashable, Sendable {
+    case none
+    case placingRed
+    case placingBlack
+}
+
+public struct MultimeterProbes: Equatable, Sendable {
+    public var redEndpoint: PinEndpoint?
+    public var blackEndpoint: PinEndpoint?
+    public var placementMode: MultimeterProbePlacementMode
+
+    public init(
+        redEndpoint: PinEndpoint? = nil,
+        blackEndpoint: PinEndpoint? = nil,
+        placementMode: MultimeterProbePlacementMode = .none
+    ) {
+        self.redEndpoint = redEndpoint
+        self.blackEndpoint = blackEndpoint
+        self.placementMode = placementMode
+    }
+}
+
 // MARK: - Display Options
 
 public enum CanvasGridStyle: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
@@ -132,6 +156,8 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var accentHex: String = "007AFF"
     public var renderStyle: ComponentRenderStyle = .physical
     public var autoWireOnNodeClick: Bool = true
+    public var showMiniMap: Bool = true
+    public var showFullCrosshair: Bool = true
 
     public init(
         showGrid: Bool = true,
@@ -155,7 +181,9 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         appearanceOverride: CanvasAppearanceOverride = .system,
         accentHex: String = "007AFF",
         renderStyle: ComponentRenderStyle = .physical,
-        autoWireOnNodeClick: Bool = true
+        autoWireOnNodeClick: Bool = true,
+        showMiniMap: Bool = true,
+        showFullCrosshair: Bool = true
     ) {
         self.showGrid = showGrid
         self.snapToGrid = snapToGrid
@@ -179,6 +207,8 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         self.accentHex = accentHex
         self.renderStyle = renderStyle
         self.autoWireOnNodeClick = autoWireOnNodeClick
+        self.showMiniMap = showMiniMap
+        self.showFullCrosshair = showFullCrosshair
     }
 }
 
@@ -215,6 +245,15 @@ public struct CanvasInteractionCallbacks {
     /// Fired when the user hovers over a node, pin, breadboard hole, or component.
     public var onHoverStatusChange: ((_ status: String?) -> Void)?
 
+    /// Fired when the user clicks to place a multimeter probe on the canvas.
+    public var onProbePlaced: ((_ isRed: Bool, _ endpoint: PinEndpoint) -> Void)?
+
+    /// Fired on cursor movement with the hovered breadboard hole name (e.g. `"BB1 · E14"`) or grid coordinate (`"12, 8"`).
+    public var onCursorGridChange: ((_ label: String?) -> Void)?
+
+    /// Fired when the user places a component via interactive keyboard-to-cursor placement, preserving live rotation.
+    public var onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)?
+
     public init(
         onDocumentChange: @escaping (_ document: CircuitDocument, _ recordUndo: Bool) -> Void = { _, _ in },
         onSelectionChange: @escaping (_ selection: CanvasSelection) -> Void = { _ in },
@@ -223,7 +262,10 @@ public struct CanvasInteractionCallbacks {
         onToggleComponent: ((_ componentID: UUID, _ propertyKey: String?) -> Void)? = nil,
         onHoverStatusChange: ((_ status: String?) -> Void)? = nil,
         onBeginUndoGroup: (() -> Void)? = nil,
-        onToolChange: ((_ tool: CanvasTool) -> Void)? = nil
+        onToolChange: ((_ tool: CanvasTool) -> Void)? = nil,
+        onProbePlaced: ((_ isRed: Bool, _ endpoint: PinEndpoint) -> Void)? = nil,
+        onCursorGridChange: ((_ label: String?) -> Void)? = nil,
+        onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)? = nil
     ) {
         self.onDocumentChange = onDocumentChange
         self.onSelectionChange = onSelectionChange
@@ -233,6 +275,9 @@ public struct CanvasInteractionCallbacks {
         self.onHoverStatusChange = onHoverStatusChange
         self.onBeginUndoGroup = onBeginUndoGroup
         self.onToolChange = onToolChange
+        self.onProbePlaced = onProbePlaced
+        self.onCursorGridChange = onCursorGridChange
+        self.onPlaceComponent = onPlaceComponent
     }
 }
 

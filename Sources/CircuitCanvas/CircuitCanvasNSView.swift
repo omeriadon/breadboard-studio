@@ -32,6 +32,9 @@ public final class CircuitCanvasNSView: NSView {
             if tool != .wire {
                 cancelWiring()
             }
+            if tool == .wire || tool == .pan {
+                cancelInteractivePlacement()
+            }
             window?.invalidateCursorRects(for: self)
             updateCursor()
             needsDisplay = true
@@ -72,6 +75,16 @@ public final class CircuitCanvasNSView: NSView {
         }
     }
 
+    public var multimeterProbes: MultimeterProbes = MultimeterProbes() {
+        didSet {
+            if oldValue != multimeterProbes {
+                window?.invalidateCursorRects(for: self)
+                updateCursor()
+                needsDisplay = true
+            }
+        }
+    }
+
     private var isSimulationActive: Bool {
         displayOptions.isSimulating || isSimulating
     }
@@ -102,20 +115,26 @@ public final class CircuitCanvasNSView: NSView {
     private var connectedEndpoints: Set<PinEndpoint> = []
 
     // Hover state
+    private var hoverViewPoint: CGPoint = .zero
     private var hoverWorldPoint: CGPoint = .zero
+    private var isHoveringMiniMap: Bool = false
     private var hoveredComponentID: UUID?
     private var hoveredPin: (componentID: UUID, pinID: String)?
     private var hoveredBreadboardHole: (breadboardID: UUID, holeID: String, stripID: String)?
     private var hoveredWireID: UUID?
+    private var hoveredWaypointHandle: (wireID: UUID, index: Int)?
+    private var hoveredMidpointHandle: (wireID: UUID, insertIndex: Int, gridPoint: GridPoint)?
     private var hoveredNetWires: Set<UUID> = []
     private var hoveredNetStrips: [UUID: Set<String>] = [:]
     private var hoverTooltip: String?
     private var lastReportedHoverStatus: String?
+    private var lastReportedCursorGrid: String?
 
     // Drag / Pan / Marquee state
     private enum DragMode {
         case none
         case panning(startView: CGPoint, startPan: CGPoint)
+        case miniMap
         case moving(
             startWorld: CGPoint,
             startGrid: GridPoint,
@@ -124,7 +143,9 @@ public final class CircuitCanvasNSView: NSView {
             freeOffset: CGPoint,
             didMove: Bool
         )
-        case marquee(startWorld: CGPoint, currentWorld: CGPoint, additive: Bool)
+        case draggingWaypoint(wireID: UUID, waypointIndex: Int, didMove: Bool)
+        case draggingMidpoint(wireID: UUID, insertIndex: Int, startGrid: GridPoint, insertedIndex: Int?)
+        case marquee(startWorld: CGPoint, currentWorld: CGPoint, additive: Bool, baseSelection: CanvasSelection)
         case momentaryPress(componentID: UUID, startView: CGPoint, startWorld: CGPoint)
     }
     private var dragMode: DragMode = .none
@@ -136,15 +157,24 @@ public final class CircuitCanvasNSView: NSView {
     private var wiringStart: PinEndpoint?
     private var wiringWaypoints: [GridPoint] = []
     private var wiringPreviewEndpoint: PinEndpoint?
+    private var wiringFlipElbow: Bool = false
+    private var wiringPreviewIsTJunction: Bool = false
 
     // Drag-and-drop preview from sidebar
     private enum DropPayload {
-        case component(typeID: String)
+        case component(typeID: String, rotation: Rotation)
         case breadboard(kind: BreadboardKind)
     }
     private var activeDropPayload: DropPayload?
     private var activeDropGridPoint: GridPoint?
     private var activeDropWorldPoint: CGPoint?
+
+    // Interactive keyboard-to-cursor placement
+    private enum InteractivePlacement {
+        case component(typeID: String, rotation: Rotation)
+        case breadboard(kind: BreadboardKind)
+    }
+    private var interactivePlacement: InteractivePlacement?
 
     // Animation
     private var animationPhase: Double = 0
@@ -198,11 +228,23 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func desiredCursor() -> NSCursor {
+        if isHoveringMiniMap {
+            return .pointingHand
+        }
         if isSpaceHeld || tool == .pan {
             return .openHand
         }
+        if interactivePlacement != nil {
+            return .crosshair
+        }
+        if multimeterProbes.placementMode != .none {
+            return .crosshair
+        }
         if tool == .wire || wiringStart != nil {
             return .crosshair
+        }
+        if hoveredWaypointHandle != nil || hoveredMidpointHandle != nil {
+            return .openHand
         }
         if tool == .select && displayOptions.autoWireOnNodeClick && (hoveredPin != nil || hoveredBreadboardHole != nil) {
             return .crosshair
@@ -211,12 +253,16 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func updateCursor() {
-        if case .panning = dragMode { return }
-        desiredCursor().set()
+        switch dragMode {
+        case .panning, .draggingWaypoint, .draggingMidpoint, .miniMap:
+            return
+        default:
+            desiredCursor().set()
+        }
     }
 
     private var shouldHighlightWiringNode: Bool {
-        tool == .wire || wiringStart != nil || (tool == .select && displayOptions.autoWireOnNodeClick)
+        multimeterProbes.placementMode == .none && (tool == .wire || wiringStart != nil || (tool == .select && displayOptions.autoWireOnNodeClick))
     }
 
     public override func resetCursorRects() {
@@ -281,6 +327,23 @@ public final class CircuitCanvasNSView: NSView {
         GridPoint.fromCanvasPoint(worldPoint)
     }
 
+    private var hitToleranceScale: CGFloat {
+        min(4.0, max(0.3, 1.0 / max(zoom, 0.25)))
+    }
+
+    private var shouldDrawFullCrosshair: Bool {
+        guard displayOptions.showFullCrosshair, !isHoveringMiniMap else { return false }
+        if wiringStart != nil || interactivePlacement != nil || activeDropPayload != nil {
+            return true
+        }
+        switch dragMode {
+        case .moving, .draggingWaypoint, .draggingMidpoint:
+            return true
+        default:
+            return false
+        }
+    }
+
     private func isPointInSidebarExclusion(_ viewPoint: NSPoint) -> Bool {
         if leftSidebarInset > 0 && viewPoint.x < leftSidebarInset { return true }
         if rightSidebarInset > 0 && viewPoint.x > bounds.width - rightSidebarInset { return true }
@@ -336,6 +399,54 @@ public final class CircuitCanvasNSView: NSView {
         )
         zoom = targetZoom
         panOffset = targetPan
+    }
+
+    // MARK: - Interactive Placement Controls
+
+    public func beginInteractivePlacement(typeID: String) {
+        cancelWiring()
+        multimeterProbes.placementMode = .none
+        interactivePlacement = .component(typeID: typeID, rotation: .deg0)
+        updatePlacementPreview(at: hoverWorldPoint)
+        window?.makeFirstResponder(self)
+        window?.invalidateCursorRects(for: self)
+        updateCursor()
+        needsDisplay = true
+    }
+
+    public func beginInteractiveBreadboardPlacement(kind: BreadboardKind) {
+        cancelWiring()
+        multimeterProbes.placementMode = .none
+        interactivePlacement = .breadboard(kind: kind)
+        updatePlacementPreview(at: hoverWorldPoint)
+        window?.makeFirstResponder(self)
+        window?.invalidateCursorRects(for: self)
+        updateCursor()
+        needsDisplay = true
+    }
+
+    public func cancelInteractivePlacement() {
+        guard interactivePlacement != nil else { return }
+        interactivePlacement = nil
+        clearDropPreview()
+        window?.invalidateCursorRects(for: self)
+        updateCursor()
+        needsDisplay = true
+    }
+
+    private func updatePlacementPreview(at cursorWorldPoint: CGPoint) {
+        guard let placement = interactivePlacement else { return }
+        let payload: DropPayload
+        switch placement {
+        case .component(let typeID, let rotation):
+            payload = .component(typeID: typeID, rotation: rotation)
+        case .breadboard(let kind):
+            payload = .breadboard(kind: kind)
+        }
+        let centeredWorld = centeredDropWorldPoint(for: payload, cursorWorldPoint: cursorWorldPoint)
+        activeDropPayload = payload
+        activeDropWorldPoint = centeredWorld
+        activeDropGridPoint = snappedGridPoint(for: centeredWorld)
     }
 
     // MARK: - Drawing
@@ -396,6 +507,24 @@ public final class CircuitCanvasNSView: NSView {
             freeDragOffset = .zero
         }
 
+        // Compute live marquee highlight selection (without mutating persisted selection mid-drag)
+        let effectiveSelection: CanvasSelection
+        if case .marquee(let startW, let currW, let additive, let baseSel) = dragMode {
+            let rect = CGRect(
+                x: min(startW.x, currW.x),
+                y: min(startW.y, currW.y),
+                width: abs(currW.x - startW.x),
+                height: abs(currW.y - startW.y)
+            )
+            if rect.width > 2 || rect.height > 2 {
+                effectiveSelection = computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel)
+            } else {
+                effectiveSelection = baseSel
+            }
+        } else {
+            effectiveSelection = selection
+        }
+
         // 1. Breadboards
         for bb in document.breadboards {
             let stripIDs: Set<String>
@@ -419,7 +548,7 @@ public final class CircuitCanvasNSView: NSView {
                 bb,
                 in: ctx,
                 theme: theme,
-                isSelected: selection.breadboardIDs.contains(bb.id),
+                isSelected: effectiveSelection.breadboardIDs.contains(bb.id),
                 highlightedStripIDs: stripIDs,
                 alignedWorldPoints: alignedPoints,
                 nodeVoltages: effectiveSnapshot.nodeVoltages,
@@ -460,7 +589,7 @@ public final class CircuitCanvasNSView: NSView {
                 voltageColor: voltageCol,
                 current: wTel?.current ?? 0,
                 showCurrentFlow: showCurrent,
-                isSelected: selection.wireIDs.contains(wire.id),
+                isSelected: effectiveSelection.wireIDs.contains(wire.id),
                 isHovered: hoveredWireID == wire.id,
                 isNetHighlighted: displayOptions.highlightConnectedNet && hoveredNetWires.contains(wire.id),
                 animationPhase: animationPhase,
@@ -472,6 +601,17 @@ public final class CircuitCanvasNSView: NSView {
                 in: ctx
             )
         }
+
+        // 2b. Crisp solder junction dots where 3+ wire endpoints meet
+        ComponentRenderer.drawSolderJunctionDots(
+            for: document,
+            nodeVoltages: effectiveSnapshot.nodeVoltages,
+            showVoltageColors: showVoltage,
+            wireThickness: wireWidth,
+            isSimulating: simActive,
+            theme: theme,
+            in: ctx
+        )
 
         // 3. Components
         for comp in document.components {
@@ -490,7 +630,7 @@ public final class CircuitCanvasNSView: NSView {
                 nodeVoltages: effectiveSnapshot.nodeVoltages,
                 in: ctx,
                 theme: theme,
-                isSelected: selection.componentIDs.contains(comp.id),
+                isSelected: effectiveSelection.componentIDs.contains(comp.id),
                 isHovered: hoveredComponentID == comp.id && hPin == nil,
                 showPinLabels: displayOptions.showPinLabels,
                 showReferenceDesignators: displayOptions.showReferenceDesignators,
@@ -508,7 +648,7 @@ public final class CircuitCanvasNSView: NSView {
         }
 
         // 4. Hovered wiring node glowing ring (pin or breadboard hole)
-        if shouldHighlightWiringNode {
+        if shouldHighlightWiringNode && !isHoveringMiniMap {
             if let hp = hoveredPin,
                let epPt = document.worldPosition(for: .componentPin(componentID: hp.componentID, pinID: hp.pinID)) {
                 ComponentRenderer.drawHoveredNodeRing(at: epPt.toCanvasPoint(), isPin: true, theme: theme, in: ctx)
@@ -518,10 +658,40 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
 
+        // 4b. Selected wire waypoint handles (circles) & orthogonal midpoint bend handles (diamonds)
+        drawSelectedWireHandles(in: ctx, theme: theme)
+
+        // 4c. Placed multimeter probes (physical needles + color-coded insulated handles)
+        if let redEP = multimeterProbes.redEndpoint,
+           let redGrid = document.worldPosition(for: redEP) {
+            ComponentRenderer.drawMultimeterProbe(at: redGrid.toCanvasPoint(), isRed: true, theme: theme, in: ctx)
+        }
+        if let blackEP = multimeterProbes.blackEndpoint,
+           let blackGrid = document.worldPosition(for: blackEP) {
+            ComponentRenderer.drawMultimeterProbe(at: blackGrid.toCanvasPoint(), isRed: false, theme: theme, in: ctx)
+        }
+
+        // 4d. Active multimeter probe placement target ring
+        if multimeterProbes.placementMode != .none && !isHoveringMiniMap {
+            let target = resolveProbeTarget(at: hoverWorldPoint)
+            ComponentRenderer.drawProbeTargetRing(
+                at: target.worldGrid.toCanvasPoint(),
+                isRed: multimeterProbes.placementMode == .placingRed,
+                theme: theme,
+                in: ctx
+            )
+        }
+
         // 5. Active wire preview
         if let startEP = wiringStart, let startGrid = document.worldPosition(for: startEP) {
             let endGrid = wiringPreviewEndpoint.flatMap { document.worldPosition(for: $0) } ?? snappedGridPoint(for: hoverWorldPoint)
-            let route = WireRouter.route(from: startGrid, to: endGrid, style: displayOptions.wireRoutingStyle, waypoints: wiringWaypoints)
+            let route = buildWiringPreviewRoute(
+                from: startGrid,
+                to: endGrid,
+                style: displayOptions.wireRoutingStyle,
+                waypoints: wiringWaypoints,
+                flipElbow: wiringFlipElbow
+            )
             ComponentRenderer.drawWire(
                 points: route.map { $0.toCanvasPoint() },
                 style: displayOptions.wireRoutingStyle,
@@ -541,16 +711,25 @@ public final class CircuitCanvasNSView: NSView {
             ctx.strokeEllipse(in: CGRect(x: startPt.x - 6, y: startPt.y - 6, width: 12, height: 12))
 
             let endPt = endGrid.toCanvasPoint()
+            if wiringPreviewIsTJunction {
+                ComponentRenderer.drawSolderJunctionDot(
+                    at: endPt,
+                    color: theme.color(for: displayOptions.wireColor),
+                    radius: max(4.2, wireWidth * 1.48),
+                    theme: theme,
+                    in: ctx
+                )
+            }
             ctx.setStrokeColor(theme.accentBlue)
             ctx.setLineWidth(2.0)
             ctx.strokeEllipse(in: CGRect(x: endPt.x - 7, y: endPt.y - 7, width: 14, height: 14))
         }
 
-        // 6. Drag-and-drop ghost preview from sidebar
+        // 6. Drag-and-drop / interactive placement ghost preview
         drawDragPreview(in: ctx, theme: theme, renderStyle: renderStyle)
 
         // 7. Marquee box selection
-        if case .marquee(let startW, let currW, _) = dragMode {
+        if case .marquee(let startW, let currW, _, _) = dragMode {
             let rect = CGRect(
                 x: min(startW.x, currW.x),
                 y: min(startW.y, currW.y),
@@ -569,12 +748,50 @@ public final class CircuitCanvasNSView: NSView {
 
         ctx.restoreGState()
 
-        // 8. Status pill in screen coordinates (always crisp at any zoom)
+        // 7b. Full-canvas alignment hairlines (screen coordinates for crisp 1px guides at any zoom)
+        if shouldDrawFullCrosshair {
+            drawFullCrosshair(in: ctx, theme: theme)
+        }
+
+        // 8. Canvas Mini-Map (screen coordinates, crisp bottom-right overlay)
+        drawMiniMap(in: ctx, theme: theme)
+
+        // 9. Status pill in screen coordinates (always crisp at any zoom)
         if isDragOverSidebar {
             drawCancelDragPill(in: ctx, theme: theme)
-        } else if displayOptions.showHoverTooltips, let tooltip = hoverTooltip, wiringStart == nil {
+        } else if displayOptions.showHoverTooltips, let tooltip = hoverTooltip, wiringStart == nil, !isHoveringMiniMap {
             drawTooltipPill(tooltip, in: ctx, theme: theme)
         }
+    }
+
+    private func drawFullCrosshair(in ctx: CGContext, theme: CanvasTheme) {
+        let snapGrid: GridPoint
+        if wiringStart != nil {
+            snapGrid = wiringPreviewEndpoint.flatMap { document.worldPosition(for: $0) } ?? snappedGridPoint(for: hoverWorldPoint)
+        } else if interactivePlacement != nil {
+            snapGrid = snappedGridPoint(for: hoverWorldPoint)
+        } else if activeDropPayload != nil {
+            snapGrid = activeDropGridPoint ?? snappedGridPoint(for: hoverWorldPoint)
+        } else {
+            snapGrid = snappedGridPoint(for: hoverWorldPoint)
+        }
+        let pt = worldToView(snapGrid.toCanvasPoint())
+        let guideColor = theme.accentBlue.copy(alpha: theme.isDark ? 0.34 : 0.28) ?? theme.accentBlue
+
+        ctx.saveGState()
+        ctx.setStrokeColor(guideColor)
+        ctx.setLineWidth(0.85)
+        ctx.setLineDash(phase: 0, lengths: [5, 4])
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: bounds.minX, y: pt.y))
+        ctx.addLine(to: CGPoint(x: bounds.maxX, y: pt.y))
+        ctx.move(to: CGPoint(x: pt.x, y: bounds.minY))
+        ctx.addLine(to: CGPoint(x: pt.x, y: bounds.maxY))
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+        ctx.setFillColor(theme.accentBlue.copy(alpha: 0.65) ?? theme.accentBlue)
+        ctx.fillEllipse(in: CGRect(x: pt.x - 2.2, y: pt.y - 2.2, width: 4.4, height: 4.4))
+        ctx.restoreGState()
     }
 
     private func drawDragPreview(in ctx: CGContext, theme: CanvasTheme, renderStyle: ComponentRenderStyle) {
@@ -596,12 +813,13 @@ public final class CircuitCanvasNSView: NSView {
             ctx.translateBy(x: ghostOffset.x, y: ghostOffset.y)
         }
         switch payload {
-        case .component(let typeID):
+        case .component(let typeID, let rotation):
             if let desc = document.descriptor(for: typeID) {
                 let ghost = ComponentInstance(
                     typeID: typeID,
                     label: desc.shortPrefix,
                     position: gridPt,
+                    rotation: rotation,
                     properties: desc.defaultPropertyMap
                 )
                 let box = ComponentRenderer.componentWorldBounds(component: ghost, descriptor: desc).insetBy(dx: -6, dy: -6)
@@ -904,10 +1122,10 @@ public final class CircuitCanvasNSView: NSView {
                     }
                 }
             }
-        } else if case .component(let typeID) = activeDropPayload,
+        } else if case .component(let typeID, let rotation) = activeDropPayload,
                   let gridPt = activeDropGridPoint,
                   let desc = document.descriptor(for: typeID) {
-            let ghost = ComponentInstance(typeID: typeID, label: "", position: gridPt)
+            let ghost = ComponentInstance(typeID: typeID, label: "", position: gridPt, rotation: rotation)
             for pin in desc.pins {
                 pinWorldPoints.append(ghost.worldPosition(for: pin))
             }
@@ -919,6 +1137,497 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
         return result
+    }
+
+    // MARK: - Wire Waypoint & Midpoint Handles
+
+    private struct WireMidpointHandle {
+        let wireID: UUID
+        let insertIndex: Int
+        let canvasPoint: CGPoint
+        let gridPoint: GridPoint
+    }
+
+    private func wireMidpointHandles(for wire: Wire) -> [WireMidpointHandle] {
+        guard wire.routingStyle == .orthogonal,
+              let startGrid = document.worldPosition(for: wire.start),
+              let endGrid = document.worldPosition(for: wire.end) else {
+            return []
+        }
+
+        let pitch = CGFloat(CircuitMetrics.gridPitch)
+        let minSegLen = pitch * 1.25
+        let existingWaypointPts = wire.waypoints.map { $0.toCanvasPoint() }
+        let anchors = [startGrid] + wire.waypoints + [endGrid]
+        var handles: [WireMidpointHandle] = []
+
+        for intervalIndex in 0..<(anchors.count - 1) {
+            let segRoute = WireRouter.route(from: anchors[intervalIndex], to: anchors[intervalIndex + 1], style: .orthogonal)
+            let segCanvas = segRoute.map { $0.toCanvasPoint() }
+            guard segCanvas.count >= 2 else { continue }
+            for i in 0..<(segCanvas.count - 1) {
+                let a = segCanvas[i]
+                let b = segCanvas[i + 1]
+                let len = hypot(b.x - a.x, b.y - a.y)
+                guard len >= minSegLen else { continue }
+                let mid = CGPoint(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5)
+                let tooCloseToWaypoint = existingWaypointPts.contains { hypot($0.x - mid.x, $0.y - mid.y) < 12.0 }
+                if !tooCloseToWaypoint {
+                    handles.append(
+                        WireMidpointHandle(
+                            wireID: wire.id,
+                            insertIndex: intervalIndex,
+                            canvasPoint: mid,
+                            gridPoint: snappedGridPoint(for: mid)
+                        )
+                    )
+                }
+            }
+        }
+
+        return handles
+    }
+
+    private func drawSelectedWireHandles(in ctx: CGContext, theme: CanvasTheme) {
+        guard !selection.wireIDs.isEmpty else { return }
+        let invScale = 1.0 / max(0.5, min(2.0, zoom))
+        let wpRadius: CGFloat = 5.0 * invScale
+        let diamondR: CGFloat = 4.5 * invScale
+
+        for wire in document.wires where selection.wireIDs.contains(wire.id) {
+            // 1. Midpoint diamond bend handles on orthogonal segments
+            let midpoints = wireMidpointHandles(for: wire)
+            for h in midpoints {
+                let isHovered = (hoveredMidpointHandle?.wireID == wire.id
+                    && hoveredMidpointHandle?.insertIndex == h.insertIndex
+                    && hoveredMidpointHandle?.gridPoint == h.gridPoint)
+                let r = isHovered ? diamondR * 1.25 : diamondR
+                let diamond = CGMutablePath()
+                diamond.move(to: CGPoint(x: h.canvasPoint.x, y: h.canvasPoint.y - r))
+                diamond.addLine(to: CGPoint(x: h.canvasPoint.x + r, y: h.canvasPoint.y))
+                diamond.addLine(to: CGPoint(x: h.canvasPoint.x, y: h.canvasPoint.y + r))
+                diamond.addLine(to: CGPoint(x: h.canvasPoint.x - r, y: h.canvasPoint.y))
+                diamond.closeSubpath()
+
+                ctx.saveGState()
+                ctx.setShadow(offset: CGSize(width: 0, height: 1 * invScale), blur: 3 * invScale, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25))
+                ctx.addPath(diamond)
+                ctx.setFillColor(
+                    isHovered
+                        ? theme.accentBlue
+                        : (theme.isDark ? CGColor(red: 0.14, green: 0.18, blue: 0.25, alpha: 0.96) : CGColor(red: 1, green: 1, blue: 1, alpha: 0.96))
+                )
+                ctx.fillPath()
+                ctx.restoreGState()
+
+                ctx.addPath(diamond)
+                ctx.setStrokeColor(isHovered ? CGColor(red: 1, green: 1, blue: 1, alpha: 0.95) : theme.accentBlue)
+                ctx.setLineWidth(1.5 * invScale)
+                ctx.strokePath()
+            }
+
+            // 2. Draggable circular waypoint handles
+            for (index, wp) in wire.waypoints.enumerated() {
+                let p = wp.toCanvasPoint()
+                let isDraggingThis: Bool
+                if case .draggingWaypoint(let dwID, let dwIdx, _) = dragMode {
+                    isDraggingThis = (dwID == wire.id && dwIdx == index)
+                } else {
+                    isDraggingThis = false
+                }
+                let isHovered = isDraggingThis || (hoveredWaypointHandle?.wireID == wire.id && hoveredWaypointHandle?.index == index)
+                let r = isHovered ? wpRadius * 1.25 : wpRadius
+                let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+
+                ctx.saveGState()
+                ctx.setShadow(offset: CGSize(width: 0, height: 1 * invScale), blur: 3.5 * invScale, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.28))
+                ctx.setFillColor(
+                    isHovered
+                        ? theme.accentBlue
+                        : (theme.isDark ? CGColor(red: 0.96, green: 0.98, blue: 1.0, alpha: 1.0) : CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+                )
+                ctx.fillEllipse(in: rect)
+                ctx.restoreGState()
+
+                ctx.setStrokeColor(isHovered ? CGColor(red: 1, green: 1, blue: 1, alpha: 1) : theme.accentBlue)
+                ctx.setLineWidth((isHovered ? 2.0 : 1.7) * invScale)
+                ctx.strokeEllipse(in: rect)
+            }
+        }
+    }
+
+    private func hitTestWaypointHandle(worldPoint: CGPoint, tolerance: CGFloat = 9.0) -> (wire: Wire, index: Int)? {
+        guard !selection.wireIDs.isEmpty else { return nil }
+        let tol = tolerance * hitToleranceScale
+        for wire in document.wires.reversed() where selection.wireIDs.contains(wire.id) {
+            for (idx, wp) in wire.waypoints.enumerated().reversed() {
+                let p = wp.toCanvasPoint()
+                if hypot(worldPoint.x - p.x, worldPoint.y - p.y) <= tol {
+                    return (wire, idx)
+                }
+            }
+        }
+        return nil
+    }
+
+    private func hitTestMidpointHandle(worldPoint: CGPoint, tolerance: CGFloat = 9.0) -> WireMidpointHandle? {
+        guard !selection.wireIDs.isEmpty else { return nil }
+        let tol = tolerance * hitToleranceScale
+        for wire in document.wires.reversed() where selection.wireIDs.contains(wire.id) {
+            for h in wireMidpointHandles(for: wire) {
+                if hypot(worldPoint.x - h.canvasPoint.x, worldPoint.y - h.canvasPoint.y) <= tol {
+                    return h
+                }
+            }
+        }
+        return nil
+    }
+
+    private func waypointInsertionIndex(for wire: Wire, worldPoint: CGPoint) -> Int {
+        guard let startGrid = document.worldPosition(for: wire.start),
+              let endGrid = document.worldPosition(for: wire.end) else {
+            return wire.waypoints.count
+        }
+        let anchors = [startGrid] + wire.waypoints + [endGrid]
+        var bestIndex = wire.waypoints.count
+        var bestDist = CGFloat.greatestFiniteMagnitude
+
+        for intervalIndex in 0..<(anchors.count - 1) {
+            let pts = WireRouter.route(from: anchors[intervalIndex], to: anchors[intervalIndex + 1], style: wire.routingStyle).map { $0.toCanvasPoint() }
+            if wire.routingStyle == .jumperCurved && pts.count == 2 {
+                let a = pts[0]
+                let b = pts[1]
+                let dist = hypot(b.x - a.x, b.y - a.y)
+                let lift = min(56.0, max(16.0, dist * 0.24))
+                let ctrl = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - lift)
+                var prev = a
+                for i in 1...16 {
+                    let t = CGFloat(i) / 16.0
+                    let mt = 1 - t
+                    let cur = CGPoint(
+                        x: mt * mt * a.x + 2 * mt * t * ctrl.x + t * t * b.x,
+                        y: mt * mt * a.y + 2 * mt * t * ctrl.y + t * t * b.y
+                    )
+                    let d = distanceFromPoint(worldPoint, toSegment: prev, cur)
+                    if d < bestDist {
+                        bestDist = d
+                        bestIndex = intervalIndex
+                    }
+                    prev = cur
+                }
+            } else {
+                for i in 0..<max(0, pts.count - 1) {
+                    let d = distanceFromPoint(worldPoint, toSegment: pts[i], pts[i + 1])
+                    if d < bestDist {
+                        bestDist = d
+                        bestIndex = intervalIndex
+                    }
+                }
+            }
+        }
+        return bestIndex
+    }
+
+    private func insertWaypoint(on wire: Wire, at worldPoint: CGPoint) {
+        let gp = snappedGridPoint(for: worldPoint)
+        setSelection(CanvasSelection(wireIDs: [wire.id]))
+        guard let wireIdx = document.wires.firstIndex(where: { $0.id == wire.id }) else { return }
+        let startGrid = document.worldPosition(for: wire.start)
+        let endGrid = document.worldPosition(for: wire.end)
+        if gp == startGrid || gp == endGrid || wire.waypoints.contains(gp) {
+            return
+        }
+        let insertIdx = waypointInsertionIndex(for: wire, worldPoint: worldPoint)
+        callbacks.onBeginUndoGroup?()
+        var updated = document
+        let safeIdx = max(0, min(updated.wires[wireIdx].waypoints.count, insertIdx))
+        updated.wires[wireIdx].waypoints.insert(gp, at: safeIdx)
+        document = updated
+        callbacks.onDocumentChange(updated, false)
+    }
+
+    private func removeWaypoint(wireID: UUID, index: Int) {
+        guard let wireIdx = document.wires.firstIndex(where: { $0.id == wireID }),
+              index >= 0,
+              index < document.wires[wireIdx].waypoints.count else {
+            return
+        }
+        callbacks.onBeginUndoGroup?()
+        var updated = document
+        updated.wires[wireIdx].waypoints.remove(at: index)
+        hoveredWaypointHandle = nil
+        document = updated
+        callbacks.onDocumentChange(updated, false)
+    }
+
+    // MARK: - Multimeter Probe Target Resolution
+
+    private func resolveProbeTarget(at worldPoint: CGPoint) -> (endpoint: PinEndpoint, worldGrid: GridPoint) {
+        if let pinHit = hitTestPin(worldPoint: worldPoint) {
+            return (
+                .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id),
+                pinHit.component.worldPosition(for: pinHit.pin)
+            )
+        }
+        if let holeHit = hitTestBreadboardHole(worldPoint: worldPoint) {
+            return (
+                .breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id),
+                holeHit.breadboard.worldPosition(for: holeHit.hole)
+            )
+        }
+        let gp = snappedGridPoint(for: worldPoint)
+        return (.gridJunction(gp), gp)
+    }
+
+    // MARK: - Canvas Mini-Map
+
+    private struct MiniMapTransform {
+        let mapRect: CGRect
+        let innerRect: CGRect
+        let worldRect: CGRect
+        let scale: CGFloat
+        let offsetX: CGFloat
+        let offsetY: CGFloat
+
+        func worldToMap(_ p: CGPoint) -> CGPoint {
+            CGPoint(
+                x: innerRect.minX + offsetX + (p.x - worldRect.minX) * scale,
+                y: innerRect.minY + offsetY + (p.y - worldRect.minY) * scale
+            )
+        }
+
+        func worldRectToMap(_ r: CGRect) -> CGRect {
+            let tl = worldToMap(CGPoint(x: r.minX, y: r.minY))
+            return CGRect(x: tl.x, y: tl.y, width: r.width * scale, height: r.height * scale)
+        }
+
+        func mapToWorld(_ p: CGPoint) -> CGPoint {
+            CGPoint(
+                x: worldRect.minX + (p.x - innerRect.minX - offsetX) / max(0.0001, scale),
+                y: worldRect.minY + (p.y - innerRect.minY - offsetY) / max(0.0001, scale)
+            )
+        }
+    }
+
+    private func shouldShowMiniMap() -> Bool {
+        displayOptions.showMiniMap && (!document.breadboards.isEmpty || !document.components.isEmpty)
+    }
+
+    private func miniMapRect() -> CGRect? {
+        guard shouldShowMiniMap() else { return nil }
+        let width: CGFloat = 160
+        let height: CGFloat = 104
+        let x = bounds.maxX - rightSidebarInset - 14 - width
+        let y = bounds.maxY - 50 - height
+        guard x >= leftSidebarInset + 8, y >= bounds.minY + 8 else { return nil }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    private func miniMapTransform() -> MiniMapTransform? {
+        guard let mapRect = miniMapRect() else { return nil }
+        let pad: CGFloat = 8
+        let innerRect = mapRect.insetBy(dx: pad, dy: pad)
+        var worldRect = CircuitExporter.contentBounds(for: document).insetBy(dx: -44, dy: -44)
+
+        if let redEP = multimeterProbes.redEndpoint, let gp = document.worldPosition(for: redEP) {
+            let p = gp.toCanvasPoint()
+            worldRect = worldRect.union(CGRect(x: p.x - 40, y: p.y - 40, width: 80, height: 80))
+        }
+        if let blackEP = multimeterProbes.blackEndpoint, let gp = document.worldPosition(for: blackEP) {
+            let p = gp.toCanvasPoint()
+            worldRect = worldRect.union(CGRect(x: p.x - 40, y: p.y - 40, width: 80, height: 80))
+        }
+
+        let ww = max(120, worldRect.width)
+        let wh = max(80, worldRect.height)
+        let scale = min(innerRect.width / ww, innerRect.height / wh)
+        let drawnW = ww * scale
+        let drawnH = wh * scale
+        let offsetX = (innerRect.width - drawnW) * 0.5
+        let offsetY = (innerRect.height - drawnH) * 0.5
+
+        return MiniMapTransform(
+            mapRect: mapRect,
+            innerRect: innerRect,
+            worldRect: worldRect,
+            scale: scale,
+            offsetX: offsetX,
+            offsetY: offsetY
+        )
+    }
+
+    private func panToMiniMapViewPoint(_ viewPoint: CGPoint) {
+        guard let tf = miniMapTransform() else { return }
+        let targetWorld = tf.mapToWorld(viewPoint)
+        let visibleMinX = bounds.minX + leftSidebarInset
+        let visibleMaxX = bounds.maxX - rightSidebarInset
+        let visibleCenterView = CGPoint(
+            x: (visibleMinX + visibleMaxX) * 0.5,
+            y: bounds.midY
+        )
+        panOffset = CGPoint(
+            x: visibleCenterView.x - targetWorld.x * zoom,
+            y: visibleCenterView.y - targetWorld.y * zoom
+        )
+    }
+
+    private func drawMiniMap(in ctx: CGContext, theme: CanvasTheme) {
+        guard let tf = miniMapTransform() else { return }
+        let mapRect = tf.mapRect
+        let bgPath = CGPath(roundedRect: mapRect, cornerWidth: 8, cornerHeight: 8, transform: nil)
+
+        ctx.saveGState()
+
+        // Translucent card background with crisp border & soft elevation shadow
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: 2),
+            blur: 8,
+            color: CGColor(red: 0, green: 0, blue: 0, alpha: theme.isDark ? 0.42 : 0.18)
+        )
+        ctx.addPath(bgPath)
+        ctx.setFillColor(
+            theme.isDark
+                ? CGColor(red: 0.086, green: 0.106, blue: 0.145, alpha: 0.84)
+                : CGColor(red: 0.985, green: 0.990, blue: 1.0, alpha: 0.88)
+        )
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        // Clip miniature scene cleanly inside rounded rect
+        ctx.saveGState()
+        ctx.addPath(bgPath)
+        ctx.clip()
+
+        // 1. Breadboards
+        let bbFill = theme.isDark
+            ? CGColor(red: 0.22, green: 0.26, blue: 0.33, alpha: 0.92)
+            : CGColor(red: 0.91, green: 0.89, blue: 0.83, alpha: 0.95)
+        let bbStroke = theme.isDark
+            ? CGColor(red: 0.38, green: 0.44, blue: 0.54, alpha: 0.75)
+            : CGColor(red: 0.66, green: 0.62, blue: 0.54, alpha: 0.75)
+        for bb in document.breadboards {
+            let origin = bb.position.toCanvasPoint()
+            let r = CGRect(
+                x: origin.x,
+                y: origin.y,
+                width: CGFloat(bb.spec.gridSize.width) * ComponentRenderer.pitch,
+                height: CGFloat(bb.spec.gridSize.height) * ComponentRenderer.pitch
+            )
+            let mr = tf.worldRectToMap(r)
+            let p = CGPath(roundedRect: mr, cornerWidth: 2, cornerHeight: 2, transform: nil)
+            ctx.addPath(p)
+            ctx.setFillColor(bbFill)
+            ctx.fillPath()
+            ctx.addPath(p)
+            ctx.setStrokeColor(bbStroke)
+            ctx.setLineWidth(0.7)
+            ctx.strokePath()
+        }
+
+        // 2. Wires
+        ctx.setLineWidth(1.0)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        for wire in document.wires {
+            guard let startGrid = document.worldPosition(for: wire.start),
+                  let endGrid = document.worldPosition(for: wire.end) else { continue }
+            let pts = WireRouter.route(from: startGrid, to: endGrid, style: wire.routingStyle, waypoints: wire.waypoints)
+                .map { tf.worldToMap($0.toCanvasPoint()) }
+            guard pts.count >= 2 else { continue }
+            let wColor = theme.color(for: wire.color)
+            ctx.setStrokeColor(wColor.copy(alpha: 0.82) ?? wColor)
+            ctx.beginPath()
+            ctx.move(to: pts[0])
+            for pt in pts.dropFirst() {
+                ctx.addLine(to: pt)
+            }
+            ctx.strokePath()
+        }
+
+        // 3. Components
+        for comp in document.components {
+            guard let desc = document.descriptor(for: comp.typeID) else { continue }
+            let wr = ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)
+            var mr = tf.worldRectToMap(wr)
+            if mr.width < 3.5 {
+                let cx = mr.midX
+                mr.origin.x = cx - 1.75
+                mr.size.width = 3.5
+            }
+            if mr.height < 2.8 {
+                let cy = mr.midY
+                mr.origin.y = cy - 1.4
+                mr.size.height = 2.8
+            }
+            let compColor: CGColor
+            switch desc.category {
+            case .power:
+                compColor = theme.dangerRed.copy(alpha: 0.88) ?? theme.dangerRed
+            case .boards:
+                compColor = theme.okGreen.copy(alpha: 0.82) ?? theme.okGreen
+            case .diodesLEDs:
+                compColor = theme.warningAmber.copy(alpha: 0.88) ?? theme.warningAmber
+            case .outputs:
+                compColor = theme.electricCyan.copy(alpha: 0.85) ?? theme.electricCyan
+            default:
+                compColor = theme.isDark
+                    ? CGColor(red: 0.66, green: 0.74, blue: 0.86, alpha: 0.85)
+                    : CGColor(red: 0.28, green: 0.34, blue: 0.44, alpha: 0.82)
+            }
+            let cp = CGPath(roundedRect: mr, cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)
+            ctx.addPath(cp)
+            ctx.setFillColor(compColor)
+            ctx.fillPath()
+        }
+
+        // 4. Placed multimeter probe dots
+        if let redEP = multimeterProbes.redEndpoint, let gp = document.worldPosition(for: redEP) {
+            let p = tf.worldToMap(gp.toCanvasPoint())
+            ctx.setFillColor(CGColor(red: 1.0, green: 0.231, blue: 0.188, alpha: 1.0))
+            ctx.fillEllipse(in: CGRect(x: p.x - 2.6, y: p.y - 2.6, width: 5.2, height: 5.2))
+            ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+            ctx.setLineWidth(0.7)
+            ctx.strokeEllipse(in: CGRect(x: p.x - 2.6, y: p.y - 2.6, width: 5.2, height: 5.2))
+        }
+        if let blackEP = multimeterProbes.blackEndpoint, let gp = document.worldPosition(for: blackEP) {
+            let p = tf.worldToMap(gp.toCanvasPoint())
+            ctx.setFillColor(CGColor(red: 0.173, green: 0.173, blue: 0.180, alpha: 1.0))
+            ctx.fillEllipse(in: CGRect(x: p.x - 2.6, y: p.y - 2.6, width: 5.2, height: 5.2))
+            ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+            ctx.setLineWidth(0.7)
+            ctx.strokeEllipse(in: CGRect(x: p.x - 2.6, y: p.y - 2.6, width: 5.2, height: 5.2))
+        }
+
+        // 5. Xcode-blue translucent viewport frame showing currently visible canvas area
+        let visMinX = bounds.minX + leftSidebarInset
+        let visMaxX = max(visMinX + 1, bounds.maxX - rightSidebarInset)
+        let visTL = viewToWorld(CGPoint(x: visMinX, y: bounds.minY))
+        let visBR = viewToWorld(CGPoint(x: visMaxX, y: bounds.maxY))
+        let visWorld = CGRect(x: visTL.x, y: visTL.y, width: visBR.x - visTL.x, height: visBR.y - visTL.y)
+        let vpRect = tf.worldRectToMap(visWorld)
+        let vpPath = CGPath(roundedRect: vpRect, cornerWidth: 2, cornerHeight: 2, transform: nil)
+        ctx.addPath(vpPath)
+        ctx.setFillColor(theme.accentBlue.copy(alpha: 0.14) ?? theme.selectionFill)
+        ctx.fillPath()
+        ctx.addPath(vpPath)
+        ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.90) ?? theme.accentBlue)
+        ctx.setLineWidth(1.35)
+        ctx.strokePath()
+
+        ctx.restoreGState()
+
+        // Crisp outer frame stroke
+        ctx.addPath(bgPath)
+        ctx.setStrokeColor(
+            theme.isDark
+                ? CGColor(red: 1, green: 1, blue: 1, alpha: 0.16)
+                : CGColor(red: 0, green: 0, blue: 0, alpha: 0.14)
+        )
+        ctx.setLineWidth(1.0)
+        ctx.strokePath()
+
+        ctx.restoreGState()
     }
 
     // MARK: - Hit Testing
@@ -968,6 +1677,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func hitTestGPIODot(worldPoint: CGPoint, tolerance: CGFloat = 7.0) -> (component: ComponentInstance, pin: PinDefinition)? {
+        let tol = tolerance * hitToleranceScale
         for comp in document.components.reversed() {
             guard let desc = document.descriptor(for: comp.typeID),
                   desc.category == .boards else {
@@ -977,7 +1687,7 @@ public final class CircuitCanvasNSView: NSView {
             for pin in desc.pins where pin.role == .gpio {
                 guard let dotWorld = gpioIndicatorDotWorldCenter(for: pin, on: comp, descriptor: desc) else { continue }
                 let d = hypot(worldPoint.x - dotWorld.x, worldPoint.y - dotWorld.y)
-                if d <= tolerance {
+                if d <= tol {
                     if let current = best {
                         if d < current.dist {
                             best = (pin, d)
@@ -995,29 +1705,53 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func hitTestPin(worldPoint: CGPoint, tolerance: CGFloat = 10.5) -> (component: ComponentInstance, pin: PinDefinition)? {
+        let tol = tolerance * hitToleranceScale
+        var best: (component: ComponentInstance, pin: PinDefinition, dist: CGFloat)?
         for comp in document.components.reversed() {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             for pin in desc.pins {
                 let p = comp.worldPosition(for: pin).toCanvasPoint()
-                if hypot(worldPoint.x - p.x, worldPoint.y - p.y) <= tolerance {
-                    return (comp, pin)
+                let d = hypot(worldPoint.x - p.x, worldPoint.y - p.y)
+                if d <= tol {
+                    if let current = best {
+                        if d < current.dist {
+                            best = (comp, pin, d)
+                        }
+                    } else {
+                        best = (comp, pin, d)
+                    }
                 }
             }
         }
-        return nil
+        return best.map { ($0.component, $0.pin) }
     }
 
     private func hitTestBreadboardHole(worldPoint: CGPoint, tolerance: CGFloat = 9.0) -> (breadboard: BreadboardInstance, hole: BreadboardHole)? {
-        let gp = GridPoint.fromCanvasPoint(worldPoint)
+        let tol = tolerance * hitToleranceScale
+        let centerGrid = GridPoint.fromCanvasPoint(worldPoint)
+        let searchRadius = max(0, Int(ceil(tol / ComponentRenderer.pitch)))
+        var best: (breadboard: BreadboardInstance, hole: BreadboardHole, dist: CGFloat)?
         for bb in document.breadboards.reversed() {
-            if let hole = bb.hole(atWorldPoint: gp) {
-                let hp = bb.worldPosition(for: hole).toCanvasPoint()
-                if hypot(worldPoint.x - hp.x, worldPoint.y - hp.y) <= tolerance {
-                    return (bb, hole)
+            for dy in -searchRadius...searchRadius {
+                for dx in -searchRadius...searchRadius {
+                    let gp = GridPoint(x: centerGrid.x + dx, y: centerGrid.y + dy)
+                    if let hole = bb.hole(atWorldPoint: gp) {
+                        let hp = bb.worldPosition(for: hole).toCanvasPoint()
+                        let d = hypot(worldPoint.x - hp.x, worldPoint.y - hp.y)
+                        if d <= tol {
+                            if let current = best {
+                                if d < current.dist {
+                                    best = (bb, hole, d)
+                                }
+                            } else {
+                                best = (bb, hole, d)
+                            }
+                        }
+                    }
                 }
             }
         }
-        return nil
+        return best.map { ($0.breadboard, $0.hole) }
     }
 
     private func hitTestComponent(worldPoint: CGPoint) -> ComponentInstance? {
@@ -1048,6 +1782,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func hitTestWire(worldPoint: CGPoint, tolerance: CGFloat = 7.0) -> Wire? {
+        let tol = tolerance * hitToleranceScale
         for wire in document.wires.reversed() {
             guard let startGrid = document.worldPosition(for: wire.start),
                   let endGrid = document.worldPosition(for: wire.end) else { continue }
@@ -1066,20 +1801,122 @@ public final class CircuitCanvasNSView: NSView {
                         x: mt * mt * a.x + 2 * mt * t * ctrl.x + t * t * b.x,
                         y: mt * mt * a.y + 2 * mt * t * ctrl.y + t * t * b.y
                     )
-                    if distanceFromPoint(worldPoint, toSegment: prev, cur) <= tolerance {
+                    if distanceFromPoint(worldPoint, toSegment: prev, cur) <= tol {
                         return wire
                     }
                     prev = cur
                 }
             } else {
-                for i in 0..<(pts.count - 1) {
-                    if distanceFromPoint(worldPoint, toSegment: pts[i], pts[i + 1]) <= tolerance {
+                for i in 0..<max(0, pts.count - 1) {
+                    if distanceFromPoint(worldPoint, toSegment: pts[i], pts[i + 1]) <= tol {
                         return wire
                     }
                 }
             }
         }
         return nil
+    }
+
+    private func computeMarqueeSelection(for rect: CGRect, additive: Bool, baseSelection: CanvasSelection) -> CanvasSelection {
+        var result = additive ? baseSelection : CanvasSelection()
+        for comp in document.components {
+            guard let desc = document.descriptor(for: comp.typeID) else { continue }
+            if rect.intersects(ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)) {
+                result.componentIDs.insert(comp.id)
+            }
+        }
+        for bb in document.breadboards {
+            let origin = bb.position.toCanvasPoint()
+            let bbRect = CGRect(
+                x: origin.x,
+                y: origin.y,
+                width: CGFloat(bb.spec.gridSize.width) * ComponentRenderer.pitch,
+                height: CGFloat(bb.spec.gridSize.height) * ComponentRenderer.pitch
+            )
+            // Require full containment so marquee selection doesn't accidentally grab breadboards.
+            if rect.contains(bbRect) {
+                result.breadboardIDs.insert(bb.id)
+            }
+        }
+        for wire in document.wires {
+            if self.wire(wire, intersects: rect) {
+                result.wireIDs.insert(wire.id)
+            }
+        }
+        return result
+    }
+
+    private func wire(_ wire: Wire, intersects rect: CGRect) -> Bool {
+        guard let startGrid = document.worldPosition(for: wire.start),
+              let endGrid = document.worldPosition(for: wire.end) else { return false }
+        let pts = WireRouter.route(from: startGrid, to: endGrid, style: wire.routingStyle, waypoints: wire.waypoints)
+            .map { $0.toCanvasPoint() }
+        if wire.routingStyle == .jumperCurved && pts.count == 2 {
+            let a = pts[0]
+            let b = pts[1]
+            let dist = hypot(b.x - a.x, b.y - a.y)
+            let lift = min(56.0, max(16.0, dist * 0.24))
+            let ctrl = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - lift)
+            var prev = a
+            for i in 1...16 {
+                let t = CGFloat(i) / 16.0
+                let mt = 1 - t
+                let cur = CGPoint(
+                    x: mt * mt * a.x + 2 * mt * t * ctrl.x + t * t * b.x,
+                    y: mt * mt * a.y + 2 * mt * t * ctrl.y + t * t * b.y
+                )
+                if segmentIntersectsRect(prev, cur, rect) {
+                    return true
+                }
+                prev = cur
+            }
+            return false
+        }
+        for i in 0..<max(0, pts.count - 1) {
+            if segmentIntersectsRect(pts[i], pts[i + 1], rect) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func segmentIntersectsRect(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
+        if rect.contains(a) || rect.contains(b) {
+            return true
+        }
+        let minX = min(a.x, b.x)
+        let maxX = max(a.x, b.x)
+        let minY = min(a.y, b.y)
+        let maxY = max(a.y, b.y)
+        if maxX < rect.minX || minX > rect.maxX || maxY < rect.minY || minY > rect.maxY {
+            return false
+        }
+        // Liang-Barsky clipping
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        var t0: CGFloat = 0
+        var t1: CGFloat = 1
+        let checks: [(CGFloat, CGFloat)] = [
+            (-dx, a.x - rect.minX),
+            (dx, rect.maxX - a.x),
+            (-dy, a.y - rect.minY),
+            (dy, rect.maxY - a.y)
+        ]
+        for (p, q) in checks {
+            if abs(p) < 1e-6 {
+                if q < 0 { return false }
+            } else {
+                let r = q / p
+                if p < 0 {
+                    if r > t1 { return false }
+                    if r > t0 { t0 = r }
+                } else {
+                    if r < t0 { return false }
+                    if r < t1 { t1 = r }
+                }
+            }
+        }
+        return t0 <= t1
     }
 
     private func distanceFromPoint(_ p: CGPoint, toSegment a: CGPoint, _ b: CGPoint) -> CGFloat {
@@ -1094,8 +1931,60 @@ public final class CircuitCanvasNSView: NSView {
     // MARK: - Mouse & Scroll Events
 
     public override func mouseMoved(with event: NSEvent) {
-        let wp = viewToWorld(eventViewPoint(event))
+        let vp = eventViewPoint(event)
+        let wp = viewToWorld(vp)
+        hoverViewPoint = vp
         hoverWorldPoint = wp
+
+        let overMiniMap = miniMapRect()?.contains(vp) ?? false
+        if overMiniMap != isHoveringMiniMap {
+            isHoveringMiniMap = overMiniMap
+            window?.invalidateCursorRects(for: self)
+            updateCursor()
+            needsDisplay = true
+        }
+        if overMiniMap {
+            hoveredWaypointHandle = nil
+            hoveredMidpointHandle = nil
+            return
+        }
+
+        reportCursorGrid(at: wp)
+
+        if interactivePlacement != nil {
+            updatePlacementPreview(at: wp)
+            needsDisplay = true
+            return
+        }
+
+        if multimeterProbes.placementMode != .none {
+            updateHoverState(at: wp)
+            needsDisplay = true
+            return
+        }
+
+        // Check selected wire handles for subtle hover highlight & open-hand cursor
+        var newWPHover: (wireID: UUID, index: Int)?
+        var newMidHover: (wireID: UUID, insertIndex: Int, gridPoint: GridPoint)?
+        if tool != .wire && wiringStart == nil {
+            if let wpHit = hitTestWaypointHandle(worldPoint: wp) {
+                newWPHover = (wpHit.wire.id, wpHit.index)
+            } else if let midHit = hitTestMidpointHandle(worldPoint: wp) {
+                newMidHover = (midHit.wireID, midHit.insertIndex, midHit.gridPoint)
+            }
+        }
+        let handleChanged = (newWPHover?.wireID != hoveredWaypointHandle?.wireID || newWPHover?.index != hoveredWaypointHandle?.index)
+            || (newMidHover?.wireID != hoveredMidpointHandle?.wireID
+                || newMidHover?.insertIndex != hoveredMidpointHandle?.insertIndex
+                || newMidHover?.gridPoint != hoveredMidpointHandle?.gridPoint)
+        hoveredWaypointHandle = newWPHover
+        hoveredMidpointHandle = newMidHover
+        if handleChanged {
+            window?.invalidateCursorRects(for: self)
+            updateCursor()
+            needsDisplay = true
+        }
+
         updateHoverState(at: wp)
         if wiringStart != nil {
             updateWiringPreviewEndpoint(at: wp)
@@ -1104,14 +1993,19 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func mouseExited(with event: NSEvent) {
+        isHoveringMiniMap = false
         hoveredComponentID = nil
         hoveredPin = nil
         hoveredBreadboardHole = nil
         hoveredWireID = nil
+        hoveredWaypointHandle = nil
+        hoveredMidpointHandle = nil
         hoveredNetWires.removeAll()
         hoveredNetStrips.removeAll()
         hoverTooltip = nil
+        lastReportedCursorGrid = nil
         reportHover(nil)
+        callbacks.onCursorGridChange?(nil)
         updateCursor()
         needsDisplay = true
     }
@@ -1285,23 +2179,83 @@ public final class CircuitCanvasNSView: NSView {
         }
     }
 
+    private func reportCursorGrid(at wp: CGPoint) {
+        let gp = snappedGridPoint(for: wp)
+        let label: String
+        if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
+            label = "\(holeHit.breadboard.label) · \(holeHit.hole.displayLabel)"
+        } else {
+            label = "\(gp.x), \(gp.y)"
+        }
+        if lastReportedCursorGrid != label {
+            lastReportedCursorGrid = label
+            callbacks.onCursorGridChange?(label)
+        }
+    }
+
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         didRecordUndoForDrag = false
         isDragOverSidebar = false
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
+        hoverViewPoint = vp
         hoverWorldPoint = wp
         let shift = event.modifierFlags.contains(.shift)
+        let option = event.modifierFlags.contains(.option)
 
-        // Pan mode or Space-drag
+        // 0. Mini-map click/drag smoothly pans the viewport
+        if miniMapRect()?.contains(vp) == true {
+            dragMode = .miniMap
+            panToMiniMapViewPoint(vp)
+            NSCursor.closedHand.push()
+            return
+        }
+
+        // 1. Pan mode or Space-drag
         if tool == .pan || isSpaceHeld {
             dragMode = .panning(startView: vp, startPan: panOffset)
             NSCursor.closedHand.push()
             return
         }
 
-        // Check active wiring continuation first
+        // 1b. Interactive keyboard-to-cursor placement commit
+        if let placement = interactivePlacement {
+            if isPointInSidebarExclusion(vp) {
+                return
+            }
+            switch placement {
+            case .component(let typeID, let rotation):
+                let centeredWorld = centeredDropWorldPoint(for: .component(typeID: typeID, rotation: rotation), cursorWorldPoint: wp)
+                let centeredGrid = snappedGridPoint(for: centeredWorld)
+                cancelInteractivePlacement()
+                if let onPlace = callbacks.onPlaceComponent {
+                    onPlace(typeID, centeredGrid, rotation)
+                } else {
+                    callbacks.onDropComponent(typeID, centeredGrid)
+                }
+            case .breadboard(let kind):
+                let centeredWorld = centeredDropWorldPoint(for: .breadboard(kind: kind), cursorWorldPoint: wp)
+                let centeredGrid = snappedGridPoint(for: centeredWorld)
+                cancelInteractivePlacement()
+                callbacks.onDropBreadboard(kind, centeredGrid)
+            }
+            return
+        }
+
+        // 2. Active multimeter probe placement
+        if multimeterProbes.placementMode != .none {
+            let isRed = multimeterProbes.placementMode == .placingRed
+            let target = resolveProbeTarget(at: wp)
+            multimeterProbes.placementMode = .none
+            callbacks.onProbePlaced?(isRed, target.endpoint)
+            window?.invalidateCursorRects(for: self)
+            updateCursor()
+            needsDisplay = true
+            return
+        }
+
+        // 3. Check active wiring continuation
         if let startEP = wiringStart {
             if let pinHit = hitTestPin(worldPoint: wp) {
                 let endEP = PinEndpoint.componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id)
@@ -1317,9 +2271,42 @@ public final class CircuitCanvasNSView: NSView {
                 }
                 return
             }
+            if let wireHit = hitTestWire(worldPoint: wp) {
+                branchWireTJunction(targetWire: wireHit, from: startEP, atWorldPoint: wp)
+                return
+            }
             // Add waypoint on empty click while wiring
             wiringWaypoints.append(snappedGridPoint(for: wp))
             needsDisplay = true
+            return
+        }
+
+        // 4. Selected wire waypoint handles (Option-click removes; drag bends) & orthogonal midpoint diamond handles
+        if tool != .wire {
+            if let wpHit = hitTestWaypointHandle(worldPoint: wp) {
+                if option {
+                    removeWaypoint(wireID: wpHit.wire.id, index: wpHit.index)
+                } else {
+                    dragMode = .draggingWaypoint(wireID: wpHit.wire.id, waypointIndex: wpHit.index, didMove: false)
+                    NSCursor.closedHand.push()
+                }
+                return
+            }
+            if let midHit = hitTestMidpointHandle(worldPoint: wp) {
+                dragMode = .draggingMidpoint(
+                    wireID: midHit.wireID,
+                    insertIndex: midHit.insertIndex,
+                    startGrid: midHit.gridPoint,
+                    insertedIndex: nil
+                )
+                NSCursor.closedHand.push()
+                return
+            }
+        }
+
+        // 5. Double-clicking any wire inserts a waypoint at the clicked grid point and selects it
+        if tool != .wire, event.clickCount == 2, let wire = hitTestWire(worldPoint: wp) {
+            insertWaypoint(on: wire, at: wp)
             return
         }
 
@@ -1434,16 +2421,20 @@ public final class CircuitCanvasNSView: NSView {
         }
 
         // Empty canvas drag -> Marquee box selection
+        let baseSel = shift ? selection : CanvasSelection()
         if !shift {
             setSelection(CanvasSelection())
         }
-        dragMode = .marquee(startWorld: wp, currentWorld: wp, additive: shift)
+        dragMode = .marquee(startWorld: wp, currentWorld: wp, additive: shift, baseSelection: baseSel)
     }
 
     public override func mouseDragged(with event: NSEvent) {
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
         hoverWorldPoint = wp
+        if !(miniMapRect()?.contains(vp) ?? false) {
+            reportCursorGrid(at: wp)
+        }
 
         // Support drag-to-wire preview while dragging out from a pin or breadboard hole
         if case .none = dragMode, wiringStart != nil {
@@ -1457,6 +2448,59 @@ public final class CircuitCanvasNSView: NSView {
         case .panning(let startView, let startPan):
             panOffset = CGPoint(x: startPan.x + (vp.x - startView.x), y: startPan.y + (vp.y - startView.y))
 
+        case .miniMap:
+            panToMiniMapViewPoint(vp)
+
+        case .draggingWaypoint(let wireID, let wpIndex, let prevMoved):
+            let gp = snappedGridPoint(for: wp)
+            guard let wireIdx = document.wires.firstIndex(where: { $0.id == wireID }),
+                  wpIndex >= 0,
+                  wpIndex < document.wires[wireIdx].waypoints.count else {
+                break
+            }
+            if document.wires[wireIdx].waypoints[wpIndex] != gp {
+                if !didRecordUndoForDrag {
+                    callbacks.onBeginUndoGroup?()
+                    didRecordUndoForDrag = true
+                }
+                var updated = document
+                updated.wires[wireIdx].waypoints[wpIndex] = gp
+                document = updated
+                callbacks.onDocumentChange(updated, false)
+                dragMode = .draggingWaypoint(wireID: wireID, waypointIndex: wpIndex, didMove: true)
+            } else if !prevMoved {
+                dragMode = .draggingWaypoint(wireID: wireID, waypointIndex: wpIndex, didMove: false)
+            }
+
+        case .draggingMidpoint(let wireID, let insertIndex, let startGrid, let insertedIndex):
+            let gp = snappedGridPoint(for: wp)
+            guard let wireIdx = document.wires.firstIndex(where: { $0.id == wireID }) else { break }
+            if let activeIdx = insertedIndex {
+                guard activeIdx >= 0, activeIdx < document.wires[wireIdx].waypoints.count else { break }
+                if document.wires[wireIdx].waypoints[activeIdx] != gp {
+                    var updated = document
+                    updated.wires[wireIdx].waypoints[activeIdx] = gp
+                    document = updated
+                    callbacks.onDocumentChange(updated, false)
+                }
+            } else if gp != startGrid {
+                if !didRecordUndoForDrag {
+                    callbacks.onBeginUndoGroup?()
+                    didRecordUndoForDrag = true
+                }
+                var updated = document
+                let safeIdx = max(0, min(updated.wires[wireIdx].waypoints.count, insertIndex))
+                updated.wires[wireIdx].waypoints.insert(gp, at: safeIdx)
+                document = updated
+                callbacks.onDocumentChange(updated, false)
+                dragMode = .draggingMidpoint(
+                    wireID: wireID,
+                    insertIndex: insertIndex,
+                    startGrid: startGrid,
+                    insertedIndex: safeIdx
+                )
+            }
+
         case .moving(let startWorld, let startGrid, let origComps, let origBBs, _, let prevDidMove):
             applyMoveDrag(
                 toView: vp,
@@ -1468,8 +2512,8 @@ public final class CircuitCanvasNSView: NSView {
                 prevDidMove: prevDidMove
             )
 
-        case .marquee(let startW, _, let additive):
-            dragMode = .marquee(startWorld: startW, currentWorld: wp, additive: additive)
+        case .marquee(let startW, _, let additive, let baseSel):
+            dragMode = .marquee(startWorld: startW, currentWorld: wp, additive: additive, baseSelection: baseSel)
             needsDisplay = true
 
         case .momentaryPress(let compID, let startView, let startWorld):
@@ -1532,8 +2576,20 @@ public final class CircuitCanvasNSView: NSView {
         }
 
         switch dragMode {
-        case .panning:
+        case .panning, .miniMap:
             NSCursor.pop()
+
+        case .draggingWaypoint(_, _, let didMove):
+            NSCursor.pop()
+            if didMove {
+                callbacks.onDocumentChange(document, false)
+            }
+
+        case .draggingMidpoint(_, _, _, let insertedIndex):
+            NSCursor.pop()
+            if insertedIndex != nil {
+                callbacks.onDocumentChange(document, false)
+            }
 
         case .moving(_, _, let origComps, let origBBs, let freeOffset, let didMove):
             if isPointInSidebarExclusion(vp) {
@@ -1557,7 +2613,7 @@ public final class CircuitCanvasNSView: NSView {
                 handleInteractiveClick(on: comp, worldPoint: wp)
             }
 
-        case .marquee(let startW, let endW, let additive):
+        case .marquee(let startW, let endW, let additive, let baseSel):
             let rect = CGRect(
                 x: min(startW.x, endW.x),
                 y: min(startW.y, endW.y),
@@ -1565,27 +2621,7 @@ public final class CircuitCanvasNSView: NSView {
                 height: abs(endW.y - startW.y)
             )
             if rect.width > 4 || rect.height > 4 {
-                var newSel = additive ? selection : CanvasSelection()
-                for comp in document.components {
-                    guard let desc = document.descriptor(for: comp.typeID) else { continue }
-                    if rect.intersects(ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)) {
-                        newSel.componentIDs.insert(comp.id)
-                    }
-                }
-                for bb in document.breadboards {
-                    let origin = bb.position.toCanvasPoint()
-                    let bbRect = CGRect(
-                        x: origin.x,
-                        y: origin.y,
-                        width: CGFloat(bb.spec.gridSize.width) * ComponentRenderer.pitch,
-                        height: CGFloat(bb.spec.gridSize.height) * ComponentRenderer.pitch
-                    )
-                    // Require full containment so marquee selection doesn't accidentally grab breadboards.
-                    if rect.contains(bbRect) {
-                        newSel.breadboardIDs.insert(bb.id)
-                    }
-                }
-                setSelection(newSel)
+                setSelection(computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel))
             }
 
         case .momentaryPress(let compID, _, _):
@@ -1620,14 +2656,34 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func rightMouseDown(with event: NSEvent) {
+        if interactivePlacement != nil {
+            cancelInteractivePlacement()
+            return
+        }
+        if multimeterProbes.placementMode != .none {
+            multimeterProbes.placementMode = .none
+            window?.invalidateCursorRects(for: self)
+            updateCursor()
+            needsDisplay = true
+            return
+        }
         if wiringStart != nil {
             cancelWiring()
             return
         }
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
+
+        // Right-clicking a waypoint handle removes it immediately
+        if tool != .wire, let wpHit = hitTestWaypointHandle(worldPoint: wp) {
+            removeWaypoint(wireID: wpHit.wire.id, index: wpHit.index)
+            return
+        }
+
         if let comp = hitTestComponent(worldPoint: wp), !selection.componentIDs.contains(comp.id) {
             setSelection(CanvasSelection(componentIDs: [comp.id]))
+        } else if let wire = hitTestWire(worldPoint: wp), !selection.wireIDs.contains(wire.id) {
+            setSelection(CanvasSelection(wireIDs: [wire.id]))
         }
         let menu = makeContextMenu()
         NSMenu.popUpContextMenu(menu, with: event, for: self)
@@ -1659,13 +2715,37 @@ public final class CircuitCanvasNSView: NSView {
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
         switch event.keyCode {
         case 53: // Escape
-            if wiringStart != nil {
+            if interactivePlacement != nil {
+                cancelInteractivePlacement()
+            } else if multimeterProbes.placementMode != .none {
+                multimeterProbes.placementMode = .none
+                window?.invalidateCursorRects(for: self)
+                updateCursor()
+                needsDisplay = true
+            } else if wiringStart != nil {
                 cancelWiring()
             } else if !selection.isEmpty {
                 setSelection(CanvasSelection())
             }
         case 51, 117: // Delete / Forward Delete
-            deleteSelection()
+            if wiringStart != nil {
+                if !wiringWaypoints.isEmpty {
+                    wiringWaypoints.removeLast()
+                    updateWiringPreviewEndpoint(at: hoverWorldPoint)
+                    needsDisplay = true
+                } else {
+                    cancelWiring()
+                }
+            } else {
+                deleteSelection()
+            }
+        case 48: // Tab
+            if wiringStart != nil {
+                wiringFlipElbow.toggle()
+                needsDisplay = true
+            } else {
+                super.keyDown(with: event)
+            }
         case 49: // Space
             if !isSpaceHeld {
                 isSpaceHeld = true
@@ -1678,6 +2758,10 @@ public final class CircuitCanvasNSView: NSView {
                 || event.modifierFlags.contains(.option)
             if !hasModifiers {
                 switch chars {
+                case "f" where wiringStart != nil:
+                    wiringFlipElbow.toggle()
+                    needsDisplay = true
+                    return
                 case "v":
                     callbacks.onToolChange?(.select)
                     return
@@ -1687,9 +2771,17 @@ public final class CircuitCanvasNSView: NSView {
                 case "h":
                     callbacks.onToolChange?(.pan)
                     return
-                case "r" where !selection.componentIDs.isEmpty:
-                    rotateSelectedComponents(clockwise: !event.modifierFlags.contains(.shift))
-                    return
+                case "r":
+                    if case .component(let typeID, let rotation) = interactivePlacement {
+                        let next = event.modifierFlags.contains(.shift) ? rotation.nextCounterClockwise : rotation.nextClockwise
+                        interactivePlacement = .component(typeID: typeID, rotation: next)
+                        updatePlacementPreview(at: hoverWorldPoint)
+                        needsDisplay = true
+                        return
+                    } else if !selection.componentIDs.isEmpty {
+                        rotateSelectedComponents(clockwise: !event.modifierFlags.contains(.shift))
+                        return
+                    }
                 default:
                     break
                 }
@@ -1727,11 +2819,16 @@ public final class CircuitCanvasNSView: NSView {
     private func centeredDropWorldPoint(for payload: DropPayload, cursorWorldPoint worldPt: CGPoint) -> CGPoint {
         let pitch = CGFloat(CircuitMetrics.gridPitch)
         switch payload {
-        case .component(let typeID):
+        case .component(let typeID, let rotation):
             guard let desc = document.descriptor(for: typeID) else { return worldPt }
+            let localCenter = CGPoint(
+                x: CGFloat(desc.bodySize.width) * pitch / 2.0,
+                y: CGFloat(desc.bodySize.height) * pitch / 2.0
+            )
+            let rotatedOffset = localToWorld(localCenter, origin: .zero, rotation: rotation)
             return CGPoint(
-                x: worldPt.x - CGFloat(desc.bodySize.width) * pitch / 2.0,
-                y: worldPt.y - CGFloat(desc.bodySize.height) * pitch / 2.0
+                x: worldPt.x - rotatedOffset.x,
+                y: worldPt.y - rotatedOffset.y
             )
         case .breadboard(let kind):
             let spec = kind.spec
@@ -1794,7 +2891,7 @@ public final class CircuitCanvasNSView: NSView {
         let centeredWorld = centeredDropWorldPoint(for: payload, cursorWorldPoint: wp)
         let gp = snappedGridPoint(for: centeredWorld)
         switch payload {
-        case .component(let typeID):
+        case .component(let typeID, _):
             callbacks.onDropComponent(typeID, gp)
             return true
         case .breadboard(let kind):
@@ -1806,7 +2903,7 @@ public final class CircuitCanvasNSView: NSView {
     private func parseDropPayload(_ sender: NSDraggingInfo) -> DropPayload? {
         guard let raw = sender.draggingPasteboard.string(forType: .string) else { return nil }
         if raw.hasPrefix("component:") {
-            return .component(typeID: String(raw.dropFirst("component:".count)))
+            return .component(typeID: String(raw.dropFirst("component:".count)), rotation: .deg0)
         } else if raw.hasPrefix("breadboard:") {
             let kindRaw = String(raw.dropFirst("breadboard:".count))
             if let kind = BreadboardKind(rawValue: kindRaw) {
@@ -2010,13 +3107,71 @@ public final class CircuitCanvasNSView: NSView {
         }
     }
 
+    private func buildWiringPreviewRoute(
+        from start: GridPoint,
+        to end: GridPoint,
+        style: WireRoutingStyle,
+        waypoints: [GridPoint],
+        flipElbow: Bool
+    ) -> [GridPoint] {
+        guard style == .orthogonal, flipElbow else {
+            return WireRouter.route(from: start, to: end, style: style, waypoints: waypoints)
+        }
+        let lastAnchor = waypoints.last ?? start
+        var previewWaypoints = waypoints
+        if lastAnchor.x != end.x && lastAnchor.y != end.y {
+            let dx = abs(end.x - lastAnchor.x)
+            let dy = abs(end.y - lastAnchor.y)
+            let corner = (dx >= dy)
+                ? GridPoint(x: lastAnchor.x, y: end.y)
+                : GridPoint(x: end.x, y: lastAnchor.y)
+            if corner != lastAnchor && corner != end {
+                previewWaypoints.append(corner)
+            }
+        }
+        return WireRouter.route(from: start, to: end, style: style, waypoints: previewWaypoints)
+    }
+
+    private func committedWireWaypoints(
+        start: PinEndpoint,
+        end: PinEndpoint,
+        waypoints: [GridPoint],
+        style: WireRoutingStyle,
+        flipElbow: Bool
+    ) -> [GridPoint] {
+        guard style == .orthogonal, flipElbow,
+              let startGrid = document.worldPosition(for: start),
+              let endGrid = document.worldPosition(for: end) else {
+            return waypoints
+        }
+        let lastAnchor = waypoints.last ?? startGrid
+        guard lastAnchor.x != endGrid.x && lastAnchor.y != endGrid.y else {
+            return waypoints
+        }
+        let dx = abs(endGrid.x - lastAnchor.x)
+        let dy = abs(endGrid.y - lastAnchor.y)
+        let corner = (dx >= dy)
+            ? GridPoint(x: lastAnchor.x, y: endGrid.y)
+            : GridPoint(x: endGrid.x, y: lastAnchor.y)
+        guard corner != lastAnchor && corner != endGrid else {
+            return waypoints
+        }
+        return waypoints + [corner]
+    }
+
     private func updateWiringPreviewEndpoint(at wp: CGPoint) {
         if let pinHit = hitTestPin(worldPoint: wp) {
             wiringPreviewEndpoint = .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id)
+            wiringPreviewIsTJunction = false
         } else if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
             wiringPreviewEndpoint = .breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id)
+            wiringPreviewIsTJunction = false
+        } else if hitTestWire(worldPoint: wp) != nil {
+            wiringPreviewEndpoint = .gridJunction(snappedGridPoint(for: wp))
+            wiringPreviewIsTJunction = true
         } else {
             wiringPreviewEndpoint = nil
+            wiringPreviewIsTJunction = false
         }
     }
 
@@ -2026,21 +3181,95 @@ public final class CircuitCanvasNSView: NSView {
         wiringStart = endpoint
         wiringWaypoints = []
         wiringPreviewEndpoint = nil
+        wiringFlipElbow = false
+        wiringPreviewIsTJunction = false
         window?.invalidateCursorRects(for: self)
         updateCursor()
         needsDisplay = true
     }
 
     private func finishWire(from start: PinEndpoint, to end: PinEndpoint) {
+        let finalWaypoints = committedWireWaypoints(
+            start: start,
+            end: end,
+            waypoints: wiringWaypoints,
+            style: displayOptions.wireRoutingStyle,
+            flipElbow: wiringFlipElbow
+        )
         let wire = Wire(
             start: start,
             end: end,
             color: displayOptions.wireColor,
             routingStyle: displayOptions.wireRoutingStyle,
-            waypoints: wiringWaypoints
+            waypoints: finalWaypoints
         )
         var updated = document
         updated.wires.append(wire)
+        document = updated
+        callbacks.onDocumentChange(updated, true)
+        cancelWiring()
+    }
+
+    private func branchWireTJunction(targetWire: Wire, from startEP: PinEndpoint, atWorldPoint wp: CGPoint) {
+        guard let targetStartGrid = document.worldPosition(for: targetWire.start),
+              let targetEndGrid = document.worldPosition(for: targetWire.end) else {
+            return
+        }
+        let junctionGrid = snappedGridPoint(for: wp)
+        if junctionGrid == targetStartGrid {
+            if targetWire.start != startEP {
+                finishWire(from: startEP, to: targetWire.start)
+            }
+            return
+        }
+        if junctionGrid == targetEndGrid {
+            if targetWire.end != startEP {
+                finishWire(from: startEP, to: targetWire.end)
+            }
+            return
+        }
+        let junctionEP = PinEndpoint.gridJunction(junctionGrid)
+        guard startEP != junctionEP else { return }
+
+        guard let targetIdx = document.wires.firstIndex(where: { $0.id == targetWire.id }) else { return }
+        let splitIdx = max(0, min(targetWire.waypoints.count, waypointInsertionIndex(for: targetWire, worldPoint: wp)))
+        let beforeWPs = targetWire.waypoints.prefix(splitIdx).filter { $0 != junctionGrid }
+        let afterWPs = targetWire.waypoints.dropFirst(splitIdx).filter { $0 != junctionGrid }
+
+        let wireA = Wire(
+            start: targetWire.start,
+            end: junctionEP,
+            color: targetWire.color,
+            routingStyle: targetWire.routingStyle,
+            waypoints: Array(beforeWPs),
+            label: targetWire.label
+        )
+        let wireB = Wire(
+            start: junctionEP,
+            end: targetWire.end,
+            color: targetWire.color,
+            routingStyle: targetWire.routingStyle,
+            waypoints: Array(afterWPs)
+        )
+        let finalWaypoints = committedWireWaypoints(
+            start: startEP,
+            end: junctionEP,
+            waypoints: wiringWaypoints,
+            style: displayOptions.wireRoutingStyle,
+            flipElbow: wiringFlipElbow
+        )
+        let newWire = Wire(
+            start: startEP,
+            end: junctionEP,
+            color: displayOptions.wireColor,
+            routingStyle: displayOptions.wireRoutingStyle,
+            waypoints: finalWaypoints
+        )
+
+        var updated = document
+        updated.wires.remove(at: targetIdx)
+        updated.wires.insert(contentsOf: [wireA, wireB], at: targetIdx)
+        updated.wires.append(newWire)
         document = updated
         callbacks.onDocumentChange(updated, true)
         cancelWiring()
@@ -2050,6 +3279,8 @@ public final class CircuitCanvasNSView: NSView {
         wiringStart = nil
         wiringWaypoints = []
         wiringPreviewEndpoint = nil
+        wiringFlipElbow = false
+        wiringPreviewIsTJunction = false
         window?.invalidateCursorRects(for: self)
         updateCursor()
         needsDisplay = true
@@ -2168,7 +3399,39 @@ public final class CircuitCanvasNSView: NSView {
             menu.addItem(withTitle: "Duplicate", action: #selector(ctxDuplicate), keyEquivalent: "").target = self
             menu.addItem(.separator())
         }
-        if !selection.isEmpty {
+        if !selection.wireIDs.isEmpty {
+            let selectedWires = document.wires.filter { selection.wireIDs.contains($0.id) }
+            let hasWaypoints = selectedWires.contains { !$0.waypoints.isEmpty }
+            let resetItem = menu.addItem(withTitle: "Reset Route (Clear Waypoints)", action: #selector(ctxResetWireRoute), keyEquivalent: "")
+            resetItem.target = self
+            resetItem.isEnabled = hasWaypoints
+
+            let styleItem = NSMenuItem(title: "Change Routing Style", action: nil, keyEquivalent: "")
+            let styleSubmenu = NSMenu()
+            let currentStyle = selectedWires.count == 1 ? selectedWires[0].routingStyle : nil
+            for style in WireRoutingStyle.allCases {
+                let title: String
+                switch style {
+                case .orthogonal: title = "Orthogonal"
+                case .jumperCurved: title = "Jumper"
+                case .straight: title = "Straight"
+                }
+                let item = styleSubmenu.addItem(withTitle: title, action: #selector(ctxSetWireRoutingStyle(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = style.rawValue
+                if currentStyle == style {
+                    item.state = .on
+                }
+            }
+            styleItem.submenu = styleSubmenu
+            menu.addItem(styleItem)
+
+            let deleteWireTitle = selection.wireIDs.count == 1 ? "Delete Wire" : "Delete Wires"
+            let delWireItem = menu.addItem(withTitle: deleteWireTitle, action: #selector(ctxDeleteSelectedWires), keyEquivalent: "")
+            delWireItem.target = self
+            menu.addItem(.separator())
+        }
+        if !selection.isEmpty && (selection.wireIDs.isEmpty || !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty) {
             menu.addItem(withTitle: "Delete Selection", action: #selector(ctxDelete), keyEquivalent: "").target = self
             menu.addItem(.separator())
         }
@@ -2181,6 +3444,50 @@ public final class CircuitCanvasNSView: NSView {
     @objc private func ctxRotateCCW() { rotateSelectedComponents(clockwise: false) }
     @objc private func ctxDuplicate() { duplicateSelection() }
     @objc private func ctxDelete() { deleteSelection() }
+    @objc private func ctxResetWireRoute() {
+        guard !selection.wireIDs.isEmpty else { return }
+        var updated = document
+        var changed = false
+        for i in updated.wires.indices where selection.wireIDs.contains(updated.wires[i].id) {
+            if !updated.wires[i].waypoints.isEmpty {
+                updated.wires[i].waypoints.removeAll()
+                changed = true
+            }
+        }
+        if changed {
+            document = updated
+            callbacks.onDocumentChange(updated, true)
+        }
+    }
+    @objc private func ctxSetWireRoutingStyle(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let style = WireRoutingStyle(rawValue: raw),
+              !selection.wireIDs.isEmpty else {
+            return
+        }
+        var updated = document
+        var changed = false
+        for i in updated.wires.indices where selection.wireIDs.contains(updated.wires[i].id) {
+            if updated.wires[i].routingStyle != style {
+                updated.wires[i].routingStyle = style
+                changed = true
+            }
+        }
+        if changed {
+            document = updated
+            callbacks.onDocumentChange(updated, true)
+        }
+    }
+    @objc private func ctxDeleteSelectedWires() {
+        guard !selection.wireIDs.isEmpty else { return }
+        var updated = document
+        updated.removeWires(ids: selection.wireIDs)
+        var newSel = selection
+        newSel.wireIDs.removeAll()
+        document = updated
+        setSelection(newSel)
+        callbacks.onDocumentChange(updated, true)
+    }
     @objc private func ctxZoomToFit() { zoomToFit() }
     @objc private func ctxResetZoom() { resetZoom() }
 }

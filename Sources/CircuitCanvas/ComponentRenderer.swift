@@ -2500,6 +2500,251 @@ public enum ComponentRenderer {
         ctx.restoreGState()
     }
 
+    // MARK: - Multimeter Probe Rendering
+
+    public static func drawProbeTargetRing(
+        at point: CGPoint,
+        isRed: Bool,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        let primary = isRed
+            ? CGColor(red: 1.0, green: 0.231, blue: 0.188, alpha: 1.0) // #FF3B30
+            : CGColor(red: 0.173, green: 0.173, blue: 0.180, alpha: 1.0) // #2C2C2E
+        let haloColor = isRed
+            ? primary.copy(alpha: 0.26) ?? primary
+            : (theme.isDark ? CGColor(red: 0.82, green: 0.84, blue: 0.88, alpha: 0.30) : primary.copy(alpha: 0.20) ?? primary)
+        let ringColor = isRed
+            ? primary
+            : (theme.isDark ? CGColor(red: 0.85, green: 0.87, blue: 0.91, alpha: 0.95) : primary)
+
+        ctx.saveGState()
+
+        // Outer translucent halo
+        let glowR: CGFloat = 13.0
+        ctx.setFillColor(haloColor)
+        ctx.fillEllipse(in: CGRect(x: point.x - glowR, y: point.y - glowR, width: glowR * 2, height: glowR * 2))
+
+        // Crisp target ring
+        let ringR: CGFloat = 9.0
+        if !isRed && theme.isDark {
+            ctx.setStrokeColor(primary)
+            ctx.setLineWidth(4.2)
+            ctx.strokeEllipse(in: CGRect(x: point.x - ringR, y: point.y - ringR, width: ringR * 2, height: ringR * 2))
+        }
+        ctx.setStrokeColor(ringColor)
+        ctx.setLineWidth(2.2)
+        ctx.strokeEllipse(in: CGRect(x: point.x - ringR, y: point.y - ringR, width: ringR * 2, height: ringR * 2))
+
+        // Precision crosshair ticks
+        let tickIn: CGFloat = 10.5
+        let tickOut: CGFloat = 14.5
+        ctx.setLineWidth(1.5)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: point.x - tickOut, y: point.y)); ctx.addLine(to: CGPoint(x: point.x - tickIn, y: point.y))
+        ctx.move(to: CGPoint(x: point.x + tickIn, y: point.y)); ctx.addLine(to: CGPoint(x: point.x + tickOut, y: point.y))
+        ctx.move(to: CGPoint(x: point.x, y: point.y - tickOut)); ctx.addLine(to: CGPoint(x: point.x, y: point.y - tickIn))
+        ctx.move(to: CGPoint(x: point.x, y: point.y + tickIn)); ctx.addLine(to: CGPoint(x: point.x, y: point.y + tickOut))
+        ctx.strokePath()
+
+        // Center contact dot
+        let dotR: CGFloat = 2.4
+        ctx.setFillColor(ringColor)
+        ctx.fillEllipse(in: CGRect(x: point.x - dotR, y: point.y - dotR, width: dotR * 2, height: dotR * 2))
+
+        // Small polarity badge (+ / −) near top-right of ring
+        let badgeCenter = CGPoint(x: point.x + 12.0, y: point.y - 12.0)
+        let badgeR: CGFloat = 6.5
+        ctx.setFillColor(primary)
+        ctx.fillEllipse(in: CGRect(x: badgeCenter.x - badgeR, y: badgeCenter.y - badgeR, width: badgeR * 2, height: badgeR * 2))
+        ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.90))
+        ctx.setLineWidth(1.1)
+        ctx.strokeEllipse(in: CGRect(x: badgeCenter.x - badgeR, y: badgeCenter.y - badgeR, width: badgeR * 2, height: badgeR * 2))
+        drawText(
+            isRed ? "+" : "−",
+            at: badgeCenter,
+            font: cachedSystemFont(size: 10.0, weight: .heavy),
+            color: CGColor(red: 1, green: 1, blue: 1, alpha: 1),
+            in: ctx
+        )
+
+        ctx.restoreGState()
+    }
+
+    /// Draws an authentic physical multimeter probe needle + color-coded insulated handle
+    /// whose needle tip touches `point` accurately.
+    public static func drawMultimeterProbe(
+        at point: CGPoint,
+        isRed: Bool,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        let bodyBase = isRed
+            ? CGColor(red: 1.0, green: 0.231, blue: 0.188, alpha: 1.0) // #FF3B30
+            : CGColor(red: 0.173, green: 0.173, blue: 0.180, alpha: 1.0) // #2C2C2E
+        let bodyDark = isRed
+            ? CGColor(red: 0.72, green: 0.11, blue: 0.09, alpha: 1.0)
+            : CGColor(red: 0.09, green: 0.09, blue: 0.10, alpha: 1.0)
+        let bodyHighlight = isRed
+            ? CGColor(red: 1.0, green: 0.56, blue: 0.52, alpha: 0.55)
+            : CGColor(red: 0.56, green: 0.58, blue: 0.64, alpha: 0.38)
+        let rimStroke = isRed
+            ? CGColor(red: 0.58, green: 0.08, blue: 0.07, alpha: 0.90)
+            : (theme.isDark
+                ? CGColor(red: 0.68, green: 0.71, blue: 0.77, alpha: 0.85)
+                : CGColor(red: 0.08, green: 0.08, blue: 0.10, alpha: 0.90))
+
+        // Fan Red (+) up-right and Black (−) up-left so probes on adjacent pins never collide
+        let angle: CGFloat = isRed ? (-54.0 * .pi / 180.0) : (-126.0 * .pi / 180.0)
+        let badgeLocalX: CGFloat = 35.0
+        let badgeWorld = CGPoint(
+            x: point.x + cos(angle) * badgeLocalX,
+            y: point.y + sin(angle) * badgeLocalX
+        )
+
+        ctx.saveGState()
+
+        // Contact ring anchored right on the electrical point
+        let contactR: CGFloat = 5.2
+        ctx.setFillColor(bodyBase.copy(alpha: 0.25) ?? bodyBase)
+        ctx.fillEllipse(in: CGRect(x: point.x - contactR, y: point.y - contactR, width: contactR * 2, height: contactR * 2))
+        ctx.setStrokeColor(isRed ? bodyBase : (theme.isDark ? CGColor(red: 0.88, green: 0.90, blue: 0.94, alpha: 0.95) : bodyBase))
+        ctx.setLineWidth(1.5)
+        ctx.strokeEllipse(in: CGRect(x: point.x - 3.6, y: point.y - 3.6, width: 7.2, height: 7.2))
+
+        // Transform so +X runs along the probe shaft away from the tip at (0, 0)
+        ctx.saveGState()
+        ctx.translateBy(x: point.x, y: point.y)
+        ctx.rotate(by: angle)
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: 2),
+            blur: 5,
+            color: CGColor(red: 0, green: 0, blue: 0, alpha: theme.isDark ? 0.50 : 0.28)
+        )
+
+        // 1. Stainless-steel needle shaft (0 -> 16 pt)
+        let needle = CGMutablePath()
+        needle.move(to: .zero)
+        needle.addLine(to: CGPoint(x: 16.5, y: -1.7))
+        needle.addLine(to: CGPoint(x: 16.5, y: 1.7))
+        needle.closeSubpath()
+        ctx.addPath(needle)
+        ctx.setFillColor(CGColor(red: 0.84, green: 0.87, blue: 0.91, alpha: 1.0))
+        ctx.fillPath()
+        ctx.addPath(needle)
+        ctx.setStrokeColor(CGColor(red: 0.36, green: 0.40, blue: 0.46, alpha: 0.90))
+        ctx.setLineWidth(0.7)
+        ctx.strokePath()
+
+        // Specular line along needle
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.85))
+        ctx.setLineWidth(0.75)
+        ctx.move(to: CGPoint(x: 2.0, y: -0.35))
+        ctx.addLine(to: CGPoint(x: 15.5, y: -0.8))
+        ctx.strokePath()
+
+        // 2. Insulator nose cone & flared finger guard (16 -> 22.5 pt)
+        let guardPath = CGMutablePath()
+        guardPath.move(to: CGPoint(x: 15.8, y: -3.2))
+        guardPath.addLine(to: CGPoint(x: 19.6, y: -4.2))
+        guardPath.addLine(to: CGPoint(x: 20.4, y: -7.8))
+        guardPath.addLine(to: CGPoint(x: 23.0, y: -7.8))
+        guardPath.addLine(to: CGPoint(x: 23.8, y: -5.4))
+        guardPath.addLine(to: CGPoint(x: 23.8, y: 5.4))
+        guardPath.addLine(to: CGPoint(x: 23.0, y: 7.8))
+        guardPath.addLine(to: CGPoint(x: 20.4, y: 7.8))
+        guardPath.addLine(to: CGPoint(x: 19.6, y: 4.2))
+        guardPath.addLine(to: CGPoint(x: 15.8, y: 3.2))
+        guardPath.closeSubpath()
+        ctx.addPath(guardPath)
+        ctx.setFillColor(bodyDark)
+        ctx.fillPath()
+        ctx.addPath(guardPath)
+        ctx.setStrokeColor(rimStroke)
+        ctx.setLineWidth(0.9)
+        ctx.strokePath()
+
+        // 3. Insulated ergonomic handle barrel (23 -> 52 pt)
+        let handleRect = CGRect(x: 22.8, y: -6.2, width: 28.5, height: 12.4)
+        let handlePath = CGPath(roundedRect: handleRect, cornerWidth: 3.2, cornerHeight: 3.2, transform: nil)
+        ctx.addPath(handlePath)
+        ctx.setFillColor(bodyBase)
+        ctx.fillPath()
+
+        // Subtle cylindrical shading & top specular highlight
+        let shadeRect = CGRect(x: 23.5, y: 1.8, width: 27.0, height: 3.8)
+        ctx.addPath(CGPath(roundedRect: shadeRect, cornerWidth: 1.8, cornerHeight: 1.8, transform: nil))
+        ctx.setFillColor(bodyDark.copy(alpha: 0.45) ?? bodyDark)
+        ctx.fillPath()
+
+        let hiRect = CGRect(x: 24.0, y: -4.8, width: 26.0, height: 2.3)
+        ctx.addPath(CGPath(roundedRect: hiRect, cornerWidth: 1.1, cornerHeight: 1.1, transform: nil))
+        ctx.setFillColor(bodyHighlight)
+        ctx.fillPath()
+
+        // Tactile grip ribs near finger guard & tail
+        ctx.setStrokeColor(bodyDark.copy(alpha: 0.65) ?? bodyDark)
+        ctx.setLineWidth(1.0)
+        for rx: CGFloat in [26.0, 28.4, 44.6, 47.0] {
+            ctx.move(to: CGPoint(x: rx, y: -5.6))
+            ctx.addLine(to: CGPoint(x: rx, y: 5.6))
+        }
+        ctx.strokePath()
+
+        // Crisp barrel outline
+        ctx.addPath(handlePath)
+        ctx.setStrokeColor(rimStroke)
+        ctx.setLineWidth(1.0)
+        ctx.strokePath()
+
+        // 4. Tail strain-relief boot (51 -> 58 pt)
+        let bootPath = CGMutablePath()
+        bootPath.move(to: CGPoint(x: 50.8, y: -4.2))
+        bootPath.addLine(to: CGPoint(x: 57.5, y: -2.4))
+        bootPath.addLine(to: CGPoint(x: 57.5, y: 2.4))
+        bootPath.addLine(to: CGPoint(x: 50.8, y: 4.2))
+        bootPath.closeSubpath()
+        ctx.addPath(bootPath)
+        ctx.setFillColor(bodyDark)
+        ctx.fillPath()
+        ctx.addPath(bootPath)
+        ctx.setStrokeColor(rimStroke)
+        ctx.setLineWidth(0.8)
+        ctx.strokePath()
+
+        // Short trailing insulated lead stub
+        ctx.setStrokeColor(bodyBase)
+        ctx.setLineWidth(2.1)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: 57.5, y: 0))
+        ctx.addCurve(
+            to: CGPoint(x: 68.0, y: isRed ? 5.5 : -5.5),
+            control1: CGPoint(x: 61.5, y: 0),
+            control2: CGPoint(x: 64.5, y: isRed ? 4.5 : -4.5)
+        )
+        ctx.strokePath()
+
+        ctx.restoreGState()
+
+        // 5. Upright high-contrast polarity emblem (+ / −) on handle center
+        let emblemR: CGFloat = 5.6
+        ctx.setFillColor(bodyDark.copy(alpha: 0.85) ?? bodyDark)
+        ctx.fillEllipse(in: CGRect(x: badgeWorld.x - emblemR, y: badgeWorld.y - emblemR, width: emblemR * 2, height: emblemR * 2))
+        ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.88))
+        ctx.setLineWidth(0.9)
+        ctx.strokeEllipse(in: CGRect(x: badgeWorld.x - emblemR, y: badgeWorld.y - emblemR, width: emblemR * 2, height: emblemR * 2))
+        drawText(
+            isRed ? "+" : "−",
+            at: badgeWorld,
+            font: cachedSystemFont(size: 10.5, weight: .heavy),
+            color: CGColor(red: 1, green: 1, blue: 1, alpha: 1),
+            in: ctx
+        )
+
+        ctx.restoreGState()
+    }
+
     // MARK: - Wire Rendering
 
     public static func drawWire(
@@ -2662,5 +2907,72 @@ public enum ComponentRenderer {
             d += spacing
         }
         return out
+    }
+
+    // MARK: - Solder Junction Dots
+
+    /// Draws crisp solder junction dots at every `GridPoint` where 3 or more wire endpoints meet.
+    public static func drawSolderJunctionDots(
+        for document: CircuitDocument,
+        nodeVoltages: [GridPoint: Double] = [:],
+        showVoltageColors: Bool = false,
+        wireThickness: CGFloat = 2.6,
+        isSimulating: Bool = false,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        var counts: [GridPoint: Int] = [:]
+        var colorVotes: [GridPoint: [WireColor: Int]] = [:]
+
+        for wire in document.wires {
+            let endpoints = [wire.start, wire.end]
+            for ep in endpoints {
+                guard let gp = document.worldPosition(for: ep) else { continue }
+                counts[gp, default: 0] += 1
+                colorVotes[gp, default: [:]][wire.color, default: 0] += 1
+            }
+        }
+
+        let radius = max(4.2, min(9.0, wireThickness * 1.48))
+        for (gp, count) in counts where count >= 3 {
+            let fillColor: CGColor
+            if isSimulating && showVoltageColors, let v = nodeVoltages[gp] {
+                fillColor = theme.voltageColor(for: v)
+            } else if let dominant = colorVotes[gp]?.max(by: { $0.value < $1.value })?.key {
+                fillColor = theme.color(for: dominant)
+            } else {
+                fillColor = theme.textPrimary
+            }
+            drawSolderJunctionDot(
+                at: gp.toCanvasPoint(),
+                color: fillColor,
+                radius: radius,
+                theme: theme,
+                in: ctx
+            )
+        }
+    }
+
+    /// Draws a single crisp solder junction dot with a subtle separating ring.
+    public static func drawSolderJunctionDot(
+        at center: CGPoint,
+        color: CGColor,
+        radius: CGFloat = 4.4,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        let dotRect = CGRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        )
+        ctx.saveGState()
+        ctx.setFillColor(color)
+        ctx.fillEllipse(in: dotRect)
+        ctx.setStrokeColor(theme.canvasBackground.copy(alpha: 0.92) ?? theme.canvasBackground)
+        ctx.setLineWidth(1.1)
+        ctx.strokeEllipse(in: dotRect)
+        ctx.restoreGState()
     }
 }
