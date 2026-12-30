@@ -369,15 +369,15 @@ final class LaunchHeroLockupView: UIView {
         accentTraceRule.translatesAutoresizingMaskIntoConstraints = false
 
         contentStack.addArrangedSubview(appIconView)
-        contentStack.setCustomSpacing(12, after: appIconView)
+        contentStack.setCustomSpacing(10, after: appIconView)
         contentStack.addArrangedSubview(titleRow)
         contentStack.setCustomSpacing(6, after: titleRow)
         contentStack.addArrangedSubview(taglineLabel)
         contentStack.setCustomSpacing(10, after: taglineLabel)
         contentStack.addArrangedSubview(accentTraceRule)
 
-        let iconW = appIconView.widthAnchor.constraint(equalToConstant: 64)
-        let iconH = appIconView.heightAnchor.constraint(equalToConstant: 64)
+        let iconW = appIconView.widthAnchor.constraint(equalToConstant: 56)
+        let iconH = appIconView.heightAnchor.constraint(equalToConstant: 56)
         iconWidthConstraint = iconW
         iconHeightConstraint = iconH
 
@@ -410,13 +410,24 @@ final class LaunchHeroLockupView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// The launch screen leaves this view at its top-left corner, so it places itself.
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        guard let superview else { return }
+        NSLayoutConstraint.activate([
+            centerXAnchor.constraint(equalTo: superview.centerXAnchor),
+            topAnchor.constraint(equalTo: superview.safeAreaLayoutGuide.topAnchor, constant: 4)
+        ])
+    }
+
     private func applyAppearanceAndMetrics() {
         let isDark = traitCollection.userInterfaceStyle == .dark
         let isRegular = traitCollection.horizontalSizeClass == .regular
 
-        let iconSize: CGFloat = isRegular ? 100 : 64
+        let iconSize: CGFloat = isRegular ? 100 : 56
         // A phone has little room above the Recents sheet.
         accentTraceRule.isHidden = !isRegular
+        taglineLabel.isHidden = !isRegular
         iconWidthConstraint?.constant = iconSize
         iconHeightConstraint?.constant = iconSize
 
