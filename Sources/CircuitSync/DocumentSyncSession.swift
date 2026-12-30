@@ -1,0 +1,609 @@
+import CircuitCore
+import CryptoKit
+import Foundation
+
+public struct SyncPeerInfo: Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var deviceName: String
+
+    public init(id: UUID, deviceName: String) {
+        self.id = id
+        self.deviceName = deviceName
+    }
+}
+
+public enum SyncSessionState: Equatable, Sendable {
+    case stopped
+    case searching
+    case connected(peers: [SyncPeerInfo])
+    case syncing
+    case error(SyncError)
+}
+
+public enum SyncResyncReason: String, Sendable {
+    case sequenceGap, digestMismatch, corruptFrame
+
+    var error: SyncError {
+        switch self {
+        case .sequenceGap: .missingFrames
+        case .digestMismatch: .divergedState
+        case .corruptFrame: .invalidPayload
+        }
+    }
+}
+
+public enum SyncSessionEvent: Equatable, Sendable {
+    case peerDiscovered(UUID)
+    case peerJoined(SyncPeerInfo)
+    case peerLeft(SyncPeerInfo)
+    case conflictResolved(SyncKey)
+    case resyncTriggered(SyncResyncReason)
+    case errorRecovered(SyncError)
+    case errorOccurred(SyncError)
+}
+
+public struct SyncDiagnostics: Equatable, Sendable {
+    public var deltasSent = 0
+    public var deltasReceived = 0
+    public var conflictsResolved = 0
+    public var resyncsTriggered = 0
+    public var corruptFramesDropped = 0
+    public var authFailures = 0
+}
+
+public struct SyncSessionConfiguration: Sendable {
+    /// How long local edits are gathered before sending. Zero sends immediately.
+    public var debounceInterval: TimeInterval = 0.02
+    public var heartbeatInterval: TimeInterval = 1
+    public var staleTimeout: TimeInterval = 5
+    public var handshakeRetryInterval: TimeInterval = 0.5
+    public var handshakeAttempts = 10
+    /// How long a missing sequence number may still arrive out of order.
+    public var gapGracePeriod: TimeInterval = 0.1
+    public var resyncRetryInterval: TimeInterval = 0.5
+    public var tombstoneTTL: TimeInterval = DocumentSyncState.defaultTombstoneTTL
+    /// Turn off to drive the session with `tick()` under a virtual clock.
+    public var usesTimers = true
+
+    public init() {}
+}
+
+/// Keeps one open document in step with the same document on nearby devices.
+@MainActor
+public final class DocumentSyncSession {
+    public let peerID: UUID
+    public let documentID: UUID?
+    public let deviceName: String
+    public var configuration: SyncSessionConfiguration
+
+    public private(set) var state: SyncSessionState = .stopped {
+        didSet { if state != oldValue { onStateChange?(state) } }
+    }
+    public private(set) var diagnostics = SyncDiagnostics()
+
+    public var onRemoteDocumentApplied: ((CircuitDocument) -> Void)?
+    public var onSyncEvent: ((SyncSessionEvent) -> Void)?
+    public var onStateChange: ((SyncSessionState) -> Void)?
+
+    public var document: CircuitDocument { merger.document }
+    public var syncState: DocumentSyncState { merger.state }
+    public var stateDigest: Data { merger.state.digest() }
+    public var peers: [SyncPeerInfo] {
+        links.values.compactMap { $0.isReady ? $0.info : nil }.sorted { $0.id.uuidString < $1.id.uuidString }
+    }
+
+    private struct Link {
+        let id: SyncConnectionID
+        let myNonce = SyncAuth.randomBytes(SyncAuth.nonceLength)
+        var peerNonce: Data?
+        var peerID: UUID?
+        var deviceName = ""
+        var key: SymmetricKey?
+        /// The peer has proven it holds the account token.
+        var verified: Bool { key != nil }
+        /// The peer has accepted our proof.
+        var accepted = false
+        var isReady = false
+        /// Set once refused; the link lingers briefly so the refusal and our proof arrive.
+        var closingSince: TimeInterval?
+
+        var sendSequence: UInt64 = 0
+        var highestReceived: UInt64 = 0
+        var missing: [UInt64: TimeInterval] = [:]
+
+        var lastReceived: TimeInterval
+        var lastHeartbeat: TimeInterval
+        var lastHandshake: TimeInterval
+        var handshakeAttempts = 1
+        var digestMismatches = 0
+        /// Set from the moment a resync is requested until the full state arrives.
+        var resync: (reason: SyncResyncReason, sentAt: TimeInterval)?
+
+        var info: SyncPeerInfo? { peerID.map { SyncPeerInfo(id: $0, deviceName: deviceName) } }
+    }
+
+    private let identity: any AccountIdentityProvider
+    private let transport: any SyncTransport
+    private let now: () -> TimeInterval
+    private var merger: DocumentSyncMerger
+    private var links: [SyncConnectionID: Link] = [:]
+    /// Peer nonces already used, by connection, to refuse replayed handshakes.
+    private var usedNonces: [Data: SyncConnectionID] = [:]
+    private var dirty: Set<SyncKey> = []
+    private var dirtySince: TimeInterval?
+    private var isRunning = false
+    private var fatalError: SyncError?
+    private var lastPrune: TimeInterval = 0
+    private var timer: Task<Void, Never>?
+    private var debounce: Task<Void, Never>?
+
+    public init(
+        document: CircuitDocument,
+        documentID: UUID? = nil,
+        transport: any SyncTransport,
+        identity: any AccountIdentityProvider = UbiquitousKVSAccountTokenProvider(),
+        peerID: UUID = UUID(),
+        deviceName: String = ProcessInfo.processInfo.hostName,
+        persistedState: DocumentSyncState? = nil,
+        configuration: SyncSessionConfiguration = SyncSessionConfiguration(),
+        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
+        var document = document
+        if let documentID { document.id = documentID }
+        self.documentID = document.id
+        self.transport = transport
+        self.identity = identity
+        self.peerID = peerID
+        self.deviceName = deviceName
+        self.configuration = configuration
+        self.now = now
+        merger = DocumentSyncMerger(document: document, peerID: peerID, persisted: persistedState)
+    }
+
+    // MARK: Lifecycle
+
+    public func start() {
+        guard !isRunning else { return }
+        fatalError = nil
+        guard let documentID else { return fail(.missingDocumentID) }
+        do {
+            _ = try identity.accountToken()
+            transport.onEvent = { [weak self] in self?.handle($0) }
+            isRunning = true
+            refreshState()
+            try transport.start(advertising: SyncAdvertisement(
+                instanceID: peerID,
+                documentHash: DocumentIdentity.advertisementHash(for: documentID)
+            ))
+        } catch {
+            isRunning = false
+            return fail(error as? SyncError ?? .transport(String(describing: error)))
+        }
+        if configuration.usesTimers {
+            timer = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard !Task.isCancelled, let self else { return }
+                    self.tick()
+                }
+            }
+        }
+    }
+
+    public func stop() {
+        flush()
+        isRunning = false
+        timer?.cancel()
+        timer = nil
+        debounce?.cancel()
+        debounce = nil
+        transport.stop()
+        transport.onEvent = nil
+        links = [:]
+        state = .stopped
+    }
+
+    private func fail(_ error: SyncError) {
+        fatalError = error
+        state = .error(error)
+        onSyncEvent?(.errorOccurred(error))
+    }
+
+    // MARK: Local edits
+
+    /// Call after every local edit. Passing a document that was just delivered by
+    /// `onRemoteDocumentApplied` sends nothing.
+    public func localDocumentDidChange(_ document: CircuitDocument) {
+        let keys = merger.applyLocal(document)
+        guard !keys.isEmpty else { return }
+        defer {
+            var expected = document
+            expected.id = merger.document.id
+            if merger.document != expected { onRemoteDocumentApplied?(merger.document) }
+        }
+        dirty.formUnion(keys)
+        if dirtySince == nil { dirtySince = now() }
+        if configuration.debounceInterval <= 0 {
+            flush()
+        } else if configuration.usesTimers, debounce == nil {
+            debounce = Task { [weak self, interval = configuration.debounceInterval] in
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled else { return }
+                self?.flush()
+            }
+        }
+    }
+
+    /// Sends pending local edits now.
+    public func flush() {
+        debounce?.cancel()
+        debounce = nil
+        dirtySince = nil
+        guard !dirty.isEmpty else { return }
+        let records = dirty.sorted().compactMap { merger.state.record(for: $0) }
+        dirty = []
+        let message = StateMessage(records: records, digest: stateDigest)
+        for id in links.keys where links[id]?.isReady == true {
+            if send(.delta, message, on: id) { diagnostics.deltasSent += 1 }
+        }
+    }
+
+    // MARK: Timers
+
+    /// Drives debouncing, handshake retries, heartbeats, stale-peer detection and resyncs.
+    public func tick() {
+        guard isRunning else { return }
+        let time = now()
+        if let dirtySince, time - dirtySince >= configuration.debounceInterval { flush() }
+
+        for id in Array(links.keys) {
+            guard var link = links[id] else { continue }
+            if let since = link.closingSince {
+                if time - since >= configuration.handshakeRetryInterval { drop(id) }
+                continue
+            }
+            if !link.isReady {
+                guard time - link.lastHandshake >= configuration.handshakeRetryInterval else { continue }
+                if link.handshakeAttempts >= configuration.handshakeAttempts {
+                    drop(id, error: .stalePeer)
+                    continue
+                }
+                link.handshakeAttempts += 1
+                link.lastHandshake = time
+                links[id] = link
+                sendHello(on: id)
+                if link.verified, let echo = link.peerNonce { send(.authOK, AuthOKMessage(echo: echo), on: id) }
+                continue
+            }
+            if time - link.lastReceived >= configuration.staleTimeout {
+                drop(id, error: .stalePeer)
+                continue
+            }
+            if time - link.lastHeartbeat >= configuration.heartbeatInterval {
+                links[id]?.lastHeartbeat = time
+                // Pending edits would make the digest look divergent to the peer.
+                flush()
+                send(.heartbeat, HeartbeatMessage(digest: stateDigest), on: id)
+            }
+            if link.missing.values.contains(where: { time - $0 >= configuration.gapGracePeriod }) {
+                links[id]?.missing = [:]
+                requestResync(on: id, reason: .sequenceGap)
+            }
+            if let resync = links[id]?.resync, time - resync.sentAt >= configuration.resyncRetryInterval {
+                links[id]?.resync = (resync.reason, time)
+                send(.resyncRequest, EmptyMessage(), on: id)
+            }
+        }
+
+        if time - lastPrune >= 60 {
+            lastPrune = time
+            merger.pruneTombstones(ttl: configuration.tombstoneTTL)
+        }
+    }
+
+    // MARK: Transport events
+
+    private func handle(_ event: SyncTransportEvent) {
+        guard isRunning else { return }
+        switch event {
+        case .peerDiscovered(let id):
+            onSyncEvent?(.peerDiscovered(id))
+        case .connected(let id):
+            let time = now()
+            links[id] = Link(id: id, lastReceived: time, lastHeartbeat: time, lastHandshake: time)
+            sendHello(on: id)
+        case .disconnected(let id):
+            remove(id)
+        case .received(let id, let data):
+            guard let link = links[id], link.closingSince == nil else { return }
+            do { try receive(data, on: id) }
+            catch { dropFrame(error as? SyncError ?? .invalidPayload, on: id) }
+        case .failed(let error):
+            onSyncEvent?(.errorOccurred(error))
+        }
+    }
+
+    private func dropFrame(_ error: SyncError, on id: SyncConnectionID) {
+        diagnostics.corruptFramesDropped += 1
+        onSyncEvent?(.errorOccurred(error))
+        if links[id]?.isReady == true { requestResync(on: id, reason: .corruptFrame) }
+    }
+
+    private func drop(_ id: SyncConnectionID, error: SyncError? = nil) {
+        guard links[id] != nil else { return }
+        transport.disconnect(id)
+        if let error { onSyncEvent?(.errorOccurred(error)) }
+        remove(id)
+    }
+
+    private func remove(_ id: SyncConnectionID) {
+        guard let link = links.removeValue(forKey: id) else { return }
+        if link.isReady, let info = link.info { onSyncEvent?(.peerLeft(info)) }
+        refreshState()
+    }
+
+    private func refreshState() {
+        guard isRunning else { return }
+        if links.values.contains(where: { $0.isReady && $0.resync != nil }) {
+            state = .syncing
+        } else {
+            let peers = peers
+            state = peers.isEmpty ? .searching : .connected(peers: peers)
+        }
+    }
+
+    // MARK: Sending
+
+    private func sendHello(on id: SyncConnectionID) {
+        guard let link = links[id], let documentID else { return }
+        send(.hello, HelloMessage(
+            peerID: peerID, deviceName: deviceName,
+            documentHash: DocumentIdentity.advertisementHash(for: documentID),
+            nonce: link.myNonce
+        ), on: id)
+    }
+
+    @discardableResult
+    private func send(_ type: SyncMessageType, _ message: some Encodable, on id: SyncConnectionID) -> Bool {
+        guard var link = links[id] else { return false }
+        do {
+            var payload = try SyncCoding.encode(message)
+            var sequence: UInt64 = 0
+            if type.isSealed {
+                guard let key = link.key, let remote = link.peerID else { return false }
+                link.sendSequence += 1
+                sequence = link.sendSequence
+                links[id] = link
+                let sealed = try AES.GCM.seal(
+                    payload, using: key,
+                    authenticating: Self.associatedData(type, sequence, from: peerID, to: remote)
+                )
+                guard let combined = sealed.combined else { throw SyncError.invalidPayload }
+                payload = combined
+            }
+            transport.send(try SyncFrame(type: type, sequence: sequence, payload: payload).encoded(), to: id)
+            return true
+        } catch {
+            onSyncEvent?(.errorOccurred(error as? SyncError ?? .invalidPayload))
+            return false
+        }
+    }
+
+    private static func associatedData(_ type: SyncMessageType, _ sequence: UInt64, from: UUID, to: UUID) -> Data {
+        var data = Data([type.rawValue])
+        data.appendBigEndian(sequence)
+        data.append(Data("\(from.uuidString)>\(to.uuidString)".utf8))
+        return data
+    }
+
+    private func requestResync(on id: SyncConnectionID, reason: SyncResyncReason) {
+        guard links[id]?.isReady == true, links[id]?.resync == nil else { return }
+        links[id]?.resync = (reason, now())
+        diagnostics.resyncsTriggered += 1
+        onSyncEvent?(.resyncTriggered(reason))
+        send(.resyncRequest, EmptyMessage(), on: id)
+        refreshState()
+    }
+
+    private func sendFullState(on id: SyncConnectionID, isReply: Bool) {
+        send(.fullState, StateMessage(records: merger.state.sortedRecords(), digest: stateDigest, isReply: isReply), on: id)
+    }
+
+    // MARK: Receiving
+
+    private func receive(_ data: Data, on id: SyncConnectionID) throws {
+        let frame = try SyncFrame.decode(data)
+        switch frame.type {
+        case .hello:
+            try receiveHello(SyncCoding.decode(HelloMessage.self, from: frame.payload), on: id)
+        case .challenge:
+            try receiveChallenge(SyncCoding.decode(ChallengeMessage.self, from: frame.payload), on: id)
+        case .authOK:
+            let message = try SyncCoding.decode(AuthOKMessage.self, from: frame.payload)
+            guard message.echo == links[id]?.myNonce else { return }
+            links[id]?.accepted = true
+            links[id]?.lastReceived = now()
+            becomeReadyIfPossible(id)
+        case .authReject:
+            let message = try SyncCoding.decode(AuthRejectMessage.self, from: frame.payload)
+            // Unauthenticated, so it cannot be allowed to end an established connection.
+            guard links[id]?.isReady == false else { return }
+            drop(id, error: message.reason == .wrongDocument
+                 ? .documentMismatch : .authenticationFailed("rejected by peer"))
+        default:
+            try receiveSealed(frame, on: id)
+        }
+    }
+
+    private func receiveHello(_ hello: HelloMessage, on id: SyncConnectionID) throws {
+        guard let link = links[id], let documentID else { return }
+        guard hello.peerID != peerID else { return drop(id) }
+        guard hello.nonce.count == SyncAuth.nonceLength else { throw SyncError.invalidPayload }
+        guard hello.documentHash == DocumentIdentity.advertisementHash(for: documentID) else {
+            return refuse(id, .wrongDocument, error: .documentMismatch)
+        }
+        if let owner = usedNonces[hello.nonce], owner != id {
+            return reject(id, "replayed nonce")
+        }
+        // A connection's handshake parameters never change once seen.
+        if let known = link.peerNonce, known != hello.nonce { return }
+        if usedNonces.count >= 4096 { usedNonces = [:] }
+        usedNonces[hello.nonce] = id
+        links[id]?.peerNonce = hello.nonce
+        links[id]?.peerID = hello.peerID
+        links[id]?.deviceName = hello.deviceName
+        links[id]?.lastReceived = now()
+
+        let token = try identity.accountToken()
+        send(.challenge, ChallengeMessage(
+            peerID: peerID, deviceName: deviceName, echo: hello.nonce, nonce: link.myNonce,
+            proof: SyncAuth.proof(
+                token: token, documentID: documentID,
+                verifierNonce: hello.nonce, proverNonce: link.myNonce,
+                proverID: peerID, verifierID: hello.peerID)
+        ), on: id)
+        if link.isReady { send(.authOK, AuthOKMessage(echo: hello.nonce), on: id) }
+    }
+
+    private func receiveChallenge(_ challenge: ChallengeMessage, on id: SyncConnectionID) throws {
+        guard let link = links[id], let documentID else { return }
+        guard challenge.peerID != peerID else { return drop(id) }
+        guard challenge.echo == link.myNonce else { return reject(id, "stale challenge") }
+        if let owner = usedNonces[challenge.nonce], owner != id { return reject(id, "replayed nonce") }
+        if let known = link.peerNonce, known != challenge.nonce { return }
+        let token = try identity.accountToken()
+        guard SyncAuth.verify(
+            challenge.proof, token: token, documentID: documentID,
+            verifierNonce: link.myNonce, proverNonce: challenge.nonce,
+            proverID: challenge.peerID, verifierID: peerID
+        ) else { return reject(id, "account token mismatch") }
+
+        usedNonces[challenge.nonce] = id
+        links[id]?.peerNonce = challenge.nonce
+        links[id]?.peerID = challenge.peerID
+        links[id]?.deviceName = challenge.deviceName
+        links[id]?.key = SyncAuth.sessionKey(token: token, documentID: documentID, nonces: (link.myNonce, challenge.nonce))
+        links[id]?.lastReceived = now()
+        send(.authOK, AuthOKMessage(echo: challenge.nonce), on: id)
+        becomeReadyIfPossible(id)
+    }
+
+    private func reject(_ id: SyncConnectionID, _ reason: String) {
+        diagnostics.authFailures += 1
+        refuse(id, .authentication, error: .authenticationFailed(reason))
+    }
+
+    private func refuse(_ id: SyncConnectionID, _ reason: AuthRejectMessage.Reason, error: SyncError) {
+        onSyncEvent?(.errorOccurred(error))
+        // A stray handshake message does not end a connection that already authenticated.
+        guard links[id]?.isReady == false else { return }
+        send(.authReject, AuthRejectMessage(reason: reason), on: id)
+        links[id]?.closingSince = now()
+    }
+
+    private func becomeReadyIfPossible(_ id: SyncConnectionID) {
+        guard let link = links[id], link.verified, link.accepted, !link.isReady, let info = link.info else { return }
+        // A reconnect can arrive before the old connection is noticed to be gone.
+        for other in links.values where other.id != id && other.isReady && other.peerID == info.id {
+            drop(other.id)
+        }
+        links[id]?.isReady = true
+        links[id]?.lastHeartbeat = now()
+        onSyncEvent?(.peerJoined(info))
+        refreshState()
+        sendFullState(on: id, isReply: false)
+    }
+
+    private func receiveSealed(_ frame: SyncFrame, on id: SyncConnectionID) throws {
+        // Data can overtake the handshake; anything missed is recovered by the full state.
+        guard let link = links[id], let key = link.key, let remote = link.peerID else { return }
+        let payload: Data
+        do {
+            payload = try AES.GCM.open(
+                AES.GCM.SealedBox(combined: frame.payload), using: key,
+                authenticating: Self.associatedData(frame.type, frame.sequence, from: remote, to: peerID))
+        } catch {
+            throw SyncError.decryptionFailed
+        }
+
+        guard accept(sequence: frame.sequence, on: id) else { return }
+        links[id]?.lastReceived = now()
+        // Only a peer that accepted our proof sends sealed data.
+        links[id]?.accepted = true
+        becomeReadyIfPossible(id)
+
+        switch frame.type {
+        case .delta:
+            let message = try SyncCoding.decode(StateMessage.self, from: payload)
+            diagnostics.deltasReceived += 1
+            apply(message.records)
+            send(.ack, AckMessage(sequence: frame.sequence), on: id)
+        case .fullState:
+            let message = try SyncCoding.decode(StateMessage.self, from: payload)
+            apply(message.records)
+            if let resync = links[id]?.resync {
+                links[id]?.resync = nil
+                onSyncEvent?(.errorRecovered(resync.reason.error))
+                refreshState()
+            }
+            links[id]?.missing = [:]
+            links[id]?.digestMismatches = 0
+            if !message.isReply, stateDigest != message.digest { sendFullState(on: id, isReply: true) }
+        case .resyncRequest:
+            flush()
+            sendFullState(on: id, isReply: false)
+        case .heartbeat:
+            let message = try SyncCoding.decode(HeartbeatMessage.self, from: payload)
+            if message.digest == stateDigest {
+                links[id]?.digestMismatches = 0
+            } else {
+                links[id]?.digestMismatches += 1
+                // One mismatch is normal while a delta is still in flight.
+                if (links[id]?.digestMismatches ?? 0) >= 2 {
+                    links[id]?.digestMismatches = 0
+                    requestResync(on: id, reason: .digestMismatch)
+                }
+            }
+        case .ack:
+            _ = try SyncCoding.decode(AckMessage.self, from: payload)
+        case .error:
+            onSyncEvent?(.errorOccurred(.transport("peer reported an error")))
+        case .hello, .challenge, .authOK, .authReject:
+            break
+        }
+    }
+
+    /// Refuses replayed sequence numbers and notes the ones skipped over.
+    private func accept(sequence: UInt64, on id: SyncConnectionID) -> Bool {
+        guard var link = links[id] else { return false }
+        if sequence > link.highestReceived {
+            let gap = sequence - link.highestReceived - 1
+            if gap > 0 {
+                if gap <= 256 {
+                    for missing in (link.highestReceived + 1)..<sequence { link.missing[missing] = now() }
+                } else {
+                    link.missing[sequence - 1] = -.infinity
+                }
+            }
+            link.highestReceived = sequence
+        } else if link.missing.removeValue(forKey: sequence) == nil {
+            return false
+        }
+        links[id] = link
+        return true
+    }
+
+    private func apply(_ records: [SyncRecord]) {
+        let before = merger.document
+        let result = merger.merge(records)
+        if result.rejected > 0 {
+            diagnostics.corruptFramesDropped += 1
+            onSyncEvent?(.errorOccurred(.invalidPayload))
+        }
+        for key in result.conflicts {
+            diagnostics.conflictsResolved += 1
+            onSyncEvent?(.conflictResolved(key))
+        }
+        if merger.document != before { onRemoteDocumentApplied?(merger.document) }
+    }
+}
