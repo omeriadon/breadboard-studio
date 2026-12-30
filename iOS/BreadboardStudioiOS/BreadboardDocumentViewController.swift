@@ -1,0 +1,404 @@
+import CircuitCore
+import Combine
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+@available(iOS 18.0, *)
+extension UIDocument.CreationIntent {
+    static let newCircuit = UIDocument.CreationIntent("com.breadboardstudio.intent.newCircuit")
+    static let fromTemplate = UIDocument.CreationIntent("com.breadboardstudio.intent.fromTemplate")
+}
+
+/// Native iOS 18+ / 26+ / 27+ `UIDocumentViewController` root for Breadboard Studio.
+/// Presents Apple's Pages/Keynote/Freeform-style launch experience (`launchOptions` +
+/// `UIDocumentBrowserViewController`), and embeds `AdaptiveWorkspaceView` with full native
+/// `UINavigationBar` document title menu (Rename, Move, Duplicate, Export, Share, Print)
+/// when a `.breadboard` circuit is open.
+@MainActor
+final class BreadboardDocumentViewController: UIDocumentViewController {
+    private lazy var browser: UIDocumentBrowserViewController = {
+        let browser = UIDocumentBrowserViewController(forOpening: [.breadboard])
+        browser.allowsDocumentCreation = true
+        browser.allowsPickingMultipleItems = false
+        browser.delegate = self
+        return browser
+    }()
+    private var workspaceHost: UIHostingController<AdaptiveWorkspaceView>?
+    private var editorModel: EditorModel?
+    private var settingsObserver: AnyCancellable?
+    private var hasPresentedLegacyBrowser = false
+    private var hasConfiguredLaunchOptions = false
+
+    override var document: UIDocument? {
+        didSet {
+            if oldValue !== document {
+                teardownActiveWorkspace()
+            }
+        }
+    }
+
+    override init(document: UIDocument? = nil) {
+        super.init(document: document)
+        configureLaunchOptionsIfNeeded()
+    }
+
+    override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+        configureLaunchOptionsIfNeeded()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // MARK: - Lifecycle
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        observeThemePreference()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if #unavailable(iOS 18.0), document == nil, !hasPresentedLegacyBrowser, presentedViewController == nil {
+            hasPresentedLegacyBrowser = true
+            browser.modalPresentationStyle = .fullScreen
+            present(browser, animated: false)
+        }
+    }
+
+    // MARK: - Launch Options (iOS 18+ / 27+)
+
+    private func configureLaunchOptionsIfNeeded() {
+        guard !hasConfiguredLaunchOptions else { return }
+        hasConfiguredLaunchOptions = true
+        guard #available(iOS 18.0, *) else { return }
+
+        let options = UIDocumentViewController.LaunchOptions()
+
+        // Clear the plain default title/subtitle so our custom-crafted hero lockup
+        // (app icon + gradient display title + SF Mono STUDIO badge + tagline) owns the hero space.
+        options.title = ""
+        if #available(iOS 27.0, *) {
+            options.subtitle = nil
+        }
+
+        options.browserViewController = browser
+
+        let newCircuitAction = UIDocumentViewController.LaunchOptions.createDocumentAction(withIntent: .newCircuit)
+        newCircuitAction.title = "New Circuit"
+        options.primaryAction = newCircuitAction
+
+        let templatesAction = UIDocumentViewController.LaunchOptions.createDocumentAction(withIntent: .fromTemplate)
+        templatesAction.title = "Starter Templates"
+        options.secondaryAction = templatesAction
+
+        var backgroundConfig = UIBackgroundConfiguration.clear()
+        backgroundConfig.customView = LaunchBlueprintBackgroundView()
+        options.background = backgroundConfig
+
+        options.foregroundAccessoryView = LaunchHeroLockupView()
+
+        self.launchOptions = options
+    }
+
+    private func observeThemePreference() {
+        applyThemePreference()
+        settingsObserver = StudioSettings.shared.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.applyThemePreference()
+            }
+    }
+
+    private func applyThemePreference() {
+        let style: UIUserInterfaceStyle = switch StudioSettings.shared.effectiveTheme {
+        case .system: .unspecified
+        case .dark: .dark
+        case .light: .light
+        }
+        overrideUserInterfaceStyle = style
+        navigationController?.overrideUserInterfaceStyle = style
+    }
+
+    // MARK: - Document Lifecycle
+
+    override func documentDidOpen() {
+        super.documentDidOpen()
+        guard let breadboardDoc = document as? BreadboardUIDocument else { return }
+
+        teardownActiveWorkspace()
+
+        let model = EditorModel(file: breadboardDoc)
+        breadboardDoc.onStateChange = { [weak self, weak breadboardDoc] state in
+            guard let self, let breadboardDoc else { return }
+            if state.contains(.inConflict) {
+                breadboardDoc.resolveConflictsKeepingCurrent()
+            }
+            self.refreshDocumentNavigationItem()
+        }
+
+        let workspace = AdaptiveWorkspaceView(
+            model: model,
+            settings: model.settings,
+            showsNavigationChrome: false,
+            onClose: { [weak self] in
+                self?.closeCurrentDocument()
+            }
+        )
+
+        let host = UIHostingController(rootView: workspace)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        host.view.backgroundColor = .clear
+
+        addChild(host)
+        view.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: view.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        host.didMove(toParent: self)
+
+        self.editorModel = model
+        self.workspaceHost = host
+
+        refreshDocumentNavigationItem()
+    }
+
+    override func navigationItemDidUpdate() {
+        super.navigationItemDidUpdate()
+        refreshDocumentNavigationItem()
+    }
+
+    private func refreshDocumentNavigationItem() {
+        guard let fileURL = document?.fileURL else { return }
+
+        let properties = navigationItem.documentProperties ?? UIDocumentProperties(url: fileURL)
+        properties.wantsIconRepresentation = true
+        properties.activityViewControllerProvider = {
+            UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
+        }
+        properties.dragItemsProvider = { _ in
+            let provider = NSItemProvider(contentsOf: fileURL) ?? NSItemProvider()
+            return [UIDragItem(itemProvider: provider)]
+        }
+        navigationItem.documentProperties = properties
+    }
+
+    private func teardownActiveWorkspace() {
+        editorModel?.detach()
+        editorModel = nil
+
+        if let host = workspaceHost {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+            workspaceHost = nil
+        }
+    }
+
+    private func closeCurrentDocument() {
+        teardownActiveWorkspace()
+        if let current = document {
+            current.close { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.document = nil
+                    if #unavailable(iOS 18.0), let self, self.presentedViewController == nil {
+                        self.browser.modalPresentationStyle = .fullScreen
+                        self.present(self.browser, animated: true)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Opening Documents
+
+    /// Opens a `.breadboard` file that was picked or imported through the browser.
+    func openDocument(at url: URL) {
+        if #unavailable(iOS 18.0), presentedViewController === browser {
+            browser.dismiss(animated: true)
+        }
+        let doc = BreadboardUIDocument(fileURL: url)
+        self.document = doc
+        openDocument { [weak self] success in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !success {
+                    self.document = nil
+                    self.showError("“\(url.lastPathComponent)” couldn’t be opened.")
+                }
+            }
+        }
+    }
+
+    /// Handles `.breadboard` URLs delivered from Files, AirDrop, or Mail via `SceneDelegate`.
+    func openExternalDocument(at url: URL) {
+        browser.revealDocument(at: url, importIfNeeded: true) { [weak self] revealedURL, error in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let targetURL = revealedURL ?? (error == nil ? url : nil) {
+                    self.openDocument(at: targetURL)
+                } else {
+                    self.showError(error?.localizedDescription ?? "“\(url.lastPathComponent)” couldn’t be opened.")
+                }
+            }
+        }
+    }
+
+    // MARK: - Template Picker & File Creation
+
+    private func presentStarterTemplates(
+        from presenter: UIViewController,
+        importHandler: @escaping (URL?, UIDocumentBrowserViewController.ImportMode) -> Void
+    ) {
+        var didComplete = false
+        let finish: (URL?, UIDocumentBrowserViewController.ImportMode) -> Void = { url, mode in
+            guard !didComplete else { return }
+            didComplete = true
+            importHandler(url, mode)
+        }
+
+        var sheetHost: UIHostingController<StarterTemplatesSheet>?
+        let sheet = StarterTemplatesSheet(
+            onSelect: { [weak self] template in
+                sheetHost?.dismiss(animated: true) {
+                    MainActor.assumeIsolated {
+                        guard let self else {
+                            finish(nil, .none)
+                            return
+                        }
+                        do {
+                            let url = try self.writeTemporaryDocument(from: template)
+                            finish(url, .move)
+                        } catch {
+                            self.showError(error.localizedDescription)
+                            finish(nil, .none)
+                        }
+                    }
+                }
+            },
+            onCancel: {
+                sheetHost?.dismiss(animated: true) {
+                    finish(nil, .none)
+                }
+            }
+        )
+
+        let host = UIHostingController(rootView: sheet)
+        host.modalPresentationStyle = .formSheet
+        let dismissDelegate = SheetDismissCoordinator {
+            finish(nil, .none)
+        }
+        host.presentationController?.delegate = dismissDelegate
+        // Retain the dismiss delegate for the lifetime of the presented sheet.
+        objc_setAssociatedObject(
+            host,
+            &SheetDismissCoordinator.associatedKey,
+            dismissDelegate,
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+        sheetHost = host
+
+        let anchor = topmostViewController(from: presenter)
+        anchor.present(host, animated: true)
+    }
+
+    private func writeBlankTemporaryDocument() throws -> URL {
+        var document = CircuitDocument(title: "Untitled Circuit")
+        // A new circuit gets a random identity, so two blank files never sync with each other.
+        document.id = UUID()
+        let url = URL.temporaryDirectory.appending(path: "Untitled Circuit.breadboard")
+        try document.encodeJSON().write(to: url, options: .atomic)
+        return url
+    }
+
+    private func writeTemporaryDocument(from template: CircuitTemplate) throws -> URL {
+        var document = template.build()
+        document.id = UUID()
+        let sanitized = template.title
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let filename = (sanitized.isEmpty ? "Starter Circuit" : sanitized) + ".breadboard"
+        let url = URL.temporaryDirectory.appending(path: filename)
+        try document.encodeJSON().write(to: url, options: .atomic)
+        return url
+    }
+
+    private func topmostViewController(from root: UIViewController) -> UIViewController {
+        var current: UIViewController = root.view.window != nil ? root : (view.window?.rootViewController ?? self)
+        while let presented = current.presentedViewController, !presented.isBeingDismissed {
+            current = presented
+        }
+        return current
+    }
+
+    private func showError(_ message: String) {
+        let alert = UIAlertController(title: "Couldn’t Open Circuit", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        topmostViewController(from: self).present(alert, animated: true)
+    }
+}
+
+// MARK: - UIDocumentBrowserViewControllerDelegate
+
+extension BreadboardDocumentViewController: @MainActor UIDocumentBrowserViewControllerDelegate {
+    func documentBrowser(
+        _ controller: UIDocumentBrowserViewController,
+        didRequestDocumentCreationWithHandler importHandler: @escaping (URL?, UIDocumentBrowserViewController.ImportMode) -> Void
+    ) {
+        if #available(iOS 18.0, *), controller.activeDocumentCreationIntent == .fromTemplate {
+            presentStarterTemplates(from: controller, importHandler: importHandler)
+            return
+        }
+
+        do {
+            let url = try writeBlankTemporaryDocument()
+            importHandler(url, .move)
+        } catch {
+            showError(error.localizedDescription)
+            importHandler(nil, .none)
+        }
+    }
+
+    func documentBrowser(_ controller: UIDocumentBrowserViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        openDocument(at: url)
+    }
+
+    func documentBrowser(
+        _ controller: UIDocumentBrowserViewController,
+        didImportDocumentAt sourceURL: URL,
+        toDestinationURL destinationURL: URL
+    ) {
+        openDocument(at: destinationURL)
+    }
+
+    func documentBrowser(
+        _ controller: UIDocumentBrowserViewController,
+        failedToImportDocumentAt documentURL: URL,
+        error: (any Error)?
+    ) {
+        showError(error?.localizedDescription ?? "The circuit couldn’t be imported.")
+    }
+}
+
+// MARK: - Sheet Dismiss Coordinator
+
+@MainActor
+private final class SheetDismissCoordinator: NSObject, UIAdaptivePresentationControllerDelegate {
+    nonisolated(unsafe) static var associatedKey: UInt8 = 0
+    private let onDismiss: () -> Void
+
+    init(onDismiss: @escaping () -> Void) {
+        self.onDismiss = onDismiss
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        onDismiss()
+    }
+}

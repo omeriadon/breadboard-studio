@@ -7,6 +7,7 @@ import SwiftUI
 struct AdaptiveWorkspaceView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var settings: StudioSettings
+    var showsNavigationChrome: Bool = true
     let onClose: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -99,11 +100,15 @@ struct AdaptiveWorkspaceView: View {
 
     private func topBar(mode: WorkspaceMode) -> some View {
         HStack(spacing: 14) {
-            Button("Circuits", systemImage: "chevron.backward", action: onClose)
+            if showsNavigationChrome {
+                Button("Circuits", systemImage: "chevron.backward", action: onClose)
+            }
             if mode == .fullEditor {
                 Toggle("Library", systemImage: "sidebar.left", isOn: $showsLibrary)
             }
-            Text(model.title).font(.headline).lineLimit(1)
+            if showsNavigationChrome {
+                Text(model.title).font(.headline).lineLimit(1)
+            }
             Spacer(minLength: 0)
             if mode == .fullEditor {
                 Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
