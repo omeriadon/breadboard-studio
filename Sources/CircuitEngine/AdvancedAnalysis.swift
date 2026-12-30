@@ -2,7 +2,7 @@ import Foundation
 import CircuitCore
 
 /// The point in a circuit an analysis reads.
-public enum AnalysisProbe: Hashable, Sendable {
+public enum AnalysisProbe: Hashable, Codable, Sendable {
     /// The voltage across a part, from its first pin to its second.
     case component(UUID)
     /// The voltage of one pin against ground.
