@@ -931,13 +931,19 @@ public enum ComponentRenderer {
 
     // MARK: - Net Labels
 
-    private enum NetLabelShape { case flag, power, ground }
+    private enum NetLabelShape {
+        /// Signal flag, supply bar, supply arrow, negative rail bar, three-bar ground.
+        case flag, power, arrow, negative, ground
+    }
 
     private static var netLabelFont: NSFont { cachedMonospacedFont(size: 9.5, weight: .bold) }
 
     private static func netLabelShape(_ label: NetLabel) -> NetLabelShape {
         if label.isGround { return .ground }
-        return label.style == .globalPower || label.isGlobalPower ? .power : .flag
+        guard label.isPowerPort else { return .flag }
+        let name = label.normalizedName.uppercased()
+        if name.hasPrefix("-") || name.hasPrefix("−") || name == "VEE" { return .negative }
+        return name == "VCC" || name == "VDD" ? .arrow : .power
     }
 
     private static func netLabelText(_ label: NetLabel) -> String {
@@ -952,7 +958,8 @@ public enum ComponentRenderer {
         let dot = label.position.toCanvasPoint()
         switch netLabelShape(label) {
         case .flag: return CGRect(x: dot.x + 6, y: dot.y - height / 2, width: width + 6, height: height)
-        case .power: return CGRect(x: dot.x - width / 2, y: dot.y - 12 - height, width: width, height: height)
+        case .power, .arrow: return CGRect(x: dot.x - width / 2, y: dot.y - 12 - height, width: width, height: height)
+        case .negative: return CGRect(x: dot.x - width / 2, y: dot.y + 13, width: width, height: height)
         case .ground: return CGRect(x: dot.x - width / 2, y: dot.y + 18, width: width, height: height)
         }
     }
@@ -977,7 +984,8 @@ public enum ComponentRenderer {
         let tint: CGColor
         switch shape {
         case .flag: tint = theme.accentBlue
-        case .power: tint = theme.dangerRed
+        case .power, .arrow: tint = theme.dangerRed
+        case .negative: tint = theme.accentBlue
         case .ground: tint = theme.textPrimary
         }
 
@@ -1015,6 +1023,20 @@ public enum ComponentRenderer {
             ctx.addLine(to: CGPoint(x: dot.x, y: badge.maxY + 3))
             ctx.move(to: CGPoint(x: dot.x - 7, y: badge.maxY + 3))
             ctx.addLine(to: CGPoint(x: dot.x + 7, y: badge.maxY + 3))
+            body.addRoundedRect(in: badge, cornerWidth: 4, cornerHeight: 4)
+        case .arrow:
+            let tip = badge.maxY + 1
+            ctx.move(to: dot)
+            ctx.addLine(to: CGPoint(x: dot.x, y: tip))
+            ctx.move(to: CGPoint(x: dot.x - 5, y: tip + 5))
+            ctx.addLine(to: CGPoint(x: dot.x, y: tip))
+            ctx.addLine(to: CGPoint(x: dot.x + 5, y: tip + 5))
+            body.addRoundedRect(in: badge, cornerWidth: 4, cornerHeight: 4)
+        case .negative:
+            ctx.move(to: dot)
+            ctx.addLine(to: CGPoint(x: dot.x, y: badge.minY - 3))
+            ctx.move(to: CGPoint(x: dot.x - 7, y: badge.minY - 3))
+            ctx.addLine(to: CGPoint(x: dot.x + 7, y: badge.minY - 3))
             body.addRoundedRect(in: badge, cornerWidth: 4, cornerHeight: 4)
         case .ground:
             ctx.move(to: dot)

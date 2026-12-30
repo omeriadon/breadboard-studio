@@ -19,6 +19,7 @@ private struct ClipboardPayload {
     var wires: [Wire]
     var labels: [CanvasLabel]
     var netLabels: [NetLabel]
+    var wireBuses: [WireBus]
 }
 
 /// Live solver output, kept apart from `StudioViewModel` so the 30 Hz ticks
@@ -756,6 +757,57 @@ public final class StudioViewModel: ObservableObject {
         renameNetLabel(id: id, name: field.stringValue)
     }
 
+    // MARK: - Power Ports & Buses
+
+    /// Set by the window, which knows where to anchor the picker.
+    var onRequestPowerPortPicker: (() -> Void)?
+
+    public func requestPowerPort() {
+        onRequestPowerPortPicker?()
+    }
+
+    /// Places a supply or ground symbol; on a pin or hole it connects to it.
+    public func addPowerPort(_ rail: PowerRail, at position: GridPoint? = nil) {
+        var target = position
+            ?? canvasController.canvasView?.visibleCenterGridPoint
+            ?? freePlacementPoint(for: GridRect(minX: -2, minY: -2, maxX: 3, maxY: 2))
+        while position == nil, document.netLabels.contains(where: { $0.position == target }) {
+            target = target + GridPoint(x: 3, y: 0)
+        }
+        let port = rail.makePort(at: target)
+        if let existing = document.netLabels.first(where: { $0.position == target && $0.netName == port.netName }) {
+            selection = CanvasSelection(netLabelIDs: [existing.id])
+            return
+        }
+        var updated = document
+        updated.netLabels.append(port)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(netLabelIDs: [port.id])
+        showToast("Added \(rail.name) power port")
+    }
+
+    var canBundleSelection: Bool {
+        selection.wireIDs.count >= 2 && !document.wireBuses.contains { selection.wireIDs.isSubset(of: $0.wireIDs) }
+    }
+
+    var selectionHasBus: Bool {
+        !document.wireBuses(containing: selection.wireIDs).isEmpty
+    }
+
+    /// `⌘B`: bundles the selected wires, or unbundles the buses they are already in.
+    func toggleBundleSelection() {
+        var updated = document
+        if canBundleSelection {
+            guard let bus = updated.bundleWires(selection.wireIDs) else { return }
+            showToast("Bundled \(bus.wireIDs.count) wires into \(bus.name)")
+        } else {
+            for bus in document.wireBuses(containing: selection.wireIDs) {
+                updated.unbundle(busID: bus.id)
+            }
+        }
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
     // MARK: - Mirroring
 
     public func flipSelected(horizontal: Bool) {
@@ -1005,7 +1057,10 @@ public final class StudioViewModel: ObservableObject {
         let labels = document.labels.filter { selection.labelIDs.contains($0.id) }
         let netLabels = document.netLabels.filter { selection.netLabelIDs.contains($0.id) }
         return ClipboardPayload(
-            components: comps, breadboards: boards, wires: internalWires, labels: labels, netLabels: netLabels
+            components: comps, breadboards: boards, wires: internalWires, labels: labels, netLabels: netLabels,
+            wireBuses: document.wireBuses.filter { bus in
+                Set(bus.wireIDs).isSubset(of: internalWires.map(\.id))
+            }
         )
     }
 
@@ -1042,8 +1097,10 @@ public final class StudioViewModel: ObservableObject {
             newCompIDs.insert(newID)
         }
 
+        var wireMap: [UUID: UUID] = [:]
         for wire in payload.wires {
             let newID = UUID()
+            wireMap[wire.id] = newID
             let mappedStart = remapEndpoint(wire.start, compMap: compMap, boardMap: boardMap, offset: offset)
             let mappedEnd = remapEndpoint(wire.end, compMap: compMap, boardMap: boardMap, offset: offset)
             updated.wires.append(Wire(
@@ -1057,6 +1114,14 @@ public final class StudioViewModel: ObservableObject {
             ))
             newWireIDs.insert(newID)
         }
+
+        for bus in payload.wireBuses {
+            var copy = bus
+            copy.id = UUID()
+            copy.wireIDs = bus.wireIDs.compactMap { wireMap[$0] }
+            updated.wireBuses.append(copy)
+        }
+        updated.pruneWireBuses()
 
         var newLabelIDs: Set<UUID> = []
         for label in payload.labels {
@@ -1833,6 +1898,13 @@ public final class StudioViewModel: ObservableObject {
         callbacks.onEditLabel = { [weak self] id in
             // A turn later, so the modal prompt does not run inside the canvas's mouse handling.
             DispatchQueue.main.async { self?.promptForLabelText(id: id) }
+        }
+        callbacks.onRequestPowerPort = { [weak self] in
+            self?.requestPowerPort()
+        }
+        callbacks.symbolImage = { name in
+            // Canvas drawing always happens on the main thread.
+            MainActor.assumeIsolated { StudioTheme.symbol(name, size: 11, weight: .semibold) }
         }
         callbacks.onEditNetLabel = { [weak self] id in
             DispatchQueue.main.async { self?.promptForNetLabelName(id: id) }

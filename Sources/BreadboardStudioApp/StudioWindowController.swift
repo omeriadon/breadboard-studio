@@ -70,6 +70,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private var palette: CommandPalettePanelView?
     private let inlineValuePopover = InlineValuePopoverController()
+    private let powerPortPicker = PowerPortPickerController()
     private var documentPopover: DocumentPopoverController?
     private var sheet: (kind: SheetKind, controller: StudioSheetController)?
     private var modelObserver: Coalescer?
@@ -201,6 +202,28 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         viewModel.onStatusTextChange = { [weak self] in self?.statusBar.updateStatusText() }
         viewModel.openInTab = { [weak self] url in self?.open(url) ?? false }
         viewModel.onRequestInlineValueEdit = { [weak self] in self?.presentInlineValuePopover() }
+        viewModel.onRequestPowerPortPicker = { [weak self] in self?.presentPowerPortPicker() }
+    }
+
+    /// At the pointer when it is over the canvas, so the port lands there; otherwise mid-canvas.
+    private func presentPowerPortPicker() {
+        guard let canvasView = viewModel.canvasController.canvasView else { return }
+        let pointer = canvasView.pointerGridPoint
+        let anchor = canvasView.viewRect(for: pointer ?? canvasView.visibleCenterGridPoint)
+        let options = viewModel.displayOptions
+        powerPortPicker.present(
+            theme: CanvasTheme.current(
+                for: canvasView.effectiveAppearance,
+                override: options.appearanceOverride,
+                accentHex: options.accentHex,
+                themePreset: options.themePreset
+            ),
+            relativeTo: anchor,
+            of: canvasView,
+            restoreResponder: canvasView
+        ) { [weak self] rail in
+            self?.viewModel.addPowerPort(rail, at: pointer)
+        }
     }
 
     private func presentInlineValuePopover() {

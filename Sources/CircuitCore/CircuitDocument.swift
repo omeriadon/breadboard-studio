@@ -58,6 +58,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var pcbFootprints: [PCBFootprintPlacement] = []
     public var labels: [CanvasLabel]
     public var netLabels: [NetLabel] = []
+    public var wireBuses: [WireBus] = []
 
     public init(
         schemaVersion: Int = CircuitDocument.currentSchemaVersion,
@@ -73,7 +74,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         labels: [CanvasLabel] = [],
         pcbFootprints: [PCBFootprintPlacement] = [],
         netLabels: [NetLabel] = [],
-        id: UUID? = nil
+        id: UUID? = nil,
+        wireBuses: [WireBus] = []
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -89,11 +91,12 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         self.labels = labels
         self.pcbFootprints = pcbFootprints
         self.netLabels = netLabels
+        self.wireBuses = wireBuses
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
-        case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels
+        case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels, wireBuses
     }
 
     /// Files saved before labels, net labels or PCB layout existed lack those keys; they decode as empty.
@@ -113,6 +116,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbVias = try values.decodeIfPresent([PCBVia].self, forKey: .pcbVias) ?? []
         pcbFootprints = try values.decodeIfPresent([PCBFootprintPlacement].self, forKey: .pcbFootprints) ?? []
         netLabels = try values.decodeIfPresent([NetLabel].self, forKey: .netLabels) ?? []
+        wireBuses = try values.decodeIfPresent([WireBus].self, forKey: .wireBuses) ?? []
     }
 
     public func encodeJSON() throws -> Data {
@@ -201,6 +205,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
             }
             return false
         }
+        pruneWireBuses()
     }
 
     /// Removes breadboards and any wires explicitly attached to their holes.
@@ -217,6 +222,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
             }
             return false
         }
+        pruneWireBuses()
     }
 
     public func label(id: UUID) -> CanvasLabel? {
@@ -231,6 +237,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     /// Removes wires by ID.
     public mutating func removeWires(ids: Set<UUID>) {
         wires.removeAll { ids.contains($0.id) }
+        pruneWireBuses()
     }
 }
 

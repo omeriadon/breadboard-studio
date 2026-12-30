@@ -512,6 +512,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Add Net Label", "l", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
                 viewModel.addNetLabel()
             },
+            studio("Add Power Port…", "p", .shift, when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
+                viewModel.requestPowerPort()
+            },
             studio("Quick Edit Value…", "e", [], when: { [unowned self] in
                 focusedTextView == nil && viewModel.primaryEditableProperty != nil
             }) { [unowned self] in
@@ -547,6 +550,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Reset Selected Wire Waypoints", when: { [unowned self] in
                 !viewModel.selection.wireIDs.isEmpty
             }) { [unowned self] in viewModel.resetSelectedWaypoints() },
+            studio("Auto-Route Wires") { [unowned self] in
+                viewModel.canvasController.canvasView?.autoRouteSelectedWires()
+            },
+            studio("Clean Up Wires") { [unowned self] in
+                viewModel.canvasController.canvasView?.cleanUpWires()
+            },
+            studio("Bundle / Unbundle Bus", "b", when: { [unowned self] in
+                viewModel.canBundleSelection || viewModel.selectionHasBus
+            }) { [unowned self] in viewModel.toggleBundleSelection() },
         ])
     }
 

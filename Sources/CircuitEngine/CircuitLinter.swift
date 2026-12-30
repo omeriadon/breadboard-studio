@@ -385,7 +385,7 @@ public enum CircuitLinter {
     /// Warns about names that look mistyped: used once, differing only in spelling, or touching nothing.
     private static func netLabelProblems(_ document: CircuitDocument, netlist: Netlist) -> [SimulationDiagnostic] {
         let named = document.netLabels.filter { $0.netName != nil && !$0.isGround }
-        let byName = Dictionary(grouping: named) { $0.normalizedName }
+        let byName = Dictionary(grouping: named) { $0.netName ?? "" }
         var found: [SimulationDiagnostic] = []
         for name in byName.keys.sorted() {
             if byName[name]?.count == 1 {
@@ -413,7 +413,7 @@ public enum CircuitLinter {
         }
         for label in named {
             let key = NodeKey.point(scope: NetlistBuilder.rootScope, label.position)
-            if let net = netlist.netOfKey[.netName(label.normalizedName)] ?? netlist.netOfKey[key], !pinNets.contains(net) {
+            if let net = netlist.netOfKey[.netName(label.netName ?? "")] ?? netlist.netOfKey[key], !pinNets.contains(net) {
                 let warning = SimulationDiagnostic.make(.warning, "Net label “\(label.normalizedName)” is not on any pin.")
                 if !found.contains(warning) {
                     found.append(warning)
