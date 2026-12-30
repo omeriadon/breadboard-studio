@@ -1,0 +1,37 @@
+name: macOS
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    # The package needs Swift 6.4 and the macOS 27 SDK; macos-latest is still macOS 26.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          ls -d /Applications/Xcode*.app
+          echo "Selected: $(xcode-select -p)"
+          swift --version
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: Test
+        run: swift test --skip-build
+
+      - name: Build and bundle the release app
+        run: DEVELOPER_DIR="$(xcode-select -p)" ./scripts/bundle-app.sh
