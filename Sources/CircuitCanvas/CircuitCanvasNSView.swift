@@ -21,6 +21,11 @@ public final class CircuitCanvasNSView: NSView {
 
     public var snapshot: SimulationSnapshot = .empty {
         didSet {
+            if isSimulationActive {
+                snapshotRing.append(snapshot)
+            } else {
+                snapshotRing.clear()
+            }
             // A running animation timer already redraws; a second invalidation here doubles the frames.
             if isSimulationActive && animationTimer == nil {
                 needsDisplay = true
@@ -30,6 +35,9 @@ public final class CircuitCanvasNSView: NSView {
 
     public var tool: CanvasTool = .select {
         didSet {
+            if tool != oldValue {
+                cancelGrab()
+            }
             if tool != .wire {
                 cancelWiring()
             }
@@ -37,7 +45,7 @@ public final class CircuitCanvasNSView: NSView {
                 cancelEndpointDrag()
                 hoveredEndpointHandle = nil
             }
-            if tool == .wire || tool == .pan {
+            if tool == .wire || tool == .pan || tool == .probe {
                 cancelInteractivePlacement()
             }
             window?.invalidateCursorRects(for: self)
@@ -206,7 +214,33 @@ public final class CircuitCanvasNSView: NSView {
         case marquee(startWorld: CGPoint, currentWorld: CGPoint, additive: Bool, baseSelection: CanvasSelection)
         case momentaryPress(componentID: UUID, startView: CGPoint, startWorld: CGPoint)
         case draggingComponentLabel(componentID: UUID, startWorld: CGPoint, originalOffset: GridPoint?)
+        case probing(ProbeDragState)
     }
+
+    private struct ProbeDragState {
+        let node: ProbeNode?
+        let componentID: UUID?
+        let startView: CGPoint
+        let option: Bool
+        var didDrag = false
+    }
+
+    private struct GrabState {
+        let original: CircuitDocument
+        /// `original` with wire ends re-tied for the grab mode, before anything has moved.
+        let prepared: CircuitDocument
+        let move: MoveDragState
+        var anchor: GridPoint?
+        var delta = GridPoint.zero
+        /// Detects edits made elsewhere (undo, menus), which end the grab.
+        var lastApplied: CircuitDocument
+    }
+    private var grab: GrabState?
+    public var isGrabbing: Bool { grab != nil }
+    /// A wire pressed in Select mode while simulating; plotted if released without dragging.
+    private var pendingWireProbe: (wireID: UUID, startView: CGPoint)?
+    private var snapshotRing = SnapshotRing(capacity: 96)
+    private var hoverQuantity: ProbeQuantity?
     private var dragMode: DragMode = .none
     private var didRecordUndoForDrag = false
     private var isDragOverSidebar = false
@@ -324,7 +358,10 @@ public final class CircuitCanvasNSView: NSView {
         if multimeterProbes.placementMode != .none {
             return .crosshair
         }
-        if tool == .wire || wiringStart != nil {
+        if tool == .wire || tool == .probe || wiringStart != nil {
+            return .crosshair
+        }
+        if tool == .select && isSimulationActive && isOptionHeld {
             return .crosshair
         }
         if hoveredEndpointHandle != nil || hoveredWaypointHandle != nil || hoveredMidpointHandle != nil {
@@ -334,6 +371,18 @@ public final class CircuitCanvasNSView: NSView {
             return seg.isHorizontal ? .resizeUpDown : .resizeLeftRight
         }
         return .arrow
+    }
+
+    private var isOptionHeld = false
+
+    public override func flagsChanged(with event: NSEvent) {
+        let option = event.modifierFlags.contains(.option)
+        if option != isOptionHeld {
+            isOptionHeld = option
+            window?.invalidateCursorRects(for: self)
+            updateCursor()
+        }
+        super.flagsChanged(with: event)
     }
 
     private func updateCursor() {
@@ -751,7 +800,8 @@ public final class CircuitCanvasNSView: NSView {
                 animationPhase: animationPhase,
                 ghostAlpha: dimForCancel ? 0.55 : 1.0,
                 isSimulating: simActive,
-                renderStyle: renderStyle
+                renderStyle: renderStyle,
+                overload: simActive ? overload(of: comp, descriptor: desc) : nil
             )
             if compOffset != .zero {
                 ctx.restoreGState()
@@ -892,6 +942,8 @@ public final class CircuitCanvasNSView: NSView {
             ctx.strokeEllipse(in: CGRect(x: endPt.x - 7, y: endPt.y - 7, width: 14, height: 14))
         }
 
+        drawProbeLeads(in: ctx, theme: theme)
+
         // 6. Drag-and-drop / interactive placement ghost preview
         drawDragPreview(in: ctx, theme: theme, renderStyle: renderStyle)
 
@@ -926,8 +978,9 @@ public final class CircuitCanvasNSView: NSView {
         // 9. Status pill in screen coordinates (always crisp at any zoom)
         if isDragOverSidebar {
             drawCancelDragPill(in: ctx, theme: theme)
-        } else if displayOptions.showHoverTooltips, let tooltip = hoverTooltip, wiringStart == nil, !isHoveringMiniMap {
-            drawTooltipPill(tooltip, in: ctx, theme: theme)
+        } else if displayOptions.showHoverTooltips, wiringStart == nil, grab == nil, !isHoveringMiniMap,
+                  let content = hoverContent() {
+            drawTooltipPill(content, in: ctx, theme: theme)
         }
     }
 
@@ -1413,25 +1466,93 @@ public final class CircuitCanvasNSView: NSView {
         }
     }
 
-    private func drawTooltipPill(_ text: String, in ctx: CGContext, theme: CanvasTheme) {
+    struct HoverContent {
+        var text: String
+        var note: String?
+        var samples: [ProbeSample] = []
+    }
+
+    private func overload(of component: ComponentInstance, descriptor: ComponentDescriptor) -> ComponentOverload? {
+        OverloadDetector.overload(
+            for: component,
+            symbolKind: descriptor.symbolKind,
+            telemetry: snapshot.componentTelemetry[component.id],
+            power: snapshot.componentPowers[component.id]
+        )
+    }
+
+    /// The hover readout with live numbers, so it keeps moving while the pointer rests.
+    func hoverContent() -> HoverContent? {
+        guard isSimulationActive, let quantity = hoverQuantity else {
+            return hoverTooltip.map { HoverContent(text: $0) }
+        }
+        let volts = { (value: Double) in String(format: "%.2f V", value) }
+        var text = hoverTooltip
+        var note: String?
+        var hasReading = false
+        switch quantity {
+        case .voltage(.wire(let id)):
+            if let tel = snapshot.wireTelemetry[id] {
+                text = "Wire • \(volts(tel.voltage)) • \(EngineeringFormatter.format(tel.current, unit: "A", precision: 1))"
+                hasReading = true
+            }
+        case .voltage(.endpoint(let endpoint)):
+            if let value = quantity.value(in: snapshot, document: document) {
+                let name = ProbeNode.endpoint(endpoint).name(in: document)
+                text = "\(name) • \(volts(value))"
+                hasReading = true
+            }
+        case .current(let id):
+            guard let component = document.component(id: id) else { break }
+            if let tel = snapshot.componentTelemetry[id], abs(tel.current) > 1e-6 || abs(tel.voltageDrop) > 1e-4 {
+                let power = snapshot.componentPowers[id] ?? tel.power
+                text = "\(component.label) • \(volts(tel.voltageDrop)) • \(EngineeringFormatter.format(tel.current, unit: "A", precision: 1)) • \(EngineeringFormatter.format(power, unit: "W", precision: 1))"
+                hasReading = true
+            }
+            if let descriptor = document.descriptor(for: component.typeID),
+               let overload = overload(of: component, descriptor: descriptor) {
+                note = overload.message
+                text = text ?? component.label
+            }
+        default:
+            break
+        }
+        guard let text else { return nil }
+        return HoverContent(
+            text: text,
+            note: note,
+            samples: hasReading ? snapshotRing.samples(of: quantity, document: document) : []
+        )
+    }
+
+    private static let sparklineSize = CGSize(width: 64, height: 20)
+
+    private func drawTooltipPill(_ content: HoverContent, in ctx: CGContext, theme: CanvasTheme) {
         let font = ComponentRenderer.cachedMonospacedFont(size: 10.5, weight: .semibold)
         let nsColor = NSColor(cgColor: theme.textPrimary) ?? .labelColor
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: nsColor]
-        let size = (text as NSString).size(withAttributes: attrs)
+        let size = (content.text as NSString).size(withAttributes: attrs)
+        let noteSize = content.note.map { ($0 as NSString).size(withAttributes: attrs) } ?? .zero
+        let spark = content.samples.count >= 2 ? Self.sparklineSize : .zero
+        let rowWidth = size.width + (spark.width > 0 ? spark.width + 8 : 0)
+        let rowHeight = max(size.height, spark.height)
         let anchor: CGPoint
         if case .none = dragMode { anchor = hoverTooltipAnchor } else { anchor = hoverWorldPoint }
         let cursorView = worldToView(anchor)
         var pillOrigin = CGPoint(x: cursorView.x + 16, y: cursorView.y - 28)
-        let pillW = size.width + 18
-        let pillH = size.height + 8
+        let pillW = max(rowWidth, noteSize.width) + 18
+        let pillH = rowHeight + (content.note == nil ? 0 : noteSize.height + 2) + 8
         if pillOrigin.x + pillW > bounds.maxX - 8 {
             pillOrigin.x = cursorView.x - pillW - 14
         }
+        pillOrigin.y = min(pillOrigin.y, bounds.maxY - pillH - 8)
         if pillOrigin.y < bounds.minY + 8 {
             pillOrigin.y = cursorView.y + 18
         }
         let pillRect = CGRect(x: pillOrigin.x, y: pillOrigin.y, width: pillW, height: pillH)
-        let path = CGPath(roundedRect: pillRect, cornerWidth: pillH / 2, cornerHeight: pillH / 2, transform: nil)
+        let radius = content.note == nil ? pillH / 2 : 9
+        let path = CGPath(roundedRect: pillRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let stroke = content.note == nil ? theme.accentBlue.copy(alpha: 0.55) ?? theme.accentBlue : theme.dangerRed
 
         ctx.saveGState()
         ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 6, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25))
@@ -1441,11 +1562,228 @@ public final class CircuitCanvasNSView: NSView {
         ctx.restoreGState()
 
         ctx.addPath(path)
-        ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.55) ?? theme.accentBlue)
+        ctx.setStrokeColor(stroke)
         ctx.setLineWidth(1.0)
         ctx.strokePath()
 
-        ComponentRenderer.drawText(text, at: CGPoint(x: pillRect.midX, y: pillRect.midY), font: font, color: theme.textPrimary, in: ctx)
+        let rowMidY = pillRect.minY + 4 + rowHeight / 2
+        let textX = pillRect.minX + 9 + (content.note != nil && noteSize.width > rowWidth ? (noteSize.width - rowWidth) / 2 : 0)
+        ComponentRenderer.drawText(content.text, at: CGPoint(x: textX + size.width / 2, y: rowMidY), font: font, color: theme.textPrimary, in: ctx)
+
+        if spark.width > 0 {
+            let box = CGRect(x: textX + size.width + 8, y: rowMidY - spark.height / 2, width: spark.width, height: spark.height)
+            drawSparkline(content.samples, in: box, color: theme.accentBlue, ctx: ctx)
+        }
+        if let note = content.note {
+            ComponentRenderer.drawText(
+                note,
+                at: CGPoint(x: pillRect.midX, y: pillRect.maxY - 4 - noteSize.height / 2),
+                font: font,
+                color: theme.dangerRed,
+                in: ctx
+            )
+        }
+    }
+
+    private func drawSparkline(_ samples: [ProbeSample], in box: CGRect, color: CGColor, ctx: CGContext) {
+        let values = samples.map(\.value)
+        guard let low = values.min(), let high = values.max(), let first = samples.first, let last = samples.last else { return }
+        let span = max(high - low, max(abs(high), abs(low)) * 0.02, 1e-9)
+        let middle = (high + low) / 2
+        let duration = max(last.time - first.time, 1e-12)
+        let inner = box.insetBy(dx: 1, dy: 2)
+        ctx.saveGState()
+        ctx.beginPath()
+        for (index, sample) in samples.enumerated() {
+            let point = CGPoint(
+                x: inner.minX + inner.width * CGFloat((sample.time - first.time) / duration),
+                y: inner.midY - inner.height * CGFloat((sample.value - middle) / span)
+            )
+            if index == 0 { ctx.move(to: point) } else { ctx.addLine(to: point) }
+        }
+        ctx.setStrokeColor(color)
+        ctx.setLineWidth(1.2)
+        ctx.setLineJoin(.round)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    /// Red and black leads while dragging a differential probe.
+    private func drawProbeLeads(in ctx: CGContext, theme: CanvasTheme) {
+        guard case .probing(let state) = dragMode, state.didDrag, let node = state.node else { return }
+        let start = probePoint(of: node, near: viewToWorld(state.startView))
+        let end = hoverWorldPoint
+        let middle = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
+        ctx.saveGState()
+        ctx.setLineWidth(1.8)
+        ctx.setLineDash(phase: 0, lengths: [5, 3])
+        ctx.setStrokeColor(theme.dangerRed)
+        ctx.move(to: start)
+        ctx.addLine(to: middle)
+        ctx.strokePath()
+        ctx.setStrokeColor(theme.textPrimary)
+        ctx.move(to: middle)
+        ctx.addLine(to: end)
+        ctx.strokePath()
+        ctx.restoreGState()
+        ComponentRenderer.drawMultimeterProbe(at: start, isRed: true, theme: theme, in: ctx)
+        ComponentRenderer.drawMultimeterProbe(at: end, isRed: false, theme: theme, in: ctx)
+    }
+
+    private func probePoint(of node: ProbeNode, near world: CGPoint) -> CGPoint {
+        if case .endpoint(let endpoint) = node, let grid = document.worldPosition(for: endpoint) {
+            return grid.toCanvasPoint()
+        }
+        return world
+    }
+
+    // MARK: - Direct Probing
+
+    private func probeHit(at wp: CGPoint) -> (node: ProbeNode?, component: ComponentInstance?) {
+        if let pin = hitTestPin(worldPoint: wp) {
+            return (.endpoint(.componentPin(componentID: pin.component.id, pinID: pin.pin.id)), nil)
+        }
+        if let component = hitTestComponent(worldPoint: wp) {
+            return (nil, component)
+        }
+        if let wire = hitTestWire(worldPoint: wp) {
+            return (.wire(wire.id), nil)
+        }
+        if let hole = hitTestBreadboardHole(worldPoint: wp) {
+            return (.endpoint(.breadboardHole(breadboardID: hole.breadboard.id, holeID: hole.hole.id)), nil)
+        }
+        return (nil, nil)
+    }
+
+    /// Switches, buttons and the like keep working under the probe.
+    private func isOperable(_ component: ComponentInstance) -> Bool {
+        switch document.descriptor(for: component.typeID)?.symbolKind {
+        case .switchSPST, .switchSPDT, .pushbutton, .dipSwitch4, .pirSensor, .hallSensor, .joystick, .rotaryEncoder:
+            return true
+        case .fuse:
+            return component.boolProperty("blown", default: false) || snapshot.componentTelemetry[component.id]?.isBlown == true
+        default:
+            return false
+        }
+    }
+
+    /// Starts a probe gesture if there is something to probe under the pointer.
+    private func beginProbe(at wp: CGPoint, view vp: CGPoint, option: Bool) -> Bool {
+        let hit = probeHit(at: wp)
+        guard hit.node != nil || hit.component != nil else { return false }
+        dragMode = .probing(ProbeDragState(node: hit.node, componentID: hit.component?.id, startView: vp, option: option))
+        return true
+    }
+
+    private func finishProbe(_ state: ProbeDragState, at wp: CGPoint) {
+        if state.didDrag {
+            if let plus = state.node, let minus = probeHit(at: wp).node, minus != plus {
+                callbacks.onProbe?(.differential(plus: plus, minus: minus))
+            }
+        } else if let id = state.componentID {
+            callbacks.onProbe?(state.option ? .power(componentID: id) : .current(componentID: id))
+        } else if let node = state.node {
+            callbacks.onProbe?(.voltage(node))
+        }
+    }
+
+    // MARK: - Grab (M detaches, G rubber-bands)
+
+    public func beginGrab(_ mode: GrabMode) {
+        guard grab == nil, case .none = dragMode, interactivePlacement == nil, !selection.componentIDs.isEmpty else { return }
+        cancelWiring()
+        let original = document
+        let moving = collectDragOriginals(componentIDs: selection.componentIDs, breadboardIDs: selection.breadboardIDs)
+        let prepared = original.preparedForGrab(mode, componentIDs: Set(moving.components.keys), selectedWireIDs: selection.wireIDs)
+        callbacks.onBeginUndoGroup?()
+        if prepared != original {
+            document = prepared
+            callbacks.onDocumentChange(prepared, false)
+        }
+        // A menu can start the grab while the pointer is elsewhere; anchor on its first move then.
+        var anchor: GridPoint? = snappedGridPoint(for: hoverWorldPoint)
+        if let window {
+            let location = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            anchor = bounds.contains(location) && !isPointInSidebarExclusion(location)
+                ? snappedGridPoint(for: viewToWorld(location))
+                : nil
+        }
+        let move = collectMoveDragState(
+            startWorld: hoverWorldPoint,
+            startGrid: anchor ?? .zero,
+            componentIDs: selection.componentIDs,
+            breadboardIDs: selection.breadboardIDs,
+            labelIDs: selection.labelIDs,
+            netLabelIDs: selection.netLabelIDs
+        )
+        grab = GrabState(original: original, prepared: prepared, move: move, anchor: anchor, lastApplied: prepared)
+        window?.makeFirstResponder(self)
+        needsDisplay = true
+    }
+
+    private func updateGrab(to wp: CGPoint) {
+        guard var state = grab else { return }
+        guard document == state.lastApplied else {
+            grab = nil
+            return
+        }
+        let point = snappedGridPoint(for: wp)
+        let anchor = state.anchor ?? point
+        state.anchor = anchor
+        let delta = point - anchor
+        if delta != state.delta {
+            state.delta = delta
+            didRecordUndoForDrag = true
+            if delta == .zero {
+                document = state.prepared
+                callbacks.onDocumentChange(document, false)
+            } else {
+                applyMovedPositions(state: state.move, dx: delta.x, dy: delta.y)
+            }
+            state.lastApplied = document
+        }
+        grab = state
+        needsDisplay = true
+    }
+
+    public func commitGrab() {
+        guard let state = grab else { return }
+        guard document == state.lastApplied else {
+            grab = nil
+            return
+        }
+        // Nothing moved: a detach must not silently disconnect.
+        guard state.delta != .zero else {
+            cancelGrab()
+            return
+        }
+        if !displayOptions.allowFreeFormPlacement && !document.breadboards.isEmpty && state.move.originalBreadboards.isEmpty {
+            guard let snap = resolveMovedComponentsBreadboardSnap(state: state.move, dx: state.delta.x, dy: state.delta.y) else {
+                showFreeFormDisabledFeedback()
+                return
+            }
+            if snap != .zero {
+                applyMovedPositions(state: state.move, dx: state.delta.x + snap.x, dy: state.delta.y + snap.y)
+            }
+        }
+        grab = nil
+        simplifyModifiedOrthogonalWires(wireIDs: Set(state.move.originalWireWaypoints.keys))
+        callbacks.onDocumentChange(document, false)
+        didRecordUndoForDrag = false
+        triggerHaptic()
+        needsDisplay = true
+    }
+
+    public func cancelGrab() {
+        guard let state = grab else { return }
+        grab = nil
+        didRecordUndoForDrag = false
+        if document == state.lastApplied {
+            document = state.original
+            callbacks.onDocumentChange(state.original, false)
+            callbacks.onCancelUndoGroup?()
+        }
+        needsDisplay = true
     }
 
     private func drawCancelDragPill(in ctx: CGContext, theme: CanvasTheme) {
@@ -2569,6 +2907,11 @@ public final class CircuitCanvasNSView: NSView {
 
         reportCursorGrid(at: wp)
 
+        if grab != nil {
+            updateGrab(to: wp)
+            return
+        }
+
         if interactivePlacement != nil {
             updatePlacementPreview(at: wp)
             needsDisplay = true
@@ -2585,11 +2928,11 @@ public final class CircuitCanvasNSView: NSView {
 
         // Check selected wire handles & orthogonal wire segment interiors for subtle hover highlight & cursor
         // (after updateHoverState so newly hovered wires get the resize cursor on the first frame)
-        let newEndpointHover = wiringStart == nil ? hitTestEndpointHandle(worldPoint: wp) : nil
+        let newEndpointHover = wiringStart == nil && tool != .probe ? hitTestEndpointHandle(worldPoint: wp) : nil
         var newWPHover: (wireID: UUID, index: Int)?
         var newMidHover: (wireID: UUID, insertIndex: Int, gridPoint: GridPoint)?
         var newSegHover: OrthogonalSegmentHit?
-        if tool != .wire && wiringStart == nil && newEndpointHover == nil {
+        if tool != .wire && tool != .probe && wiringStart == nil && newEndpointHover == nil {
             if let wpHit = hitTestWaypointHandle(worldPoint: wp) {
                 newWPHover = (wpHit.wire.id, wpHit.index)
             } else if let midHit = hitTestMidpointHandle(worldPoint: wp) {
@@ -2637,6 +2980,7 @@ public final class CircuitCanvasNSView: NSView {
         hoveredNetWires.removeAll()
         hoveredNetStrips.removeAll()
         hoverTooltip = nil
+        hoverQuantity = nil
         lastReportedCursorGrid = nil
         reportHover(nil)
         callbacks.onCursorGridChange?(nil)
@@ -2694,6 +3038,7 @@ public final class CircuitCanvasNSView: NSView {
             }
             hoveredWireID = nil
             recomputeHoveredNet()
+            hoverQuantity = .voltage(.endpoint(.componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id)))
             let nodePt = pinHit.component.worldPosition(for: pinHit.pin)
             let v = simActive ? (snapshot.componentTelemetry[pinHit.component.id]?.pinVoltages[pinHit.pin.id] ?? snapshot.nodeVoltages[nodePt]) : nil
             let tip: String
@@ -2717,6 +3062,7 @@ public final class CircuitCanvasNSView: NSView {
             hoveredComponentID = nil
             hoveredWireID = nil
             recomputeHoveredNet()
+            hoverQuantity = .voltage(.endpoint(.breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id)))
             let nodePt = holeHit.breadboard.worldPosition(for: holeHit.hole)
             let tip: String
             if simActive, let v = snapshot.nodeVoltages[nodePt] {
@@ -2737,6 +3083,7 @@ public final class CircuitCanvasNSView: NSView {
             hoveredWireID = nil
             hoveredNetWires.removeAll()
             hoveredNetStrips.removeAll()
+            hoverQuantity = .current(componentID: comp.id)
             if simActive, let tel = snapshot.componentTelemetry[comp.id], abs(tel.current) > 1e-6 || abs(tel.voltageDrop) > 1e-4 {
                 let tip = "\(comp.label) • \(String(format: "%.2f V", tel.voltageDrop)) • \(EngineeringFormatter.format(tel.current, unit: "A", precision: 1))"
                 hoverTooltip = tip
@@ -2755,6 +3102,7 @@ public final class CircuitCanvasNSView: NSView {
             hoveredPin = nil
             hoveredBreadboardHole = nil
             recomputeHoveredNet()
+            hoverQuantity = .voltage(.wire(wire.id))
             if simActive, let tel = snapshot.wireTelemetry[wire.id] {
                 let tip = "Wire • \(String(format: "%.2f V", tel.voltage)) • \(EngineeringFormatter.format(tel.current, unit: "A", precision: 1))"
                 hoverTooltip = tip
@@ -2767,6 +3115,7 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
+        hoverQuantity = nil
         if hoveredComponentID != nil || hoveredPin != nil || hoveredBreadboardHole != nil || hoveredWireID != nil || hoverTooltip != nil || !hoveredNetWires.isEmpty || !hoveredNetStrips.isEmpty {
             hoveredComponentID = nil
             hoveredPin = nil
@@ -2864,8 +3213,17 @@ public final class CircuitCanvasNSView: NSView {
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if grab != nil {
+            let point = eventViewPoint(event)
+            if !isPointInSidebarExclusion(point) {
+                updateGrab(to: viewToWorld(point))
+                commitGrab()
+            }
+            return
+        }
         didRecordUndoForDrag = false
         isDragOverSidebar = false
+        pendingWireProbe = nil
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
         hoverViewPoint = vp
@@ -2935,6 +3293,26 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
+        // 2b. Probe tool: switches still operate, everything else is measured.
+        if tool == .probe {
+            if let dot = hitTestGPIODot(worldPoint: wp, tolerance: 7.0), !option {
+                cycleGPIO(dot)
+                return
+            }
+            if !option, hitTestPin(worldPoint: wp) == nil, let comp = hitTestComponent(worldPoint: wp), isOperable(comp) {
+                if comp.typeID == "pushbutton" {
+                    mutateComponentProperty(id: comp.id, key: "closed", value: .bool(true), recordUndo: false)
+                    triggerHaptic()
+                    dragMode = .momentaryPress(componentID: comp.id, startView: vp, startWorld: wp)
+                } else {
+                    handleInteractiveClick(on: comp, worldPoint: wp)
+                }
+                return
+            }
+            _ = beginProbe(at: wp, view: vp, option: option)
+            return
+        }
+
         // 3. Check active wiring continuation
         if let startEP = wiringStart {
             if let pinHit = hitTestPin(worldPoint: wp) {
@@ -2987,7 +3365,8 @@ public final class CircuitCanvasNSView: NSView {
                 }
                 return
             }
-            if let midHit = hitTestMidpointHandle(worldPoint: wp) {
+            // ⌥ while simulating means probe, even over a bend handle.
+            if !(option && isSimulationActive), let midHit = hitTestMidpointHandle(worldPoint: wp) {
                 dragMode = .draggingMidpoint(
                     wireID: midHit.wireID,
                     insertIndex: midHit.insertIndex,
@@ -2997,6 +3376,16 @@ public final class CircuitCanvasNSView: NSView {
                 NSCursor.closedHand.push()
                 return
             }
+        }
+
+        // ⌥-click and ⌥-drag probe straight from Select while simulating.
+        if tool == .select, option, !shift, isSimulationActive, beginProbe(at: wp, view: vp, option: true) {
+            return
+        }
+        if tool == .select, !shift, !option, isSimulationActive, event.clickCount == 1,
+           hitTestPin(worldPoint: wp) == nil, hitTestComponent(worldPoint: wp) == nil,
+           let wire = hitTestWire(worldPoint: wp) {
+            pendingWireProbe = (wire.id, vp)
         }
 
         // 4b. Text is drawn on top, so standalone labels and component text win over what is beneath.
@@ -3024,12 +3413,7 @@ public final class CircuitCanvasNSView: NSView {
 
         // Hit-test Raspberry Pi GPIO indicator dots so clicking a dot toggles GPIO mode.
         if tool != .wire, let gpioHit = hitTestGPIODot(worldPoint: wp, tolerance: 7.0) {
-            let key = "mode_\(gpioHit.pin.id)"
-            let fallback = document.descriptor(for: gpioHit.component.typeID)?.defaultPropertyMap[key]?.stringValue ?? "LOW"
-            let curr = gpioHit.component.stringProperty(key, default: fallback)
-            let order = ["LOW", "HIGH", "BLINK", "INPUT"]
-            let next = order[((order.firstIndex(of: curr) ?? 0) + 1) % order.count]
-            triggerToggle(compID: gpioHit.component.id, propertyKey: key, fallbackValue: .string(next))
+            cycleGPIO(gpioHit)
             return
         }
 
@@ -3152,6 +3536,15 @@ public final class CircuitCanvasNSView: NSView {
         dragMode = .marquee(startWorld: wp, currentWorld: wp, additive: shift, baseSelection: baseSel)
     }
 
+    private func cycleGPIO(_ hit: (component: ComponentInstance, pin: PinDefinition)) {
+        let key = "mode_\(hit.pin.id)"
+        let fallback = document.descriptor(for: hit.component.typeID)?.defaultPropertyMap[key]?.stringValue ?? "LOW"
+        let current = hit.component.stringProperty(key, default: fallback)
+        let order = ["LOW", "HIGH", "BLINK", "INPUT"]
+        let next = order[((order.firstIndex(of: current) ?? 0) + 1) % order.count]
+        triggerToggle(compID: hit.component.id, propertyKey: key, fallbackValue: .string(next))
+    }
+
     private func mouseDownOnCanvasLabel(_ label: CanvasLabel, at wp: CGPoint, shift: Bool, clickCount: Int) {
         if shift {
             var newSel = selection
@@ -3271,6 +3664,11 @@ public final class CircuitCanvasNSView: NSView {
             reportCursorGrid(at: wp)
         }
 
+        if grab != nil {
+            updateGrab(to: wp)
+            return
+        }
+
         // Support drag-to-wire preview while dragging out from a pin or breadboard hole
         if case .none = dragMode, wiringStart != nil {
             updateHoverState(at: wp)
@@ -3372,8 +3770,13 @@ public final class CircuitCanvasNSView: NSView {
             dragMode = .marquee(startWorld: startW, currentWorld: wp, additive: additive, baseSelection: baseSel)
             needsDisplay = true
 
+        case .probing(var state):
+            state.didDrag = state.didDrag || hypot(vp.x - state.startView.x, vp.y - state.startView.y) > 5.0
+            dragMode = .probing(state)
+            needsDisplay = true
+
         case .momentaryPress(let compID, let startView, let startWorld):
-            if hypot(vp.x - startView.x, vp.y - startView.y) > 5.0 {
+            if tool != .probe, hypot(vp.x - startView.x, vp.y - startView.y) > 5.0 {
                 // Release momentary press and transition seamlessly into moving the pushbutton
                 mutateComponentProperty(id: compID, key: "closed", value: .bool(false), recordUndo: false)
                 let startGrid = snappedGridPoint(for: startWorld)
@@ -3398,8 +3801,14 @@ public final class CircuitCanvasNSView: NSView {
     public override func mouseUp(with event: NSEvent) {
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
+        // The click that drops a grab already did its work on mouse down.
+        if grab != nil { return }
 
         defer {
+            if let pending = pendingWireProbe, hypot(vp.x - pending.startView.x, vp.y - pending.startView.y) < 4.0 {
+                callbacks.onProbe?(.voltage(.wire(pending.wireID)))
+            }
+            pendingWireProbe = nil
             dragMode = .none
             didRecordUndoForDrag = false
             isDragOverSidebar = false
@@ -3534,6 +3943,9 @@ public final class CircuitCanvasNSView: NSView {
         case .momentaryPress(let compID, _, _):
             mutateComponentProperty(id: compID, key: "closed", value: .bool(false), recordUndo: false)
 
+        case .probing(let state):
+            finishProbe(state, at: wp)
+
         case .draggingComponentLabel(let compID, _, let originalOffset):
             finishComponentLabelDrag(componentID: compID, originalOffset: originalOffset, releasedAt: vp)
 
@@ -3566,6 +3978,10 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func rightMouseDown(with event: NSEvent) {
+        if grab != nil {
+            cancelGrab()
+            return
+        }
         if interactivePlacement != nil {
             cancelInteractivePlacement()
             return
@@ -3631,6 +4047,20 @@ public final class CircuitCanvasNSView: NSView {
 
     public override func keyDown(with event: NSEvent) {
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if grab != nil {
+            switch event.keyCode {
+            case 53: // Escape
+                cancelGrab()
+                return
+            case 36, 76: // Return / Enter
+                commitGrab()
+                return
+            case 49: // Space still pans.
+                break
+            default:
+                cancelGrab()
+            }
+        }
         switch event.keyCode {
         case 36, 76: // Return / Enter
             if wiringStart != nil {
@@ -3645,6 +4075,11 @@ public final class CircuitCanvasNSView: NSView {
         case 53: // Escape
             if case .draggingEndpoint = dragMode {
                 cancelEndpointDrag()
+            } else if case .probing = dragMode {
+                dragMode = .none
+                needsDisplay = true
+            } else if tool == .probe {
+                callbacks.onToolChange?(.select)
             } else if interactivePlacement != nil {
                 cancelInteractivePlacement()
             } else if multimeterProbes.placementMode != .none {
@@ -3705,6 +4140,18 @@ public final class CircuitCanvasNSView: NSView {
                     return
                 case "h":
                     callbacks.onToolChange?(.pan)
+                    return
+                case "p":
+                    callbacks.onToolChange?(tool == .probe ? .select : .probe)
+                    return
+                case "m" where !selection.componentIDs.isEmpty:
+                    beginGrab(.detach)
+                    return
+                case "g" where !selection.componentIDs.isEmpty:
+                    beginGrab(.rubberBand)
+                    return
+                case "d" where event.modifierFlags.contains(.shift):
+                    callbacks.onRepeatPlacement?()
                     return
                 case "x" where !selection.componentIDs.isEmpty:
                     flipSelectedComponents(horizontal: true)

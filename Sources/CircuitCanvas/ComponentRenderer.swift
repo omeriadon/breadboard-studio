@@ -547,7 +547,8 @@ public enum ComponentRenderer {
         animationPhase: Double = 0,
         ghostAlpha: CGFloat = 1.0,
         isSimulating: Bool = true,
-        renderStyle: ComponentRenderStyle = .physical
+        renderStyle: ComponentRenderStyle = .physical,
+        overload: ComponentOverload? = nil
     ) {
         ctx.saveGState()
         if ghostAlpha < 1.0 {
@@ -562,6 +563,16 @@ public enum ComponentRenderer {
         let localRect = CGRect(x: 0, y: 0, width: w, height: h)
 
         let mirror = mirrorState(for: component)
+
+        if isSimulating, let overload {
+            drawOverloadHalo(
+                overload,
+                around: componentWorldBounds(component: component, descriptor: descriptor),
+                phase: effectivePhase,
+                theme: theme,
+                in: ctx
+            )
+        }
 
         // Selection bounding box in world coordinates (rotated properly)
         if isSelected || isHovered {
@@ -659,7 +670,7 @@ public enum ComponentRenderer {
         }
 
         // Overcurrent warning badge (only while actively simulating)
-        if isSimulating, (liveTelemetry?.isOvercurrent == true || liveTelemetry?.isBlown == true) {
+        if isSimulating, (overload != nil || liveTelemetry?.isOvercurrent == true || liveTelemetry?.isBlown == true) {
             let worldBounds = componentWorldBounds(component: component, descriptor: descriptor)
             let pulse = 0.75 + 0.25 * sin(effectivePhase * 10.0)
             let badgeCenter = CGPoint(x: worldBounds.maxX - 4, y: worldBounds.minY + 4)
@@ -694,6 +705,32 @@ public enum ComponentRenderer {
             }
         }
 
+        ctx.restoreGState()
+    }
+
+    /// A soft amber-to-red glow behind a part that is past its rating, breathing with the frame phase.
+    static func drawOverloadHalo(
+        _ overload: ComponentOverload,
+        around rect: CGRect,
+        phase: Double,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        // 0 just over the rating, 1 at twice the rating or more.
+        let severity = CGFloat(min(1, max(0, overload.ratio - 1)))
+        let pulse = CGFloat(0.5 + 0.5 * sin(phase * 4.0))
+        let radius = max(rect.width, rect.height, 2 * pitch) * (0.62 + 0.2 * severity) + 4 * pulse
+        let green = 0.62 - 0.44 * severity
+        let alpha = 0.34 + 0.18 * severity + 0.16 * pulse
+        let colors = [
+            CGColor(red: 1, green: green, blue: 0.08, alpha: alpha),
+            CGColor(red: 1, green: green, blue: 0.08, alpha: alpha * 0.55),
+            CGColor(red: 1, green: green, blue: 0.08, alpha: 0),
+        ] as CFArray
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.55, 1]) else { return }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        ctx.saveGState()
+        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: [])
         ctx.restoreGState()
     }
 

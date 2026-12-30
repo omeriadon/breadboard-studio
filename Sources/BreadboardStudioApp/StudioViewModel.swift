@@ -123,6 +123,10 @@ public final class StudioViewModel: ObservableObject {
     private var remoteSyncObserver: NSObjectProtocol?
     private var scopeHistory: [OscilloscopeSample] = []
     private var toastTask: Task<Void, Never>?
+    /// Traces probed directly on the canvas. Session state, never saved with the document.
+    private(set) var probeRecorder = ProbeRecorder(depth: StudioViewModel.scopeHistoryDepth)
+    /// The part `⇧D` places again.
+    private var lastPlacement: ComponentInstance?
     /// Shared by every tab, so parts can be copied from one document into another.
     private static var clipboard: ClipboardPayload?
     weak var responderBeforePalette: NSResponder?
@@ -310,6 +314,7 @@ public final class StudioViewModel: ObservableObject {
             }
         }
         next.oscilloscopeHistory = scopeHistory
+        probeRecorder.record(next, document: document)
         snapshot = checked(next)
     }
 
@@ -333,6 +338,7 @@ public final class StudioViewModel: ObservableObject {
     private func resetEngine() {
         simulator.reset()
         scopeHistory = []
+        probeRecorder.clearSamples()
     }
 
     /// Re-solves without advancing time (Edit mode) or takes one tiny step (Simulate mode).
@@ -512,6 +518,7 @@ public final class StudioViewModel: ObservableObject {
         updated.components.append(instance)
         applyDocumentChange(updated, recordUndo: true)
         selection = CanvasSelection(componentIDs: [instance.id])
+        lastPlacement = instance
         noteRecentComponent(typeID)
         showToast("Added \(desc.displayName) (\(label))")
     }
@@ -531,6 +538,7 @@ public final class StudioViewModel: ObservableObject {
         updated.components.append(instance)
         applyDocumentChange(updated, recordUndo: true)
         selection = CanvasSelection(componentIDs: [instance.id])
+        lastPlacement = instance
         noteRecentComponent(typeID)
         showToast("Added \(desc.displayName) (\(label))")
     }
@@ -548,6 +556,55 @@ public final class StudioViewModel: ObservableObject {
         let nowFavorite = settings.syncedStore.toggleFavorite(typeID)
         objectWillChange.send()
         return nowFavorite
+    }
+
+    // MARK: - Repeat Placement
+
+    public var canRepeatPlacement: Bool { lastPlacement != nil }
+
+    /// `⇧D`: another of the last placed part, stepped clear of everything, as one undo step.
+    public func repeatLastPlacement() {
+        guard let last = lastPlacement else {
+            showToast("Place a part first, then ⇧D repeats it")
+            return
+        }
+        // Edits made since (value, rotation, position) carry over to the next copy.
+        let template = document.component(id: last.id) ?? last
+        let needsBoard = !settings.allowFreeFormPlacement && !document.breadboards.isEmpty
+        let copy = document.repeatPlacement(of: template) { candidate in
+            guard needsBoard, let pins = document.descriptor(for: candidate.typeID)?.pins else { return true }
+            return pins.contains { pin in
+                document.breadboards.contains { $0.hole(atWorldPoint: candidate.worldPosition(for: pin)) != nil }
+            }
+        }
+        guard let copy else {
+            canvasController.beginInteractivePlacement(typeID: template.typeID)
+            return
+        }
+        var updated = document
+        updated.components.append(copy)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(componentIDs: [copy.id])
+        lastPlacement = copy
+        showToast("Placed \(copy.label)")
+    }
+
+    // MARK: - Direct Probing
+
+    /// Plots `quantity` on the scope, opening the drawer if needed.
+    public func addProbeChannel(_ quantity: ProbeQuantity) {
+        objectWillChange.send()
+        probeRecorder.add(quantity, document: document)
+        if isSimulating { probeRecorder.record(snapshot, document: document) }
+        drawerTab = .oscilloscope
+        showOscilloscopeDrawer = true
+        let title = quantity.title(in: document)
+        showToast(isSimulating ? "Probing \(title)" : "Probing \(title). Start the simulation to see it.")
+    }
+
+    public func removeProbeChannel(id: UUID) {
+        objectWillChange.send()
+        probeRecorder.remove(id: id)
     }
 
     private func noteRecentComponent(_ typeID: String) {
@@ -1394,6 +1451,8 @@ public final class StudioViewModel: ObservableObject {
         hasUnsavedChanges = !isSaved
         selection.clear()
         clearProbes()
+        probeRecorder.removeAll()
+        lastPlacement = nil
         history.clear()
         updateHistoryFlags()
         resetEngine()
@@ -1753,6 +1812,12 @@ public final class StudioViewModel: ObservableObject {
         )
         callbacks.onCancelUndoGroup = { [weak self] in
             self?.cancelUndoGroup()
+        }
+        callbacks.onProbe = { [weak self] quantity in
+            self?.addProbeChannel(quantity)
+        }
+        callbacks.onRepeatPlacement = { [weak self] in
+            self?.repeatLastPlacement()
         }
         callbacks.onProbePlaced = { [weak self] isRed, endpoint in
             self?.placeProbe(isRed: isRed, at: endpoint)
