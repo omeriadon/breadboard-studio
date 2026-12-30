@@ -124,6 +124,9 @@ public final class CircuitSimulator {
             for i in elements.indices where elements[i].model.postSolve(&elements[i].context) {
                 changed = true
             }
+            if InfraredLink.couple(&elements) {
+                changed = true
+            }
             if !changed { break }
         }
         if !converged {
