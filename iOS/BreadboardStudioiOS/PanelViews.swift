@@ -71,6 +71,16 @@ struct InspectorView: View {
                         PropertyRow(model: model, component: component, property: property)
                     }
                 }
+                if model.isSimulating, let temperature = model.snapshot.temperatureLabel(for: id) {
+                    // Refreshed by the model's readingsRevision.
+                    Section("Thermal") {
+                        LabeledContent("Junction Temp", value: temperature)
+                        if let failure = model.snapshot.failureLabel(for: id) {
+                            LabeledContent("Status", value: failure)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
             } else if let id = model.selection.wireIDs.first,
                       let wire = model.document.wires.first(where: { $0.id == id }) {
                 Section("Wire") {

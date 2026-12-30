@@ -255,3 +255,16 @@ private let quarterWatt = ThermalProfile(thermalResistance: 200, timeConstant: 5
         #expect(profile == quarterWatt)
     }
 }
+
+@Suite struct ThermalReadoutTests {
+    @Test func labelsOnlyWhatASnapshotKnows() {
+        let hot = UUID()
+        var snapshot = SimulationSnapshot.empty
+        snapshot.componentTemperaturesC = [hot: 151.6]
+        snapshot.componentFailureStates = [hot: .thermalShutdown]
+        #expect(snapshot.temperatureLabel(for: hot) == "152 °C")
+        #expect(snapshot.failureLabel(for: hot) == "Thermal Shutdown")
+        #expect(snapshot.temperatureLabel(for: UUID()) == nil)
+        #expect(ComponentFailureState.allCases.map(\.warningLabel) == [nil, nil, "Overloaded", "Thermal Shutdown", "Blown Fuse"])
+    }
+}

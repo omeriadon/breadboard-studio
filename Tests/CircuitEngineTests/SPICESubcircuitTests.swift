@@ -454,3 +454,87 @@ private func errors(_ netlist: String) -> String {
         #expect(CircuitDocument().descriptor(for: SPICEPrimitives.behavioralTypeID) != nil)
     }
 }
+
+@Suite struct SPICEImportRegressionTests {
+    private let divider = """
+    * divider
+    .subckt div in out params: top=1k bottom=1k
+    R1 in out {top}
+    R2 out 0 {bottom}
+    .ends
+    """
+
+    @Test func repeatedCallsGiveDistinctDefinitionIDs() throws {
+        let library = SPICESubcircuitEngine.parse(divider)
+        let first = try SPICESubcircuitEngine.makeDefinition(named: "div", parameters: ["top": 1_000], from: library)
+        let second = try SPICESubcircuitEngine.makeDefinition(named: "div", parameters: ["top": 3_000], from: library)
+        #expect(first.definition.typeID != second.definition.typeID)
+
+        var document = CircuitDocument()
+        document.subcircuits = first.definitions + second.definitions
+        #expect(Set(document.subcircuits.map(\.typeID)).count == 2)
+    }
+
+    @Test(arguments: [
+        "V={cgain*V(in)}",
+        "V={c1*V(in)}",
+        "V={V(in) > 0 ? 1 : cgain}",
+    ])
+    func undefinedNamesStartingWithCAreReported(_ source: String) {
+        let result = SPICESubcircuitEngine.importNetlist("* b\nV1 in 0 1\nB1 out 0 \(source)\nR1 out 0 1k")
+        #expect(result.hasErrors)
+        #expect(result.diagnostics.contains { $0.message.contains("is not defined") })
+    }
+
+    @Test func definedNamesStartingWithCStillWork() throws {
+        try expectVolts("* b\n.param cgain=3\nV1 in 0 2\nB1 out 0 V={cgain*V(in)}\nR1 out 0 1k", "out", 6)
+    }
+}
+
+@Suite struct SPICEFileLoadingTests {
+    @Test func aLibraryOfSubcircuitsBecomesParts() {
+        let contents = SPICESubcircuitEngine.load("""
+        * vendor library
+        .subckt buf in out
+        E1 out 0 in 0 1
+        .ends
+        """)
+        guard case .parts(let definitions, _) = contents else {
+            Issue.record("expected parts")
+            return
+        }
+        #expect(definitions.map(\.name) == ["buf"])
+    }
+
+    @Test func loneModelCardsBecomeParts() {
+        let contents = SPICESubcircuitEngine.load("""
+        .model D1N4148 D(IS=2.5n N=1.75 RS=0.6)
+        .model Q2N2222 NPN(IS=14f BF=200)
+        .model M2N7000 NMOS(VTO=2 KP=0.1)
+        .model J2N5457 NJF(VTO=-2 BETA=1m)
+        """)
+        guard case .parts(let definitions, let warnings) = contents else {
+            Issue.record("expected parts")
+            return
+        }
+        #expect(warnings.isEmpty)
+        #expect(definitions.count == 4)
+        #expect(definitions.map(\.pinMappings.count).sorted() == [2, 3, 3, 3])
+    }
+
+    @Test func netlistsStillBecomeCircuits() {
+        for netlist in ["* plain\nV1 a 0 5\nR1 a 0 1k", "* calls\n.subckt l a\nR1 a 0 1k\n.ends\nV1 a 0 5\nX1 a l"] {
+            guard case .circuit = SPICESubcircuitEngine.load(netlist) else {
+                Issue.record("expected a circuit from \(netlist)")
+                continue
+            }
+        }
+    }
+
+    @Test func anEmptyFileImportsNothing() {
+        guard case .nothing = SPICESubcircuitEngine.load("* nothing here") else {
+            Issue.record("expected nothing")
+            return
+        }
+    }
+}

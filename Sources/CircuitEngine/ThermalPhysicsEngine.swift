@@ -24,6 +24,29 @@ public enum ComponentFailureState: String, Codable, Sendable, Hashable, CaseIter
     }
 }
 
+extension ComponentFailureState {
+    /// What to tell the user. `nil` while the part is working normally.
+    public var warningLabel: String? {
+        switch self {
+        case .nominal, .warm: return nil
+        case .overloaded: return "Overloaded"
+        case .thermalShutdown: return "Thermal Shutdown"
+        case .blown: return "Blown Fuse"
+        }
+    }
+}
+
+extension SimulationSnapshot {
+    /// The junction or body temperature of a part, such as `72 °C`. `nil` if its heating is not modelled.
+    public func temperatureLabel(for componentID: UUID) -> String? {
+        componentTemperaturesC[componentID].map { "\(Int($0.rounded())) °C" }
+    }
+
+    public func failureLabel(for componentID: UUID) -> String? {
+        componentFailureStates[componentID]?.warningLabel
+    }
+}
+
 /// The safe operating area and thermal behaviour of one part.
 public struct ThermalProfile: Codable, Sendable, Equatable {
     /// Junction (or body) to ambient thermal resistance, in K/W.

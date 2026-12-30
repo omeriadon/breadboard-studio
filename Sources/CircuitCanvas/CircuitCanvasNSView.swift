@@ -1649,6 +1649,13 @@ public final class CircuitCanvasNSView: NSView {
                 note = overload.message
                 text = text ?? component.label
             }
+            if let temperature = snapshot.temperatureLabel(for: id) {
+                text = "\(text ?? component.label) • \(temperature)"
+            }
+            if let failure = snapshot.failureLabel(for: id) {
+                note = note.map { "\(failure) • \($0)" } ?? failure
+                text = text ?? component.label
+            }
         default:
             break
         }

@@ -135,6 +135,90 @@ public enum SPICESubcircuitEngine {
     }
 }
 
+// MARK: - Files
+
+/// What a SPICE file turned out to hold.
+public enum SPICEFileContents: Sendable {
+    /// A netlist with elements of its own, which replaces the open circuit.
+    case circuit(CircuitDocument, warnings: [String])
+    /// Only `.SUBCKT` or `.MODEL` definitions, to be added to a document as custom ICs.
+    case parts([SubcircuitDefinition], warnings: [String])
+    case nothing(warnings: [String])
+}
+
+extension SPICESubcircuitEngine {
+    /// Reads any SPICE file: a netlist, a vendor library or a set of model cards.
+    ///
+    /// Plain netlists still go through `SPICEImporter`; anything it cannot express is read here.
+    public static func load(_ text: String, title: String = "Imported Netlist") -> SPICEFileContents {
+        var library = parse(text, title: title)
+        let isAdvanced = !library.subcircuits.isEmpty
+            || !library.parameters.isEmpty
+            || library.elements.contains { line in
+                "efghbxji".contains(line.tokens[0].lowercased().prefix(1)) || line.tokens.contains { $0.contains("{") }
+            }
+
+        if library.elements.isEmpty {
+            if library.subcircuits.isEmpty {
+                for card in library.models.values {
+                    library.subcircuits[card.name.lowercased()] = wrapper(for: card)
+                }
+            }
+            return parts(from: library)
+        }
+
+        if isAdvanced {
+            let result = importNetlist(text, title: title)
+            let warnings = result.diagnostics.map(\.description)
+            return result.document.components.isEmpty
+                ? .nothing(warnings: warnings)
+                : .circuit(result.document, warnings: warnings)
+        }
+        let result = SPICEImporter.importNetlist(text, title: title)
+        return result.document.components.isEmpty
+            ? .nothing(warnings: result.warnings)
+            : .circuit(result.document, warnings: result.warnings)
+    }
+
+    /// Every top level subcircuit of a library. One that cannot be built is reported and skipped.
+    private static func parts(from library: SPICELibrary) -> SPICEFileContents {
+        var builder = SPICEBuilder(library: library)
+        do {
+            let scope = try builder.topScope()
+            for name in library.subcircuits.keys.sorted() {
+                do {
+                    _ = try builder.definition(named: name, overrides: [:], scope: scope, chain: [])
+                } catch {
+                    builder.diagnostics.append(SPICEImportDiagnostic(severity: .error, line: 0, message: "\(error)"))
+                }
+            }
+        } catch {
+            builder.diagnostics.append(SPICEImportDiagnostic(severity: .error, line: 0, message: "\(error)"))
+        }
+        let warnings = builder.diagnostics.map(\.description)
+        return builder.definitions.isEmpty
+            ? .nothing(warnings: warnings)
+            : .parts(builder.definitions, warnings: warnings)
+    }
+
+    /// A one device subcircuit, so that a lone `.MODEL` card can be placed as a part.
+    private static func wrapper(for card: SPICEModelCard) -> SPICESubcircuit {
+        let ports: [String]
+        let element: String
+        switch card.type {
+        case "d": (ports, element) = (["anode", "cathode"], "D1")
+        case "npn", "pnp": (ports, element) = (["collector", "base", "emitter"], "Q1")
+        case "nmos", "pmos": (ports, element) = (["drain", "gate", "source"], "M1")
+        default: (ports, element) = (["drain", "gate", "source"], "J1")
+        }
+        // A MOSFET names its body node too; tie it to the source.
+        let nodes = element == "M1" ? ports + ["source"] : ports
+        var subcircuit = SPICESubcircuit(name: card.name, ports: ports, parameters: [:])
+        subcircuit.lines = [SPICELine(number: 0, tokens: [element] + nodes + [card.name])]
+        return subcircuit
+    }
+}
+
 // MARK: - Reading
 
 private struct SPICEReader {
@@ -480,7 +564,8 @@ private struct SPICEBuilder {
             ))
         }
         let definition = SubcircuitDefinition(
-            typeID: "spice_\(key)_\(definitions.count + 1)",
+            // Unique across calls, so definitions made with different parameters can share a document.
+            typeID: "spice_\(key)_\(UUID().uuidString.prefix(12).lowercased())",
             name: subcircuit.name,
             summary: "Imported SPICE subcircuit",
             components: circuit.components,
@@ -918,9 +1003,10 @@ private struct SPICEBuilder {
             guard controls.count <= SPICEPrimitives.maximumControls else {
                 throw Self.fail(line, "“\(label)” reads more than \(SPICEPrimitives.maximumControls) nodes")
             }
+            let known = Set(["time"] + controls.indices.map { "c\($0 + 1)" })
             do {
                 _ = try SPICEExpression(expression).value { name in
-                    guard name == "time" || name.hasPrefix("c") else {
+                    guard known.contains(name) else {
                         throw SPICEExpression.Failure.undefined(name)
                     }
                     return 0
@@ -1067,10 +1153,13 @@ private struct SPICEBuilder {
                 i = close + 1
                 continue
             }
-            if !isCall, word != "time", let value = scope.parameters[word] {
+            if isCall || word == "time" || word == "pi" {
+                result += word
+            } else if let value = scope.parameters[word] {
                 result += "(\(value))"
             } else {
-                result += word
+                // Checked here, before an undefined c1 could be taken for a control pin.
+                throw Self.fail(line, "\(SPICEExpression.Failure.undefined(word))")
             }
             i = end
         }

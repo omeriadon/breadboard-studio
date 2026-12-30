@@ -74,7 +74,7 @@ struct MCPTool {
         MCPTool(name: "run_erc_lint", description: "Simulate and run the electrical rules check."),
         MCPTool(name: "load_template", description: "Open a starter template. Omit templateID to list them.",
                 properties: ["templateID": ["type": "string"], "discardUnsavedChanges": discard]),
-        MCPTool(name: "import_spice", description: "Replace the open circuit with one built from a SPICE netlist.",
+        MCPTool(name: "import_spice", description: "Replace the open circuit with one built from a SPICE netlist. A file of only .SUBCKT or .MODEL definitions adds them as custom ICs instead.",
                 properties: ["netlist": field("string", "Netlist text"), "title": ["type": "string"],
                              "discardUnsavedChanges": discard],
                 required: ["netlist"])

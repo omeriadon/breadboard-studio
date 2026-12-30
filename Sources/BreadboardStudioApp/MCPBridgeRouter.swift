@@ -420,15 +420,20 @@ struct MCPBridgeRouter {
 
     private func importSPICE(_ params: Params) throws -> JSONValue {
         guard let netlist = params["netlist"]?.stringValue else { throw MCPBridgeError("Missing “netlist”") }
-        let result = SPICEImporter.importNetlist(netlist, title: params["title"]?.stringValue ?? "Imported Netlist")
-        guard !result.document.components.isEmpty else {
-            throw MCPBridgeError("Nothing to import. " + result.warnings.prefix(12).joined(separator: " "))
+        switch SPICESubcircuitEngine.load(netlist, title: params["title"]?.stringValue ?? "Imported Netlist") {
+        case .nothing(let warnings):
+            throw MCPBridgeError("Nothing to import. " + warnings.prefix(12).joined(separator: " "))
+        case .circuit(let document, let warnings):
+            try requireDiscardable(params)
+            viewModel.replaceDocument(document, url: nil, isSaved: false)
+            viewModel.scheduleZoomToFit()
+            return ["componentCount": .int(document.components.count),
+                    "wireCount": .int(document.wires.count),
+                    "warnings": .array(warnings.map { .string($0) })]
+        case .parts(let definitions, let warnings):
+            viewModel.addImportedParts(definitions)
+            return ["addedParts": .array(definitions.map { ["typeID": .string($0.typeID), "name": .string($0.name)] }),
+                    "warnings": .array(warnings.map { .string($0) })]
         }
-        try requireDiscardable(params)
-        viewModel.replaceDocument(result.document, url: nil, isSaved: false)
-        viewModel.scheduleZoomToFit()
-        return ["componentCount": .int(result.document.components.count),
-                "wireCount": .int(result.document.wires.count),
-                "warnings": .array(result.warnings.map { .string($0) })]
     }
 }
