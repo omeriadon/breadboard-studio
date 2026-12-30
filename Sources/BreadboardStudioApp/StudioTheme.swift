@@ -141,6 +141,14 @@ enum StudioTheme {
         case .solidStateRelay:      return "switch.2"
         case .quadSevenSegment:     return "textformat.123"
         case .electretMicrophone:   return "mic.fill"
+        case .lm317:                return "bolt.square.fill"
+        case .schottkyDiode:        return custom("diode")
+        case .tl431:                return "bolt.badge.checkmark"
+        case .acs712:               return "bolt.horizontal.circle.fill"
+        case .ic74HC4051, .ic74HC165, .eeprom24LC256: return custom("dip_ic")
+        case .irLED:                return "lightbulb.led.fill"
+        case .irPhotodiode:         return "sensor.fill"
+        case .ds3231:               return "clock.fill"
         }
     }
 
