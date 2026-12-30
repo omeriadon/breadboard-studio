@@ -186,14 +186,15 @@ struct CurrentSensorModel: ComponentSimulationModel {
 
 // MARK: - Logic
 
-/// 74HC4051: Z is joined to the selected channel through about 70 Ω.
+/// 74HC4051 (about 70 Ω on) or CD4051: Z is joined to the selected channel.
 struct AnalogMultiplexerModel: ComponentSimulationModel {
-    let modelID = "ic_74hc4051"
+    var modelID = "ic_74hc4051"
+    var onResistance = 70.0
 
     func stamp(_ c: inout StampContext) {
         let selected = Int(c.state["selected"] ?? -1)
         for channel in 0..<8 {
-            c.resistor("z", "y\(channel)", channel == selected ? 70 : openResistance)
+            c.resistor("z", "y\(channel)", channel == selected ? onResistance : openResistance)
         }
     }
 

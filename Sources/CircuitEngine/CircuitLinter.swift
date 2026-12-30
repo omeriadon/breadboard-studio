@@ -11,7 +11,7 @@ public enum CircuitLinter {
     private static let logicModels: Set<String> = [
         "ic_74hc00", "ic_74hc04", "ic_74hc08", "ic_74hc32", "ic_74hc86", "ic_74hc02",
         "ic_74hc74", "ic_74hc595", "ic_74hc161", "ic_74hc138", "ic_cd4511", "ic_cd4017", "ic_74hc14",
-        "ic_74hc165", "ic_74hc4051"
+        "ic_74hc165", "ic_74hc4051", "ic_74hc73", "ic_cd4051", "ic_dac8"
     ]
 
     /// `snapshot` supplies the voltages and power readings. Wiring checks work without it.
@@ -295,7 +295,7 @@ public enum CircuitLinter {
         for flat in netlist.components {
             let pins: [String]
             switch flat.descriptor.simulationModelID {
-            case "npn_bjt", "pnp_bjt": pins = ["collector", "emitter"]
+            case "npn_bjt", "pnp_bjt", "darlington_npn": pins = ["collector", "emitter"]
             case "n_mosfet": pins = ["drain", "source"]
             default: pins = []
             }
@@ -447,6 +447,8 @@ public enum CircuitLinter {
             return (1...4).filter { part.boolProperty("sw\($0)", default: $0 == 1) }.map { ("a\($0)", "b\($0)") }
         case "ammeter":
             return [("pos", "neg")]
+        case "polyfuse":
+            return [("a", "b")]
         case "fuse":
             return part.boolProperty("blown", default: false) ? [] : [("a", "b")]
         default:
@@ -457,7 +459,7 @@ public enum CircuitLinter {
     /// Positive and negative pins of everything the part powers.
     private static func supplyPins(_ flat: FlatComponent) -> [(String, String)] {
         switch flat.descriptor.simulationModelID {
-        case "voltage_source", "lipo_pack", "solar_cell", "function_generator":
+        case "voltage_source", "lipo_pack", "solar_cell", "function_generator", "current_source":
             return [("pos", "neg")]
         case "clock_generator":
             return [("out", "gnd")]

@@ -118,6 +118,13 @@ struct ACSolver {
                 continue
             }
 
+            // A varactor adds its bias-dependent capacitance to the junction stamped below.
+            if modelID == "varactor" && isStamped("anode") && isStamped("cathode") {
+                let bias = context.voltage("anode", "cathode")
+                let capacitance = VaractorModel.capacitance(context, anodeToCathode: bias)
+                admittance(node("anode"), node("cathode"), Complex(re: 0, im: omega * capacitance))
+            }
+
             var hasExcited = false
             for entry in context.stamps {
                 switch entry.stamp {
