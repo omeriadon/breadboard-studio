@@ -70,18 +70,20 @@ command = "/path/to/build/Breadboard Studio.app/Contents/MacOS/BreadboardStudioM
 
 ## AI sidebar
 
-Open the **AI Assistant** tab in the right sidebar, then add a provider in **Settings → AI**.
+Open the **AI Assistant** tab in the right sidebar and pick a provider in **Settings → AI**. It uses the command-line tools you are already signed in to, so it needs no API keys.
 
-| Provider | API key |
-| --- | --- |
-| Anthropic | Required |
-| OpenAI | Required |
-| Google Gemini | Required |
-| Ollama or any OpenAI-compatible server | Optional (default `http://localhost:11434/v1`) |
+| Provider | Runs | Sign in with |
+| --- | --- | --- |
+| Claude Code (default) | `claude` | `claude auth login` |
+| Codex | `codex` | `codex login` |
+| Antigravity | `agy` | `agy login` |
+| Ollama (local) | HTTP, default `http://localhost:11434/v1` | No account; run `ollama serve` |
 
-- You can type any model ID. Each provider keeps its own model and key.
+- The CLIs are found automatically. You can set a custom path for each.
+- A blank model uses the CLI's own default; you can also type any model ID. Each provider keeps its own model.
+- `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY` and `GEMINI_API_KEY` are removed from the CLI's environment, so requests use your subscription.
+- The Ollama option also works with other OpenAI-compatible servers. A key is only needed if that server asks for one.
 - **Include live circuit context** (on by default) sends a summary of the open circuit with each message.
-- Keys are stored in the app's preferences on your Mac, not in circuit files.
 - <kbd>Return</kbd> sends; <kbd>⇧Return</kbd> adds a line.
 
 ### Attachments

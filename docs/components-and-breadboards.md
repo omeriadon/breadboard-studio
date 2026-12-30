@@ -18,15 +18,15 @@ Holes in the same strip or rail are connected, as on a real board. Add boards fr
 
 Parts can sit on a breadboard or anywhere on the canvas, and wires can run between the two. **Circuit → Allow Free-Form Placement** turns off-board placement on or off. When it is off and the circuit has a breadboard, parts must go on a board.
 
-## Built-in parts (89)
+## Built-in parts (99)
 
 | Category | Parts |
 | --- | --- |
-| **Power & Sources** (13) | DC power supply, 9 V battery, AA pack, CR2032, USB 5 V rail, ground, function generator, clock generator, LM7805, AMS1117-3.3, LiPo pack, solar cell, DC barrel jack |
+| **Power & Sources** (15) | DC power supply, 9 V battery, AA pack, CR2032, USB 5 V rail, ground, function generator, clock generator, LM7805, AMS1117-3.3, LiPo pack, solar cell, DC barrel jack, LM317, TL431 |
 | **Passives** (11) | Resistor, potentiometer, slide potentiometer, electrolytic and ceramic capacitors, inductor, fuse, LDR, NTC thermistor, 16 MHz crystal, step-down transformer |
-| **Diodes & LEDs** (12) | 1N4148, 5.1 V Zener, red, green, blue, yellow, white and RGB LEDs, 7-segment display, 10-segment bar graph, WS2812B strip, DB107 bridge rectifier |
+| **Diodes & LEDs** (15) | 1N4148, 5.1 V Zener, red, green, blue, yellow, white and RGB LEDs, 7-segment display, 10-segment bar graph, WS2812B strip, DB107 bridge rectifier, 1N5819 Schottky, infrared LED, IR photodiode |
 | **Switches & Input** (12) | Toggle, pushbutton, slide switch, 4-way DIP switch, relay, solid-state relay, rotary encoder, joystick, PIR, ultrasonic (HC-SR04), Hall effect, electret microphone |
-| **Transistors & ICs** (25) | 2N2222, 2N3906, N-channel MOSFET, LM741, LM358, LM339, LM386, 555, 74HC00 / 02 / 04 / 08 / 14 / 32 / 74 / 86 / 138 / 161 / 595, CD4017, CD4511, L293D, PC817, 4-channel level shifter, TMP36 |
+| **Transistors & ICs** (30) | 2N2222, 2N3906, N-channel MOSFET, LM741, LM358, LM339, LM386, 555, 74HC00 / 02 / 04 / 08 / 14 / 32 / 74 / 86 / 138 / 161 / 595, CD4017, CD4511, L293D, PC817, 4-channel level shifter, TMP36, ACS712, 74HC4051, 74HC165, 24LC256, DS3231 |
 | **Boards & MCUs** (4) | Raspberry Pi 4, Raspberry Pi Pico, Arduino Uno R3, ESP32 DevKit |
 | **Outputs & Probes** (12) | Piezo buzzer, speaker, DC motor, servo, 28BYJ-48 stepper, OLED 128×64, 16×2 LCD, 4-digit 7-segment, voltmeter, ammeter, oscilloscope probe, logic probe |
 

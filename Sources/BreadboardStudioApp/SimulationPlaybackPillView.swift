@@ -20,7 +20,7 @@ final class SimulationPlaybackPillView: NSView {
         }
         super.init(frame: .zero)
 
-        let step = TransportButton("forward.frame.fill", label: "Step Once (⌘])") { viewModel.stepOnce() }
+        let step = TransportButton("forward.frame.fill", label: "Step Once (⌥⌘P)") { viewModel.stepOnce() }
         let reset = TransportButton("arrow.counterclockwise", label: "Reset Simulation (⇧⌘K)") { viewModel.resetSimulation() }
         speedPopUp = ChoicePopUp(Self.speeds, selected: viewModel.simulationSpeed, title: { String(format: "%g×", $0) }) {
             viewModel.simulationSpeed = $0

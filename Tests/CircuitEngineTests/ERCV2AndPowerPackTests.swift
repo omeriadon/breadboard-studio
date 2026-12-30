@@ -121,6 +121,18 @@ private func voltage(_ snapshot: SimulationSnapshot, _ component: ComponentInsta
         #expect(!messages(document).contains { $0.contains("flyback") })
     }
 
+    @Test func unrelatedGroundedTransistorNeedsNoFlybackDiode() {
+        let battery = dc("V1", 5, x: 0)
+        let motor = part("dc_motor", "M1", x: 20)
+        let transistor = part("npn_bjt", "Q1", x: 40)
+        let document = CircuitDocument(components: [battery, motor, transistor], wires: [
+            wire(battery, "pos", motor, "pos"),
+            wire(motor, "neg", battery, "neg"),
+            wire(transistor, "emitter", battery, "neg")
+        ])
+        #expect(!messages(document).contains { $0.contains("flyback") })
+    }
+
     @Test func builtInTemplatesRaiseNoNewFindings() {
         let added = ["contention", "unpowered", "designator", "ends unconnected", "flyback"]
         for template in TemplateLibrary.all {

@@ -215,6 +215,15 @@ private struct Pen {
         line([(x - 2, y + 7), (x + 2, y + 7)], width: 1.8)
     }
 
+    /// A three-terminal regulator with a labelled bottom pin instead of ground.
+    private func regulator(_ bottom: String) {
+        rect(10, 6, 20, 14, radius: 2)
+        line([(3, 13), (10, 13)])
+        line([(30, 13), (37, 13)])
+        line([(20, 20), (20, 24)])
+        text(bottom, 20, 27.5, size: 5.5)
+    }
+
     /// Battery cells on a horizontal wire: long plate positive, short plate negative.
     private func cells(_ count: Int) {
         let width = CGFloat(count * 8 - 4)
@@ -688,6 +697,42 @@ private struct Pen {
             text("TMP", 16, 14, size: 6)
             line([(33, 5), (33, 19)], width: 2.2)
             dot(33, 22, 3.2)
+
+        // MARK: Power and interface pack
+        case .lm317:
+            regulator("ADJ")
+            text("317", 20, 13, size: 7.5)
+        case .schottkyDiode:
+            diode(cathode: .schottky)
+        case .tl431:
+            // Shunt reference: a zener with its REF terminal.
+            diode(cathode: .zener)
+            line([(19.5, 19), (19.5, 29)], width: 1.3)
+            text("REF", 30, 27, size: 5.5)
+        case .acs712:
+            // Current path with a Hall element reading it.
+            line([(3, 7), (11, 7), (11, 25), (3, 25)])
+            arrow(11, 11, 11, 21, head: 4)
+            rect(17, 6, 18, 20, radius: 2)
+            text("712", 26, 12.5, size: 6.5)
+            text("I→V", 26, 20, size: 5.5)
+        case .ic74HC4051: chip("MUX", footnote: "8:1")
+        case .ic74HC165: chip("SR", footnote: "165")
+        case .irLED:
+            diode(y: 21)
+            arrow(18, 13, 24, 5, red, head: 4.5, width: 1.7)
+            arrow(25, 15, 31, 7, red, head: 4.5, width: 1.7)
+            text("IR", 8, 7, size: 6.5)
+        case .irPhotodiode:
+            diode(y: 21)
+            lightIn(4)
+            text("IR", 33, 7, size: 6.5)
+        case .eeprom24LC256: chip("ROM", footnote: "I²C")
+        case .ds3231:
+            rect(5, 3, 30, 26, radius: 3)
+            circle(20, 13, 7.5, width: 1.2)
+            line([(20, 8), (20, 13), (24, 15)], width: 1.3)
+            text("RTC", 20, 25, size: 6)
 
         // MARK: Boards
         case .raspberryPiHeader: board("PI 4", sub: "GPIO")

@@ -122,7 +122,17 @@ public enum CircuitLinter {
 
         checkContention(netlist, group: group, add: add)
         checkPower(netlist, add: add)
-        checkFlyback(netlist, group: group, add: add)
+        // Power rails: the ground net, every supply terminal and regulator outputs.
+        var rails = Set(supplies.flatMap { [$0.positive, $0.negative] })
+        if let ground = netlist.groundNet {
+            rails.insert(shorts.find(ground))
+        }
+        for flat in netlist.components where flat.descriptor.simulationModelID.hasPrefix("regulator_") {
+            if let output = group(flat, "out") {
+                rails.insert(output)
+            }
+        }
+        checkFlyback(netlist, rails: rails, group: group, add: add)
         found += duplicateDesignators(document)
         found += danglingJunctions(document, catalog: catalog)
 
@@ -275,6 +285,7 @@ public enum CircuitLinter {
 
     private static func checkFlyback(
         _ netlist: Netlist,
+        rails: Set<Int>,
         group: (FlatComponent, String) -> Int?,
         add: (DiagnosticSeverity, FlatComponent, String) -> Void
     ) {
@@ -287,10 +298,9 @@ public enum CircuitLinter {
             case "n_mosfet": pins = ["drain", "source"]
             default: pins = []
             }
-            // A terminal tied to ground or a supply is not the switching node, but it cannot be
-            // told apart here, so the coil check below needs only one of its ends on either pin.
+            // A terminal tied to ground or a supply is not a switching node.
             for pin in pins {
-                if let net = group(flat, pin) {
+                if let net = group(flat, pin), !rails.contains(net) {
                     switched.insert(net)
                 }
             }
