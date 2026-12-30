@@ -47,6 +47,29 @@ public enum BOMFormat: String, SettingChoice, Sendable {
     public var title: String { self == .markdown ? "Markdown" : "CSV" }
 }
 
+// MARK: - Synced Settings
+
+/// Each user-facing setting that syncs through iCloud and can be overridden on this device.
+public enum SyncedSetting: String, CaseIterable, Sendable {
+    case confirmBreadboardDelete, showToasts, zoomToFitOnLoad
+    case gridStyle, majorGridInterval, crosshairStyle, snapToGrid, allowFreeForm, showMiniMap
+    case showPinLabels, showDesignators, showValues, showTooltips, highlightNet
+    case zoomSensitivity, invertScrollZoom
+    case autoWire, routingStyle, wireColor, wireThickness
+    case simulationSpeed, showCurrentFlow, currentFlowSpeed, showVoltageColors
+    case themePreset, theme, breadboardFinish, renderStyle
+    case exportScale, exportGrid, exportSimulation, bomFormat
+    case favoriteComponentIDs
+
+    /// The persisted keys behind this setting.
+    public var keys: [String] {
+        switch self {
+        case .crosshairStyle: return ["studio.showFullCrosshair", "studio.crosshairMode"]
+        default:              return ["studio." + rawValue]
+        }
+    }
+}
+
 // MARK: - Settings Store
 
 /// Every user preference, persisted in `UserDefaults`. Views observe this object and
@@ -200,6 +223,26 @@ public final class StudioSettings: ObservableObject {
         }
     }
 
+    // MARK: Local Overrides
+
+    public func isLocallyOverridden(_ setting: SyncedSetting) -> Bool {
+        setting.keys.contains(where: syncedStore.isLocallyOverridden)
+    }
+
+    public func setLocalOverride(_ overridden: Bool, for setting: SyncedSetting) {
+        objectWillChange.send()
+        syncedStore.setLocalOverride(overridden, forKeys: setting.keys)
+    }
+
+    public var overriddenSettingCount: Int {
+        SyncedSetting.allCases.filter(isLocallyOverridden).count
+    }
+
+    public func resetAllLocalOverrides() {
+        objectWillChange.send()
+        syncedStore.resetAllLocalOverrides()
+    }
+
     private func save(_ value: Any, _ key: String) {
         guard !isResetting else { return }
         syncedStore.set(value, forKey: Self.prefix + key)
@@ -212,7 +255,9 @@ public final class StudioSettings: ObservableObject {
     }
 
     public func resetToDefaults() {
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.prefix) {
+        // Overrides stay in place; an overridden setting resets on this device only.
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix(Self.prefix) && key != SyncedSettingsStore.localOverrideKeysKey {
             syncedStore.removeObject(forKey: key)
         }
         // A fresh instance reads only fallbacks now that the keys are gone.

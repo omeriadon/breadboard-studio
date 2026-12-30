@@ -50,6 +50,42 @@ private struct SettingsTabIcon: View {
     }
 }
 
+/// A faint cloud beside a synced setting; a blue pin once it's overridden on this Mac.
+private struct SyncOverrideBadge: View {
+    let title: String
+    let isOverridden: Bool
+    let isCloudAvailable: Bool
+    let setOverridden: (Bool) -> Void
+
+    private var hint: String {
+        if isOverridden { return "Overridden on this Mac — click to resume iCloud sync" }
+        return isCloudAvailable
+            ? "Synced via iCloud — click to override on this Mac"
+            : "iCloud unavailable in this build — click to keep this setting on this Mac"
+    }
+
+    var body: some View {
+        LuminareToolTip {
+            Text(hint)
+        } label: { isHighlighted in
+            Button {
+                setOverridden(!isOverridden)
+            } label: {
+                SFGiantSymbolView(name: isOverridden ? "pin.fill" : "icloud", size: StudioMetrics.compactIconSize)
+                    .foregroundStyle(isOverridden ? SettingsPalette.accent : Color.secondary)
+                    .opacity(isOverridden || isHighlighted ? 1 : 0.35)
+                    // A fixed frame keeps the row still when the symbol changes.
+                    .frame(width: 18, height: 16)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
+        .accessibilityLabel("Override \(title) on this Mac")
+        .accessibilityValue(isOverridden ? "On" : "Off")
+        .accessibilityHint(hint)
+    }
+}
+
 struct LuminareSettingsView: View {
     @ObservedObject var settings: StudioSettings
     @ObservedObject private var syncedStore = SyncedSettingsStore.shared
@@ -169,17 +205,34 @@ struct LuminareSettingsView: View {
     @ViewBuilder private var general: some View {
         LuminareSection("Behavior") {
             toggle("Confirm before deleting breadboards with parts", $settings.confirmBreadboardDelete,
-                   hint: "Asks first when you delete a breadboard that still has components on it.")
+                   setting: .confirmBreadboardDelete, hint: "Asks first when you delete a breadboard that still has components on it.")
             toggle("Show toast notifications", $settings.showToasts,
-                   hint: "Brief pop-up messages that confirm actions such as saving or exporting.")
+                   setting: .showToasts, hint: "Brief pop-up messages that confirm actions such as saving or exporting.")
             toggle("Zoom to fit when loading a template", $settings.zoomToFitOnLoad,
-                   hint: "Resizes the view so the whole template or lab circuit is visible.")
+                   setting: .zoomToFitOnLoad, hint: "Resizes the view so the whole template or lab circuit is visible.")
         }
         LuminareSection("iCloud Sync") {
             iCloudSyncRow
+            overrideSummaryRow
         }
         LuminareSection {
             LuminareButton("All settings", "Reset to Defaults…", role: .destructive, action: confirmReset)
+        }
+    }
+
+    @ViewBuilder private var overrideSummaryRow: some View {
+        let count = settings.overriddenSettingCount
+        if count > 0 {
+            HStack(spacing: StudioMetrics.spaceMD) {
+                SFGiantSymbolView(name: "pin.fill", size: StudioMetrics.controlIconSize)
+                    .foregroundStyle(SettingsPalette.accent)
+                Text("\(count) \(count == 1 ? "setting" : "settings") overridden on this Mac")
+                Spacer(minLength: StudioMetrics.spaceMD)
+                Button("Resume Sync for All") { settings.resetAllLocalOverrides() }
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
         }
     }
 
@@ -194,7 +247,7 @@ struct LuminareSettingsView: View {
             .foregroundStyle(active ? Color.accentColor : Color.secondary)
             label(
                 "iCloud Settings Sync",
-                "Syncs theme, grid, wiring, display options, and favorite components across your Macs and future iPads. CLI paths, window frames, and sidebar widths stay local."
+                "Syncs theme, grid, wiring, display options, and favorite components across your Macs and future iPads. Click the cloud beside any setting to override it on this Mac only. CLI paths, window frames, and sidebar widths stay local."
             )
             Spacer(minLength: 8)
             Text(syncedStore.status.label)
@@ -209,7 +262,7 @@ struct LuminareSettingsView: View {
     }
 
     @ViewBuilder private var canvas: some View {
-        visualSection("Grid Style", hint: "The background pattern drawn behind your circuit.") {
+        visualSection("Grid Style", setting: .gridStyle, hint: "The background pattern drawn behind your circuit.") {
             VisualPicker(
                 values: Array(CanvasGridStyle.allCases),
                 selection: $settings.gridStyle,
@@ -221,7 +274,7 @@ struct LuminareSettingsView: View {
         }
         visualSection(
             "Crosshair Style",
-            hint: "Guide lines at the pointer. Centered is a small cross; Full spans the whole canvas for lining parts up."
+            setting: .crosshairStyle, hint: "Guide lines at the pointer. Centered is a small cross; Full spans the whole canvas for lining parts up."
         ) {
             VisualPicker(
                 values: Array(CanvasCrosshairMode.allCases),
@@ -234,36 +287,36 @@ struct LuminareSettingsView: View {
         }
         LuminareSection("Grid & Placement") {
             menu("Major grid interval", $settings.majorGridInterval, [4, 5, 8, 10],
-                 hint: "Every this-many grid steps is drawn stronger, to help you count distances.") { "\($0)" }
+                 setting: .majorGridInterval, hint: "Every this-many grid steps is drawn stronger, to help you count distances.") { "\($0)" }
             toggle("Snap to grid", $settings.snapToGrid,
-                   hint: "Moved parts jump to the nearest grid point so pins line up.")
+                   setting: .snapToGrid, hint: "Moved parts jump to the nearest grid point so pins line up.")
             toggle("Allow free-form placement", $settings.allowFreeFormPlacement,
-                   hint: "Lets parts sit anywhere on the canvas. When off, parts must go on a breadboard if there is one.")
+                   setting: .allowFreeForm, hint: "Lets parts sit anywhere on the canvas. When off, parts must go on a breadboard if there is one.")
             toggle("Show mini-map", $settings.showMiniMap,
-                   hint: "A small overview of the whole circuit in the corner of the canvas.")
+                   setting: .showMiniMap, hint: "A small overview of the whole circuit in the corner of the canvas.")
         }
         LuminareSection("Labels & Hover") {
             toggle("Pin labels", $settings.showPinLabels,
-                   hint: "Names each component leg, such as anode, cathode or a pin number.")
+                   setting: .showPinLabels, hint: "Names each component leg, such as anode, cathode or a pin number.")
             toggle("Reference designators", $settings.showReferenceDesignators,
-                   hint: "Short IDs that tell parts apart, such as R1, C2 or D3.")
+                   setting: .showDesignators, hint: "Short IDs that tell parts apart, such as R1, C2 or D3.")
             toggle("Component values", $settings.showComponentValues,
-                   hint: "Shows ratings beside parts, such as 220 Ω or 100 µF.")
+                   setting: .showValues, hint: "Shows ratings beside parts, such as 220 Ω or 100 µF.")
             toggle("Floating hover tooltips", $settings.showHoverTooltips,
-                   hint: "A small card with details when the pointer rests on something.")
+                   setting: .showTooltips, hint: "A small card with details when the pointer rests on something.")
             toggle("Highlight connected net on hover", $settings.highlightConnectedNet,
-                   hint: "Lights up everything electrically connected to the point under the pointer.")
+                   setting: .highlightNet, hint: "Lights up everything electrically connected to the point under the pointer.")
         }
         LuminareSection("Zoom") {
             slider("Zoom sensitivity", $settings.zoomSensitivity, 0.5...2.0, step: 0.1, suffix: "×",
-                   hint: "How far each scroll or pinch zooms. Higher is faster.")
+                   setting: .zoomSensitivity, hint: "How far each scroll or pinch zooms. Higher is faster.")
             toggle("Invert scroll-wheel zoom", $settings.invertScrollZoom,
-                   hint: "Reverses which scroll direction zooms in.")
+                   setting: .invertScrollZoom, hint: "Reverses which scroll direction zooms in.")
         }
     }
 
     @ViewBuilder private var wiring: some View {
-        visualSection("Routing Style", hint: "The path a new wire takes between its two ends.") {
+        visualSection("Routing Style", setting: .routingStyle, hint: "The path a new wire takes between its two ends.") {
             VisualPicker(
                 values: Array(WireRoutingStyle.allCases),
                 selection: $settings.wireRoutingStyle,
@@ -280,31 +333,31 @@ struct LuminareSettingsView: View {
         }
         LuminareSection("New Wires") {
             menu("Wire color", $settings.wireColor, Array(WireColor.allCases),
-                 hint: "Color given to wires you draw from now on.", \.rawValue)
+                 setting: .wireColor, hint: "Color given to wires you draw from now on.", \.rawValue)
             slider("Stroke thickness", $settings.wireThickness, 1.5...4.5, step: 0.1, suffix: " pt",
-                   hint: "How thick wires are drawn on the canvas.")
+                   setting: .wireThickness, hint: "How thick wires are drawn on the canvas.")
         }
     }
 
     @ViewBuilder private var simulation: some View {
         LuminareSection("Playback") {
             slider("Default simulation speed", $settings.defaultSimulationSpeed, 0.25...2.0, step: 0.25, suffix: "×",
-                   hint: "How fast simulated time runs. 1× is normal speed.")
+                   setting: .simulationSpeed, hint: "How fast simulated time runs. 1× is normal speed.")
         }
         LuminareSection("Simulate Mode Overlays") {
             toggle("Animated current flow", $settings.showCurrentFlow,
-                   hint: "Moving dots on wires show which way current flows while simulating.")
+                   setting: .showCurrentFlow, hint: "Moving dots on wires show which way current flows while simulating.")
             slider("Current flow speed", $settings.currentFlowSpeed, 0.5...2.5, step: 0.1, suffix: "×",
-                   hint: "How fast the dots move. This is visual only and does not change the simulation.")
+                   setting: .currentFlowSpeed, hint: "How fast the dots move. This is visual only and does not change the simulation.")
             toggle("Voltage heat-map", $settings.showVoltageColors,
-                   hint: "Tints wires and holes by their voltage while simulating.")
+                   setting: .showVoltageColors, hint: "Tints wires and holes by their voltage while simulating.")
         }
     }
 
     @ViewBuilder private var appearance: some View {
         visualSection(
             "Canvas Theme",
-            hint: "Colors of the circuit canvas. Some themes are only dark or only light, and override Interface Appearance."
+            setting: .themePreset, hint: "Colors of the circuit canvas. Some themes are only dark or only light, and override Interface Appearance."
         ) {
             VisualPicker(
                 values: Array(CanvasThemePreset.allCases),
@@ -317,7 +370,7 @@ struct LuminareSettingsView: View {
         }
         visualSection(
             "Interface Appearance",
-            hint: "Light or dark windows and controls. System follows your Mac's setting."
+            setting: .theme, hint: "Light or dark windows and controls. System follows your Mac's setting."
         ) {
             VisualPicker(
                 values: [ThemeChoice.system, .light, .dark],
@@ -330,7 +383,7 @@ struct LuminareSettingsView: View {
         }
         visualSection(
             "Breadboard Finish",
-            hint: "Recolors the boards on the canvas right away and applies to new ones. Change a single board in the Inspector. Schematic rendering ignores the finish."
+            setting: .breadboardFinish, hint: "Recolors the boards on the canvas right away and applies to new ones. Change a single board in the Inspector. Schematic rendering ignores the finish."
         ) {
             VisualPicker(
                 values: StudioSettings.finishes,
@@ -343,7 +396,7 @@ struct LuminareSettingsView: View {
         }
         visualSection(
             "Component Rendering",
-            hint: "Physical draws parts as they look in real life. Schematic draws circuit-diagram symbols."
+            setting: .renderStyle, hint: "Physical draws parts as they look in real life. Schematic draws circuit-diagram symbols."
         ) {
             VisualPicker(
                 values: Array(ComponentRenderStyle.allCases),
@@ -359,15 +412,15 @@ struct LuminareSettingsView: View {
     @ViewBuilder private var export: some View {
         LuminareSection("Images") {
             menu("Default PNG scale", $settings.exportScale, [1, 2, 3, 4],
-                 hint: "Resolution multiplier. 2× is sharp on Retina displays; larger makes bigger files.") { "\($0)×" }
+                 setting: .exportScale, hint: "Resolution multiplier. 2× is sharp on Retina displays; larger makes bigger files.") { "\($0)×" }
             toggle("Include grid", $settings.exportIncludesGrid,
-                   hint: "Draws the background grid in exported images, if the canvas is showing it.")
+                   setting: .exportGrid, hint: "Draws the background grid in exported images, if the canvas is showing it.")
             toggle("Include simulation overlays", $settings.exportIncludesSimulation,
-                   hint: "Keeps live results, such as lit LEDs and voltage colors, in exported images.")
+                   setting: .exportSimulation, hint: "Keeps live results, such as lit LEDs and voltage colors, in exported images.")
         }
         LuminareSection("Bill of Materials") {
             menu("Default BOM format", $settings.bomFormat, Array(BOMFormat.allCases),
-                 hint: "File type for the parts list: Markdown for documents, CSV for spreadsheets.", \.title)
+                 setting: .bomFormat, hint: "File type for the parts list: Markdown for documents, CSV for spreadsheets.", \.title)
         }
     }
 
@@ -621,19 +674,33 @@ struct LuminareSettingsView: View {
     }
 
     private func info(_ hint: String) -> some View {
-        LuminareToolTip(systemImage: "info.circle", text: hint)
-            .accessibilityLabel(hint)
+        LuminareToolTip {
+            Text(hint)
+        } label: {
+            SFGiantSymbolView(name: "info.circle", size: StudioMetrics.controlIconSize)
+        }
+        .accessibilityLabel(hint)
     }
 
-    private func label(_ title: String, _ hint: String) -> some View {
+    private func label(_ title: String, _ hint: String, setting: SyncedSetting? = nil) -> some View {
         HStack(spacing: 5) {
             Text(title)
             info(hint)
+            if let setting {
+                SyncOverrideBadge(
+                    title: title,
+                    isOverridden: settings.isLocallyOverridden(setting),
+                    isCloudAvailable: settings.syncedStore.status == .active
+                ) {
+                    settings.setLocalOverride($0, for: setting)
+                }
+            }
         }
     }
 
     private func visualSection(
         _ title: String,
+        setting: SyncedSetting? = nil,
         hint: String,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
@@ -641,25 +708,26 @@ struct LuminareSettingsView: View {
             content()
                 .padding(8)
         } header: {
-            label(title, hint)
+            label(title, hint, setting: setting)
         }
     }
 
-    private func toggle(_ title: String, _ isOn: Binding<Bool>, hint: String) -> some View {
-        LuminareToggle(isOn: isOn) { label(title, hint) }
+    private func toggle(_ title: String, _ isOn: Binding<Bool>, setting: SyncedSetting, hint: String) -> some View {
+        LuminareToggle(isOn: isOn) { label(title, hint, setting: setting) }
     }
 
     private func menu<Value: Hashable>(
         _ title: String,
         _ selection: Binding<Value>,
         _ values: [Value],
+        setting: SyncedSetting? = nil,
         hint: String,
         _ name: @escaping (Value) -> String
     ) -> some View {
         LuminarePickerMenu(selection: selection, items: values) {
             Text(name($0))
         } label: {
-            label(title, hint)
+            label(title, hint, setting: setting)
         }
     }
 
@@ -669,6 +737,7 @@ struct LuminareSettingsView: View {
         _ range: ClosedRange<Double>,
         step: Double,
         suffix: String,
+        setting: SyncedSetting,
         hint: String
     ) -> some View {
         // Rounding here keeps the track free of tick marks.
@@ -682,7 +751,7 @@ struct LuminareSettingsView: View {
             format: .number.precision(.fractionLength(0...2)),
             suffix: Text(suffix)
         ) {
-            label(title, hint)
+            label(title, hint, setting: setting)
         }
     }
 
