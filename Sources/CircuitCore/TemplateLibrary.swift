@@ -27,6 +27,13 @@ public enum TemplateLibrary {
             build: { makeBreadboardLED() }
         ),
         CircuitTemplate(
+            id: "ne555_blinker_pcb",
+            title: "NE555 LED Blinker (PCB)",
+            subtitle: "NE555 astable blinker with a placed & routed two-layer PCB — ready for DRC, 3D preview and Gerber export.",
+            category: "PCB",
+            build: { make555BlinkerPCB() }
+        ),
+        CircuitTemplate(
             id: "raspberry_pi_breadboard",
             title: "Raspberry Pi GPIO LEDs",
             subtitle: "Raspberry Pi 40-pin header driving Red (HIGH) and Blue (BLINK) LEDs on a Half-Size Breadboard.",
@@ -127,6 +134,136 @@ public enum TemplateLibrary {
             breadboards: [bb],
             components: [bat, gnd, sw, res, led, vm],
             wires: wires
+        )
+    }
+
+    /// An NE555 astable (about 1.5 Hz) with its board already placed and routed.
+    public static func make555BlinkerPCB() -> CircuitDocument {
+        let v1 = ComponentInstance(typeID: "dc_voltage_source", label: "V1", position: GridPoint(x: 2, y: 4), properties: ["voltage": .double(5.0)])
+        let u1 = ComponentInstance(typeID: "timer_555", label: "U1", position: GridPoint(x: 12, y: 4))
+        let r1 = ComponentInstance(typeID: "resistor", label: "R1", position: GridPoint(x: 23, y: 1), rotation: .deg90, properties: ["resistance": .double(1_000.0)])
+        let r2 = ComponentInstance(typeID: "resistor", label: "R2", position: GridPoint(x: 23, y: 8), rotation: .deg90, properties: ["resistance": .double(47_000.0)])
+        let c1 = ComponentInstance(typeID: "capacitor_electrolytic", label: "C1", position: GridPoint(x: 23, y: 15), rotation: .deg90, properties: ["capacitance": .double(0.00001)])
+        let r3 = ComponentInstance(typeID: "resistor", label: "R3", position: GridPoint(x: 10, y: 11), rotation: .deg90, properties: ["resistance": .double(330.0)])
+        let led = ComponentInstance(typeID: "led_red", label: "LED1", position: GridPoint(x: 10, y: 17), rotation: .deg90, properties: ["color": .string("Red"), "forwardVoltage": .double(2.0), "maxCurrent": .double(0.03)])
+
+        func wire(_ a: ComponentInstance, _ aPin: String, _ b: ComponentInstance, _ bPin: String, _ color: WireColor, via waypoints: [(Int, Int)] = []) -> Wire {
+            Wire(
+                start: .componentPin(componentID: a.id, pinID: aPin),
+                end: .componentPin(componentID: b.id, pinID: bPin),
+                color: color,
+                waypoints: waypoints.map { GridPoint(x: $0.0, y: $0.1) }
+            )
+        }
+        let wires: [Wire] = [
+            wire(v1, "pos", r1, "a", .red, via: [(8, 5), (8, 1)]),
+            wire(r1, "a", u1, "vcc", .red, via: [(18, 1), (18, 5)]),
+            wire(u1, "rst", u1, "vcc", .red, via: [(11, 8), (11, 3), (17, 3), (17, 5)]),
+            wire(u1, "dis", r1, "b", .yellow, via: [(20, 6), (20, 5)]),
+            wire(r1, "b", r2, "a", .yellow),
+            wire(u1, "thr", r2, "b", .blue, via: [(19, 7), (19, 12)]),
+            wire(r2, "b", c1, "pos", .blue),
+            wire(u1, "trig", u1, "thr", .blue, via: [(10, 6), (10, 10), (18, 10), (18, 7)]),
+            wire(u1, "out", r3, "a", .green, via: [(9, 7)]),
+            wire(r3, "b", led, "anode", .green)
+        ]
+        // A ground port on each grounded pin: V1 −, U1 GND, C1 − and the LED cathode.
+        let grounds = [(2, 5), (12, 5), (22, 19), (9, 20)].map {
+            NetLabel(name: NetLabel.groundName, position: GridPoint(x: $0.0, y: $0.1), isGlobalPower: true, style: .ground)
+        }
+
+        // The board sits below the schematic. Layout coordinates are relative to its corner.
+        let board = PCBBoardInstance(
+            label: "PCB1",
+            position: GridPoint(x: 2, y: 24),
+            size: GridSize(width: 20, height: 14),
+            solderMask: .classicGreen
+        )
+        func point(_ x: Int, _ y: Int) -> GridPoint {
+            board.position + GridPoint(x: x, y: y)
+        }
+
+        // Net names follow the ones board sync derives, so no changes are pending.
+        let vcc = "Net-(R1-1)"
+        let discharge = "Net-(R1-2)"
+        let timing = "Net-(C1-+)"
+        let output = "Net-(R3-1)"
+        let ledAnode = "Net-(LED1-+)"
+        let gnd = NetLabel.groundName
+
+        func footprint(
+            _ component: ComponentInstance,
+            at position: (Int, Int),
+            rotation: Double = 0,
+            nets: [String: String]
+        ) -> PCBFootprintPlacement? {
+            guard let descriptor = ComponentCatalog.shared.descriptor(for: component.typeID),
+                  let footprintID = PCBFootprintLibrary.footprintID(for: component, descriptor: descriptor) else {
+                return nil
+            }
+            var pads = PCBFootprintLibrary.pads(footprintID: footprintID, descriptor: descriptor)
+            for index in pads.indices {
+                pads[index].netName = pads[index].pinID.flatMap { nets[$0] } ?? ""
+            }
+            let units = [("resistance", "Ω"), ("capacitance", "F"), ("voltage", "V")]
+            let value = units.lazy.compactMap { key, unit in
+                let fallback = descriptor.properties.first { $0.key == key }?.defaultValue.doubleValue
+                return (component.properties[key]?.doubleValue ?? fallback).map { EngineeringFormatter.format($0, unit: unit) }
+            }.first ?? descriptor.displayName
+            return PCBFootprintPlacement(
+                id: component.id,
+                componentID: component.id,
+                footprintID: footprintID,
+                boardID: board.id,
+                positionMM: PCBPointMM(point(position.0, position.1)),
+                rotationDegrees: rotation,
+                pads: pads,
+                reference: component.label,
+                value: value
+            )
+        }
+        let footprints = [
+            footprint(v1, at: (2, 3), rotation: 90, nets: ["pos": vcc, "neg": gnd]),
+            footprint(u1, at: (8, 5), nets: ["gnd": gnd, "trig": timing, "out": output, "rst": vcc, "vcc": vcc, "dis": discharge, "thr": timing]),
+            footprint(r1, at: (14, 2), rotation: 90, nets: ["a": vcc, "b": discharge]),
+            footprint(r2, at: (16, 6), rotation: 90, nets: ["a": discharge, "b": timing]),
+            footprint(c1, at: (12, 11), nets: ["pos": timing, "neg": gnd]),
+            footprint(r3, at: (6, 9), rotation: 180, nets: ["a": output, "b": ledAnode]),
+            footprint(led, at: (3, 12), rotation: 180, nets: ["anode": ledAnode, "cathode": gnd])
+        ].compactMap { $0 }
+
+        func trace(_ net: String, on layer: PCBCopperLayer = .frontCopper, width: Double = 0.4, _ points: [(Int, Int)]) -> PCBTrace {
+            PCBTrace(layer: layer, widthMM: width, points: points.map { point($0.0, $0.1) }, netName: net)
+        }
+        let traces: [PCBTrace] = [
+            // 5 V: header to U1 VCC, R1 and RESET.
+            trace(vcc, width: 0.6, [(2, 3), (2, 2), (11, 2), (11, 5)]),
+            trace(vcc, width: 0.6, [(11, 2), (14, 2)]),
+            trace(vcc, width: 0.6, [(11, 5), (8, 8)]),
+            // Timing network.
+            trace(discharge, [(11, 6), (14, 6), (16, 6)]),
+            trace(timing, [(11, 7), (12, 7), (12, 11)]),
+            trace(timing, [(16, 10), (13, 10), (12, 11)]),
+            trace(timing, on: .backCopper, [(8, 6), (10, 6), (11, 7)]),
+            // Output to the LED.
+            trace(output, [(8, 7), (6, 9)]),
+            trace(ledAnode, [(2, 9), (3, 10), (3, 12)]),
+            // Ground returns on the bottom layer.
+            trace(gnd, on: .backCopper, width: 0.6, [(2, 4), (4, 4), (5, 5), (8, 5)]),
+            trace(gnd, on: .backCopper, width: 0.6, [(2, 4), (1, 5), (1, 11), (2, 12)]),
+            trace(gnd, on: .backCopper, width: 0.6, [(14, 11), (14, 12), (5, 12), (5, 5)])
+        ]
+
+        return CircuitDocument(
+            title: "NE555 LED Blinker (PCB)",
+            notes: "NE555 astable: LED1 blinks at about 1.5 Hz, set by R1, R2 and C1. The board below the schematic is already placed and routed — check it with DRC, view it in 3D or export Gerbers.",
+            breadboards: [],
+            components: [v1, u1, r1, r2, c1, r3, led],
+            wires: wires,
+            pcbBoards: [board],
+            pcbTraces: traces,
+            pcbFootprints: footprints,
+            netLabels: grounds
         )
     }
 
