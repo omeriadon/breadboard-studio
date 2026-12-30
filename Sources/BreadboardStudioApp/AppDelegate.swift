@@ -142,7 +142,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         viewModel.confirmDiscardIfNeeded(actionTitle: "quitting") ? .terminateNow : .terminateCancel
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// A Dock click with every window closed brings back Welcome. A minimised window is left to AppKit.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag, !sender.windows.contains(where: \.isMiniaturized) {
+            showWelcome()
+        }
+        return true
+    }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
@@ -153,8 +161,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private var isStudioFrontmost: Bool {
-        NSApp.modalWindow == nil && NSApp.keyWindow === windowController?.window
-            && windowController?.window?.attachedSheet == nil
+        // Without the unwrap, no key window and no studio window would compare as identical.
+        guard let window = windowController?.window else { return false }
+        return NSApp.modalWindow == nil && NSApp.keyWindow === window && window.attachedSheet == nil
     }
 
     private var isUnblocked: Bool {
