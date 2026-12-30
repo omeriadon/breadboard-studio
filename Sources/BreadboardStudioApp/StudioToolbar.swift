@@ -226,7 +226,11 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 /// The vertical tool capsule floating along the canvas's left edge.
 @MainActor
 final class ToolRailView: NSView {
-    static let size = NSSize(width: 40, height: 112)
+    /// Four 32pt buttons on a 36pt stride, plus room for the separator above Add Label.
+    static let size = NSSize(width: 40, height: 153)
+
+    /// Add Label is a one-off action rather than a canvas mode, so the owner performs it.
+    var onAddLabel: (() -> Void)?
 
     private var viewModel: StudioViewModel
     private var buttons: [(tool: CanvasTool, button: NSButton)] = []
@@ -254,6 +258,23 @@ final class ToolRailView: NSView {
             content.addSubview(button)
             buttons.append((tool, button))
         }
+
+        let separator = NSBox(frame: NSRect(x: 10, y: 40, width: 20, height: 1))
+        separator.boxType = .separator
+        content.addSubview(separator)
+
+        let labelButton = NSButton(
+            image: StudioTheme.symbol("textformat", size: 15, description: "Add Label"),
+            target: self,
+            action: #selector(addLabel)
+        )
+        labelButton.isBordered = false
+        labelButton.imagePosition = .imageOnly
+        labelButton.refusesFirstResponder = true
+        labelButton.contentTintColor = .labelColor
+        labelButton.toolTip = "Add Label (T)"
+        labelButton.frame = NSRect(x: 4, y: 4, width: 32, height: 32)
+        content.addSubview(labelButton)
 
         let glass = StudioTheme.glass(content, radius: StudioMetrics.panelRadius)
         glass.frame = bounds
@@ -285,6 +306,10 @@ final class ToolRailView: NSView {
             case .pan: button.toolTip = "Pan (H)"
             }
         }
+    }
+
+    @objc private func addLabel() {
+        onAddLabel?()
     }
 
     @objc private func pickTool(_ sender: NSButton) {

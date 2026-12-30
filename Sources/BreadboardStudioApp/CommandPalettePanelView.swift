@@ -231,8 +231,11 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Open Benchtop Multimeter", StudioTheme.multimeterSymbol, "⇧⌘M", keywords: "probe voltmeter ohm") {
                 viewModel.setMultimeterVisible(true)
             },
-            action("Circuit Analyzer…", "chart.xyaxis.line", "⌥⌘A", keywords: "dc sweep bode frequency truth table") {
+            action("Circuit Analyzer…", "chart.xyaxis.line", "⌥⌘A", keywords: "dc sweep bode frequency truth table parametric monte carlo tolerance logic timing pwm uart spi i2c") {
                 viewModel.showCircuitAnalyzer()
+            },
+            action("PCB Sync, DRC & Gerber Export…", "cpu", keywords: "eco layout ratsnest footprint fabrication manufacture") {
+                PCBSyncSheetController.present(viewModel: viewModel)
             },
             action("Add Label", "textformat", "T", keywords: "text annotation note") { viewModel.addLabel() },
             action("Add Net Label", "tag", "L", keywords: "net name power port ground flag") { viewModel.addNetLabel() },

@@ -366,6 +366,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Sidebars
 
     private func wireSidebars() {
+        toolRail.onAddLabel = { [weak self] in self?.activeViewModel.addLabel() }
         tabBar.onSelectTab = { [weak self] id in
             guard let self, let chosen = tabs.first(where: { $0.id == id }) else { return }
             activate(chosen)

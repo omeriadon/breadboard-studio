@@ -523,6 +523,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Package Selection as Custom IC…", when: { [unowned self] in
                 !viewModel.selection.componentIDs.isEmpty
             }) { [unowned self] in viewModel.showCreateICSheet = true },
+            studio("PCB Sync, DRC & Gerber Export…") { [unowned self] in
+                PCBSyncSheetController.present(viewModel: viewModel)
+            },
             .separator(),
             submenu("Wire Routing Style", routing),
             submenu("Wire Color", colors),

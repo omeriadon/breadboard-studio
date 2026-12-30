@@ -10,6 +10,16 @@ struct OutlineNetEntry: Equatable, Sendable {
     var voltage: String? = nil
 }
 
+extension NetLabelStyle {
+    var title: String {
+        switch self {
+        case .local: return "Local"
+        case .globalPower: return "Global Power"
+        case .ground: return "Ground"
+        }
+    }
+}
+
 /// The Left Sidebar's **Outline & Nets** tab: a searchable list of everything on the canvas
 /// and of the circuit's electrical nets.
 @MainActor
@@ -23,6 +33,7 @@ final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableVie
         case breadboard(UUID)
         case component(UUID)
         case label(UUID)
+        case netLabel(UUID)
         case net(Int)
     }
 
@@ -149,6 +160,8 @@ final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableVie
             selection = .component(id)
         } else if document.breadboards.contains(where: { $0.id == id }) {
             selection = .breadboard(id)
+        } else if document.netLabels.contains(where: { $0.id == id }) {
+            selection = .netLabel(id)
         } else {
             selection = .label(id)
         }
@@ -174,6 +187,7 @@ final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableVie
         let updated = section == .parts ? partRows(query) : netRows(query)
         let isBlank = section == .parts
             ? document.breadboards.isEmpty && document.components.isEmpty && document.labels.isEmpty
+                && document.netLabels.isEmpty
             : nets.isEmpty
         empty.isHidden = !updated.isEmpty
         if !updated.isEmpty {
@@ -223,7 +237,24 @@ final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableVie
                 symbol: "textformat")
         }
 
-        return [("Boards", boards), ("Components", components), ("Labels", labels)].flatMap { name, group in
+        let netLabels = document.netLabels
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map { label in
+                let style: NetLabelStyle = label.isGround ? .ground
+                    : label.isGlobalPower ? .globalPower : label.style
+                let symbol: String
+                switch style {
+                case .local: symbol = "tag"
+                case .globalPower: symbol = "bolt.fill"
+                case .ground: symbol = "arrow.down.to.line"
+                }
+                return Row(target: .netLabel(label.id),
+                           title: label.normalizedName.isEmpty ? "?" : label.normalizedName,
+                           subtitle: style.title, symbol: symbol)
+            }
+
+        let groups = [("Boards", boards), ("Components", components), ("Labels", labels), ("Net Labels", netLabels)]
+        return groups.flatMap { name, group in
             let matches = group.filter { Self.matches($0, query) }
             guard !matches.isEmpty else { return [Row]() }
             return [Row(target: .header(name), title: name, trailing: "\(matches.count)")] + matches
@@ -287,6 +318,8 @@ final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableVie
         case .breadboard(let id): selection = target; onSelectBreadboard?(id)
         case .component(let id): selection = target; onSelectComponent?(id)
         case .label(let id): selection = target; onSelectLabel?(id)
+        // `StudioViewModel.selection` files the ID under `netLabelIDs`.
+        case .netLabel(let id): selection = target; onSelectLabel?(id)
         case .net(let net): selection = target; onSelectNet?(net)
         }
     }

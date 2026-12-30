@@ -16,6 +16,10 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
     private static let size = NSSize(width: 760, height: 580)
     private static let buttonHeight: CGFloat = 40
+    private static let iconSize: CGFloat = 160
+    /// Space around the icon for its glow.
+    private static let glowOutset: CGFloat = 24
+    private static let documentIcon = Bundle.main.image(forResource: "BreadboardDocument")
 
     init(perform: @escaping (WelcomeAction) -> Void) {
         self.perform = perform
@@ -68,21 +72,21 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         let frost = BoxView(fill: NSColor.windowBackgroundColor.withAlphaComponent(0.08), radius: 0)
         UI.pin(frost, to: content)
 
-        let icon = NSImageView(image: NSApp.applicationIconImage)
-        icon.imageScaling = .scaleProportionallyUpOrDown
+        let icon = WelcomeIconView(image: NSApp.applicationIconImage, outset: Self.glowOutset)
         let title = UI.label("Breadboard Studio", size: 28, weight: .bold)
         let version = UI.label("Version 1.0", size: 12.5, color: .secondaryLabelColor)
         for label in [title, version] {
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
 
+        let pair = UI.stack([openButton(), newButton()], spacing: 8)
+        pair.distribution = .fillEqually
         let rows = UI.column([
-            row("New Free-Form Circuit", "plus.square", .newFreeForm),
-            row("New Breadboard Circuit", "rectangle.grid.3x2", .newBreadboard),
-            row("Open Existing Circuit…", "folder", .open),
-            row("Templates & Guided Labs…", "graduationcap", .templates),
-            row("Take Guided Tour…", "sparkles", .tour),
+            pair,
+            row("Starter Templates & Labs", "graduationcap", .templates),
+            row("Guided Tour", "sparkles", .tour),
         ], spacing: 8)
+        rows.setCustomSpacing(15, after: pair)
 
         let left = FlippedView()
         for view in [icon, title, version, rows] as [NSView] {
@@ -136,12 +140,12 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
             divider.leadingAnchor.constraint(equalTo: left.trailingAnchor),
             divider.widthAnchor.constraint(equalToConstant: 1),
 
-            icon.topAnchor.constraint(equalTo: left.topAnchor, constant: 44),
+            icon.topAnchor.constraint(equalTo: left.topAnchor, constant: 36 - Self.glowOutset),
             icon.centerXAnchor.constraint(equalTo: left.centerXAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 128),
-            icon.heightAnchor.constraint(equalToConstant: 128),
+            icon.widthAnchor.constraint(equalToConstant: Self.iconSize + 2 * Self.glowOutset),
+            icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
 
-            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 12),
+            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 12 - Self.glowOutset),
             title.centerXAnchor.constraint(equalTo: left.centerXAnchor),
             version.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
             version.centerXAnchor.constraint(equalTo: left.centerXAnchor),
@@ -159,13 +163,53 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         ])
     }
 
+    // MARK: - Buttons
+
     private func row(_ title: String, _ symbol: String, _ action: WelcomeAction) -> NSView {
-        let row = WelcomeRowView()
-        row.onClick = { [weak self] in self?.perform(action) }
+        let content = UI.stack([rowIcon(symbol), rowLabel(title), UI.spacer()], spacing: 10)
+        return capsule(title, content: content) { [weak self] _ in self?.perform(action) }
+    }
+
+    private func openButton() -> NSView {
+        let content = UI.stack([rowIcon("folder"), rowLabel("Open…")], spacing: 6)
+        return capsule("Open…", content: content, centered: true) { [weak self] _ in self?.perform(.open) }
+    }
+
+    private func newButton() -> NSView {
+        let chevron = UI.image("chevron.down", size: 9, color: .secondaryLabelColor, weight: .semibold)
+        let content = UI.stack([rowIcon("plus"), rowLabel("New"), chevron], spacing: 6)
+        return capsule("New", content: content, centered: true) { [weak self] button in
+            self?.showNewMenu(below: button)
+        }
+    }
+
+    private func rowIcon(_ symbol: String) -> NSImageView {
         let icon = UI.image(symbol, size: 15, color: StudioTheme.accent)
         icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        UI.pin(UI.stack([icon, UI.label(title, size: 13, weight: .medium), UI.spacer()], spacing: 10), to: row,
-               insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
+        return icon
+    }
+
+    private func rowLabel(_ title: String) -> NSTextField {
+        UI.label(title, size: 13, weight: .medium)
+    }
+
+    /// A borderless material capsule with a hover fill.
+    private func capsule(_ title: String, content: NSStackView, centered: Bool = false,
+                         onClick: @escaping (NSView) -> Void) -> NSView {
+        let row = WelcomeRowView()
+        row.onClick = { [weak row] in
+            if let row { onClick(row) }
+        }
+        if centered {
+            content.setHuggingPriority(.required, for: .horizontal)
+            row.addSubview(content)
+            NSLayoutConstraint.activate([
+                content.centerXAnchor.constraint(equalTo: row.centerXAnchor),
+                content.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            ])
+        } else {
+            UI.pin(content, to: row, insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
+        }
         row.setAccessibilityLabel(title)
 
         let capsule = NSVisualEffectView()
@@ -176,6 +220,35 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         UI.pin(row, to: capsule)
         capsule.heightAnchor.constraint(equalToConstant: Self.buttonHeight).isActive = true
         return capsule
+    }
+
+    // MARK: - New Menu
+
+    private func showNewMenu(below button: NSView) {
+        let menu = NSMenu()
+        for (title, action) in [
+            ("Free-Form Circuit", #selector(newFreeForm)),
+            ("Breadboard Circuit", #selector(newBreadboard)),
+            ("Custom Size Breadboard…", #selector(newCustomBreadboard)),
+        ] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 6), in: button)
+        // The menu swallows the exit event.
+        (button as? HoverRowView)?.isHovered = false
+    }
+
+    @objc private func newFreeForm() { perform(.newFreeForm) }
+
+    @objc private func newBreadboard() { perform(.newBreadboard) }
+
+    /// A blank circuit, then the studio's custom board sheet.
+    @objc private func newCustomBreadboard() {
+        perform(.newFreeForm)
+        let studio = NSApp.windows.lazy.compactMap { $0.windowController as? StudioWindowController }.first
+        // Still unsaved means the user cancelled the discard prompt.
+        guard let viewModel = studio?.activeViewModel, !viewModel.hasUnsavedChanges else { return }
+        viewModel.showCustomBreadboardSheet = true
     }
 
     /// A stretchable capsule: fixed round ends, flexible middle.
@@ -200,11 +273,21 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         perform(.openRecent(recents[row]))
     }
 
+    /// The bundled document icon, or Finder's icon when running unbundled.
+    private static func recentIcon(for url: URL) -> NSImage {
+        let source = documentIcon ?? NSWorkspace.shared.icon(forFile: url.path)
+        return NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+            NSGraphicsContext.current?.imageInterpolation = .high
+            source.draw(in: rect)
+            return true
+        }
+    }
+
     func numberOfRows(in tableView: NSTableView) -> Int { recents.count }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let url = recents[row]
-        let icon = NSImageView(image: NSWorkspace.shared.icon(forFile: url.path))
+        let icon = NSImageView(image: Self.recentIcon(for: url))
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.widthAnchor.constraint(equalToConstant: 32).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 32).isActive = true
@@ -220,17 +303,39 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     }
 }
 
-/// Draws a capsule button's hover fill and hairline border.
+/// The app icon over a soft glow that follows the appearance: light in Dark Mode, dark in Light.
+private final class WelcomeIconView: NSView {
+    private let image: NSImage
+    private let outset: CGFloat
+
+    init(image: NSImage, outset: CGFloat) {
+        self.image = image
+        self.outset = outset
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.current?.imageInterpolation = .high
+        let glow = NSShadow()
+        glow.shadowColor = NSColor.labelColor.withAlphaComponent(0.18)
+        glow.shadowBlurRadius = outset
+        glow.set()
+        image.draw(in: bounds.insetBy(dx: outset, dy: outset))
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+/// Draws a capsule button's hover fill.
 private final class WelcomeRowView: HoverRowView {
     override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 0.25, dy: 0.25)
-        let capsule = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
-        if isHovered {
-            NSColor.labelColor.withAlphaComponent(0.08).setFill()
-            capsule.fill()
-        }
-        StudioMetrics.hairlineColor.setStroke()
-        capsule.lineWidth = 0.5
-        capsule.stroke()
+        guard isHovered else { return }
+        NSColor.labelColor.withAlphaComponent(0.08).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
     }
 }

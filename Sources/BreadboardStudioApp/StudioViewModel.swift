@@ -35,7 +35,16 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Published State
 
     @Published public var document: CircuitDocument
-    @Published public var selection = CanvasSelection()
+    @Published public var selection = CanvasSelection() {
+        didSet {
+            // The outline selects every annotation through `labelIDs`; net labels live in `netLabelIDs`.
+            guard !selection.labelIDs.isEmpty else { return }
+            let netIDs = selection.labelIDs.intersection(document.netLabels.map(\.id))
+            guard !netIDs.isEmpty else { return }
+            selection.netLabelIDs.formUnion(netIDs)
+            selection.labelIDs.subtract(netIDs)
+        }
+    }
     @Published public var tool: CanvasTool = .select
     @Published public var displayOptions = CanvasDisplayOptions()
     /// Kept in step with the `showFullCrosshair` setting, which only knows about `.full`.
@@ -644,6 +653,30 @@ public final class StudioViewModel: ObservableObject {
         applyDocumentChange(updated, recordUndo: true)
     }
 
+    /// Live edits from the inspector. Consecutive typing in the name field undoes as one step.
+    public func updateNetLabel(id: UUID, name: String? = nil, style: NetLabelStyle? = nil) {
+        guard let index = document.netLabels.firstIndex(where: { $0.id == id }) else { return }
+        var updated = document
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            updated.netLabels[index].name = name
+        }
+        if let style {
+            updated.netLabels[index].style = style
+            updated.netLabels[index].isGlobalPower = style == .globalPower
+        }
+        guard updated != document else { return }
+        if name != nil {
+            let key = "netLabel-\(id.uuidString)"
+            if pendingUndoKey != key {
+                beginUndoGroup()
+                pendingUndoKey = key
+            }
+            applyDocumentChange(updated, recordUndo: false)
+        } else {
+            applyDocumentChange(updated, recordUndo: true)
+        }
+    }
+
     private func promptForNetLabelName(id: UUID) {
         guard let label = document.netLabel(id: id) else { return }
         let alert = NSAlert()
@@ -664,7 +697,9 @@ public final class StudioViewModel: ObservableObject {
 
     public func flipSelected(horizontal: Bool) {
         var updated = document
-        for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
+        // Only catalog parts can be mirrored; toggling a custom IC would record an empty undo step.
+        for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id)
+            && ComponentCatalog.shared.descriptor(for: updated.components[index].typeID) != nil {
             updated.components[index].toggleMirror(screenHorizontal: horizontal)
         }
         guard updated != document else { return }
@@ -1761,6 +1796,16 @@ public final class StudioViewModel: ObservableObject {
               selection.netLabelIDs.isEmpty,
               let id = selection.labelIDs.first else { return nil }
         return document.label(id: id)
+    }
+
+    public var singleSelectedNetLabel: NetLabel? {
+        guard selection.netLabelIDs.count == 1,
+              selection.componentIDs.isEmpty,
+              selection.breadboardIDs.isEmpty,
+              selection.wireIDs.isEmpty,
+              selection.labelIDs.isEmpty,
+              let id = selection.netLabelIDs.first else { return nil }
+        return document.netLabel(id: id)
     }
 
     public var selectedComponentsList: [ComponentInstance] {

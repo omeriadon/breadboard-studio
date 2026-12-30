@@ -55,8 +55,10 @@ final class InspectorPanelView: FlippedView {
             parts += ["wire", wire.id.uuidString]
         } else if let label = viewModel.singleSelectedLabel {
             parts += ["label", label.id.uuidString]
+        } else if let netLabel = viewModel.singleSelectedNetLabel {
+            parts += ["netLabel", netLabel.id.uuidString]
         } else if !selection.isEmpty {
-            parts += ["multi", "\(selection.componentIDs.count),\(selection.breadboardIDs.count),\(selection.wireIDs.count),\(selection.labelIDs.count)"]
+            parts += ["multi", "\(selection.componentIDs.count),\(selection.breadboardIDs.count),\(selection.wireIDs.count),\(selection.labelIDs.count),\(selection.netLabelIDs.count)"]
         } else {
             parts.append("overview")
         }
@@ -90,6 +92,8 @@ final class InspectorPanelView: FlippedView {
             buildWire(wire)
         } else if let label = viewModel.singleSelectedLabel {
             buildLabel(label)
+        } else if let netLabel = viewModel.singleSelectedNetLabel {
+            buildNetLabel(netLabel)
         } else if !viewModel.selection.isEmpty {
             buildMultiSelection()
         } else {
@@ -599,6 +603,39 @@ final class InspectorPanelView: FlippedView {
         }
     }
 
+    // MARK: - Net Label
+
+    private func buildNetLabel(_ initial: NetLabel) {
+        let viewModel = viewModel
+        let id = initial.id
+        func current() -> NetLabel { viewModel.document.netLabel(id: id) ?? initial }
+
+        header({ "Net Label" }, { current().isGround ? NetLabelStyle.ground.title : current().style.title })
+        headerButton("Delete Net Label (⌘⌫)", "trash", destructive: true) { viewModel.deleteSelected() }
+
+        form.section("Net Label") {
+            let name = CommitField(initial.name, placeholder: "Net Name")
+            name.onEdit = { viewModel.updateNetLabel(id: id, name: $0) }
+            // An emptied field snaps back to the last name the label had.
+            name.onCommit = { [weak name] text in
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { name?.stringValue = current().name }
+            }
+            form.row("Name", name)
+            form.onUpdate { name.refresh(current().name) }
+
+            let style = ChoicePopUp(NetLabelStyle.allCases, selected: initial.style, title: \.title) {
+                viewModel.updateNetLabel(id: id, style: $0)
+            }
+            style.controlSize = .small
+            style.setAccessibilityLabel("Style")
+            form.row("Style", style)
+            form.onUpdate { style.select(current().style) }
+
+            form.value("Position") { "X \(current().position.x), Y \(current().position.y)" }
+            form.note("Labels with the same name are one net. GND and 0 are always ground.")
+        }
+    }
+
     // MARK: - Multiple Selection
 
     private func buildMultiSelection() {
@@ -615,6 +652,7 @@ final class InspectorPanelView: FlippedView {
             form.value("Breadboards") { "\(viewModel.selection.breadboardIDs.count)" }
             form.value("Wires") { "\(viewModel.selection.wireIDs.count)" }
             form.value("Labels") { "\(viewModel.selection.labelIDs.count)" }
+            form.value("Net Labels") { "\(viewModel.selection.netLabelIDs.count)" }
         }
 
         if viewModel.canAlignSelection {

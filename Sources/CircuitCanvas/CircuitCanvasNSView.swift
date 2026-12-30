@@ -4857,7 +4857,9 @@ public final class CircuitCanvasNSView: NSView {
 
     private func flipSelectedComponents(horizontal: Bool) {
         var updated = document
-        for i in updated.components.indices where selection.componentIDs.contains(updated.components[i].id) {
+        // Only catalog parts can be mirrored; toggling a custom IC would record an empty undo step.
+        for i in updated.components.indices where selection.componentIDs.contains(updated.components[i].id)
+            && ComponentCatalog.shared.descriptor(for: updated.components[i].typeID) != nil {
             updated.components[i].toggleMirror(screenHorizontal: horizontal)
         }
         guard updated != document else { return }
