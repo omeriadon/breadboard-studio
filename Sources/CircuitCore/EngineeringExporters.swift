@@ -403,6 +403,14 @@ private struct SPICEWriter {
         }
         let ground = net(part, groundPin.id)
         let logicHigh = descriptor.typeID == "arduino_uno_r3" ? 5.0 : 3.3
+        let script = BoardScript.activeSource(
+            script: document.value(BoardScript.sourceKey, of: part, descriptor)?.stringValue ?? "",
+            preset: document.value(BoardScript.presetKey, of: part, descriptor)?.stringValue ?? "",
+            board: descriptor.typeID
+        )
+        if !script.isEmpty {
+            skipped.append("\(singleLine(part.label)) GPIO pins (driven by a script)")
+        }
         var drivenRails: Set<String> = []
 
         for pin in descriptor.pins {
@@ -416,7 +424,7 @@ private struct SPICEWriter {
                 default:
                     continue
                 }
-            } else {
+            } else if script.isEmpty {
                 let mode = document.value("mode_\(pin.id)", of: part, descriptor)?.stringValue
                 switch mode {
                 case "HIGH":
@@ -428,6 +436,8 @@ private struct SPICEWriter {
                 default:
                     continue
                 }
+            } else {
+                continue
             }
             guard isWired(part, pin.id) else {
                 continue

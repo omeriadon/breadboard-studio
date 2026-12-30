@@ -69,6 +69,9 @@ struct DevelopmentBoardModel: ComponentSimulationModel {
                 c.source(pin, ground, volts: 5.0, ohms: 0.1)
             }
         }
+        if powered && BoardScriptEngine.drive(&c, ground: ground, logicVoltage: logicVoltage) {
+            return
+        }
         for gpio in pins(c.descriptor, .gpio) {
             let mode = powered ? c.string("mode_\(gpio)", "LOW") : "INPUT"
             switch mode {
@@ -103,6 +106,10 @@ struct DevelopmentBoardModel: ComponentSimulationModel {
         t.isOvercurrent = pins(c.descriptor, .gpio).contains { abs(c.pinCurrent($0)) > pinCurrentLimit }
         t.voltageDrop = rails.last.map { c.voltage($0, ground) } ?? 0
         return t
+    }
+
+    func problems(_ c: StampContext) -> [String] {
+        BoardScriptEngine.problems(in: BoardScriptEngine.source(c), descriptor: c.descriptor)
     }
 }
 
@@ -198,9 +205,34 @@ struct LogicGate: Sendable {
     let output: String
 }
 
-/// NAND gates, which with a single input are inverters.
+enum GateOperation: Sendable {
+    /// With a single input this is an inverter.
+    case nand
+    case and
+    case or
+    case nor
+    case xor
+
+    func output(_ inputs: [Bool]) -> Bool {
+        switch self {
+        case .nand:
+            return !inputs.allSatisfy { $0 }
+        case .and:
+            return inputs.allSatisfy { $0 }
+        case .or:
+            return inputs.contains(true)
+        case .nor:
+            return !inputs.contains(true)
+        case .xor:
+            return inputs.filter { $0 }.count % 2 == 1
+        }
+    }
+}
+
+/// Combinational gates of one kind in a single package.
 struct LogicGateModel: ComponentSimulationModel {
     let modelID: String
+    var operation: GateOperation = .nand
     let gates: [LogicGate]
     private static let minimumSupply = 2.0
     private static let outputResistance = 50.0
@@ -212,7 +244,8 @@ struct LogicGateModel: ComponentSimulationModel {
         }
         var hasChanged = false
         for gate in gates {
-            let wanted = gate.inputs.allSatisfy { c.voltage($0, "gnd") > supply / 2 } ? 0.0 : 1.0
+            let inputs = gate.inputs.map { c.voltage($0, "gnd") > supply / 2 }
+            let wanted = operation.output(inputs) ? 1.0 : 0.0
             var level = c.state[gate.output] ?? 0
             // One gate flips per iteration, so cross-coupled gates settle into a latch.
             if wanted != level && !hasChanged {

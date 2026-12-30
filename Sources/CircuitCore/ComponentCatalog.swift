@@ -26,6 +26,7 @@ public final class ComponentCatalog: @unchecked Sendable {
             register(pack: BuiltInOutputsProbesPack())
             register(pack: ExpansionBoardsSensorsPack())
             register(pack: MegaComponentPack())
+            register(pack: DigitalLogicPack())
         }
     }
 
@@ -722,6 +723,9 @@ public struct BuiltInBoardsPack: ComponentPack {
                 picoProps.append(PropertySpec(key: "mode_\(picoRight[i].0)", label: picoRight[i].1, defaultValue: .string(def), control: .picker(options: ["LOW", "HIGH", "BLINK", "INPUT"])))
             }
         }
+
+        rpiProps += BoardScript.properties
+        picoProps += BoardScript.properties
 
         return [
             ComponentDescriptor(

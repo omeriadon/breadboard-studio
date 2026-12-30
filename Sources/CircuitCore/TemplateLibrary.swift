@@ -61,7 +61,7 @@ public enum TemplateLibrary {
             category: "Starter",
             build: { makeBlankBreadboard() }
         )
-    ]
+    ] + ExpansionTemplates.all
 
     public static func makeBreadboardLED() -> CircuitDocument {
         let bb = BreadboardInstance(kind: .half400, label: "BB1", position: GridPoint(x: 6, y: 4))

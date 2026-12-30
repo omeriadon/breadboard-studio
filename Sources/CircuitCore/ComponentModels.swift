@@ -100,6 +100,8 @@ public enum PropertyControlKind: Hashable, Codable, Sendable {
     case toggle
     case picker(options: [String])
     case text
+    /// Multi-line monospaced text.
+    case code
 }
 
 public struct PropertySpec: Hashable, Codable, Sendable, Identifiable {
@@ -182,6 +184,18 @@ public enum SymbolKind: String, Codable, Hashable, Sendable {
     case pc817
     case levelShifter
     case crystal
+    case ic74HC08
+    case ic74HC32
+    case ic74HC86
+    case ic74HC02
+    case ic74HC74
+    case ic74HC595
+    case ic74HC161
+    case ic74HC138
+    case cd4511
+    case lcd1602
+    case logicProbe
+    case clockGenerator
 }
 
 /// Modular, data-driven definition of a circuit component.

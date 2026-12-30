@@ -292,6 +292,21 @@ final class InspectorPanelView: FlippedView {
             let field = CommitField(text(), placeholder: spec.label) { set(.string($0)) }
             form.row(spec.label, [field])
             form.onUpdate { field.refresh(text()) }
+
+        case .code:
+            func text() -> String { value().stringValue ?? "" }
+            // One editing session undoes as one step.
+            let editor = NotesView(
+                text: text(),
+                accessibilityLabel: spec.label,
+                isMonospaced: true,
+                onBegin: { viewModel.beginUndoGroup() }
+            ) {
+                set(.string($0), undo: false)
+            }
+            // The row keeps the delegate alive for as long as its update closure does.
+            form.row(spec.label, [editor.scroll], top: true)
+            form.onUpdate { editor.refresh(text()) }
         }
     }
 
@@ -566,18 +581,20 @@ private final class SegmentTarget: NSObject {
 private final class NotesView: NSObject, NSTextViewDelegate {
     let scroll = NSTextView.scrollableTextView()
     private let onEdit: (String) -> Void
+    private let onBegin: () -> Void
 
     private var textView: NSTextView? { scroll.documentView as? NSTextView }
 
-    init(text: String, onEdit: @escaping (String) -> Void) {
+    init(text: String, accessibilityLabel: String = "Notes", isMonospaced: Bool = false, onBegin: @escaping () -> Void = {}, onEdit: @escaping (String) -> Void) {
         self.onEdit = onEdit
+        self.onBegin = onBegin
         super.init()
         textView?.string = text
-        textView?.font = .systemFont(ofSize: 11)
+        textView?.font = isMonospaced ? .monospacedSystemFont(ofSize: 11, weight: .regular) : .systemFont(ofSize: 11)
         textView?.allowsUndo = true
         textView?.isRichText = false
         textView?.delegate = self
-        textView?.setAccessibilityLabel("Notes")
+        textView?.setAccessibilityLabel(accessibilityLabel)
         scroll.borderType = .bezelBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.heightAnchor.constraint(equalToConstant: 60).isActive = true
@@ -587,6 +604,10 @@ private final class NotesView: NSObject, NSTextViewDelegate {
     func refresh(_ text: String) {
         guard let textView, textView.window?.firstResponder !== textView, textView.string != text else { return }
         textView.string = text
+    }
+
+    func textDidBeginEditing(_ notification: Notification) {
+        onBegin()
     }
 
     func textDidChange(_ notification: Notification) {

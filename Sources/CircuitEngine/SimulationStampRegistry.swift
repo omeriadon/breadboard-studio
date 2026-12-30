@@ -132,6 +132,8 @@ public protocol ComponentSimulationModel: Sendable {
     func postSolve(_ context: inout StampContext) -> Bool
     /// Called once per step with the final solution. May update `context.state`.
     func telemetry(_ context: inout StampContext) -> ComponentTelemetry
+    /// Mistakes in the part's own configuration, such as an unreadable script.
+    func problems(_ context: StampContext) -> [String]
     /// Pins that are shorted together inside the part.
     func internalPinGroups(_ descriptor: ComponentDescriptor) -> [[String]]
     /// Pin used as node 0 when the circuit has no ground symbol.
@@ -142,6 +144,7 @@ public protocol ComponentSimulationModel: Sendable {
 
 public extension ComponentSimulationModel {
     func postSolve(_ context: inout StampContext) -> Bool { false }
+    func problems(_ context: StampContext) -> [String] { [] }
     func internalPinGroups(_ descriptor: ComponentDescriptor) -> [[String]] { [] }
     func referencePinID(_ descriptor: ComponentDescriptor) -> String? { nil }
     var isPowerSource: Bool { false }
@@ -159,6 +162,7 @@ public final class SimulationStampRegistry: @unchecked Sendable {
             BuiltInSimulationModels.all.forEach(register)
             ExpansionSimulationModels.all.forEach(register)
             MegaSimulationModels.all.forEach(register)
+            DigitalLogicSimulationModels.all.forEach(register)
         }
     }
 
