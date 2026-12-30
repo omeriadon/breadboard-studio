@@ -55,6 +55,7 @@ public final class StudioViewModel: ObservableObject {
     @Published public var showCommandPalette: Bool = false
     @Published public var showEngineeringSheet: Bool = false
     @Published public var engineeringTab: EngineeringTab = .bom
+    @Published public var showCustomBreadboardSheet: Bool = false
     @Published public var showMultimeter: Bool = false
     @Published public var multimeterProbes = MultimeterProbes()
     @Published public var statusToast: String?
@@ -154,6 +155,7 @@ public final class StudioViewModel: ObservableObject {
         options.renderStyle = settings.renderStyle
         options.isSimulating = isSimulating
         options.showMiniMap = settings.showMiniMap
+        options.allowFreeFormPlacement = settings.allowFreeFormPlacement
         options.showFullCrosshair = settings.showFullCrosshair
         return options
     }
@@ -187,7 +189,7 @@ public final class StudioViewModel: ObservableObject {
         set { setSetting(\.gridStyle, newValue ? .blueprintLines : .hidden) }
     }
 
-    private static func applyFinish(_ finish: String, to document: inout CircuitDocument) {
+    static func applyFinish(_ finish: String, to document: inout CircuitDocument) {
         for index in document.breadboards.indices {
             document.breadboards[index].colorTheme = finish
         }
@@ -408,6 +410,11 @@ public final class StudioViewModel: ObservableObject {
 
     public func addComponent(typeID: String, at position: GridPoint? = nil) {
         guard let desc = document.descriptor(for: typeID) else { return }
+        // Without free-form placement the user picks the holes, not the app.
+        if position == nil, !settings.allowFreeFormPlacement {
+            canvasController.beginInteractivePlacement(typeID: typeID)
+            return
+        }
         let target = position ?? freePlacementPoint(for: localBounds(of: desc))
         let label = document.nextLabel(forPrefix: desc.shortPrefix)
         let instance = ComponentInstance(
@@ -450,6 +457,17 @@ public final class StudioViewModel: ObservableObject {
         applyDocumentChange(updated, recordUndo: true)
         selection = CanvasSelection(breadboardIDs: [bb.id])
         showToast("Added \(kind.shortName) Breadboard (\(label))")
+    }
+
+    /// Places an already configured board, such as a custom size, in free space.
+    public func addBreadboard(_ board: BreadboardInstance) {
+        var board = board
+        board.position = freePlacementPoint(for: localBounds(of: board.spec.gridSize))
+        var updated = document
+        updated.breadboards.append(board)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(breadboardIDs: [board.id])
+        showToast("Added Breadboard (\(board.label))")
     }
 
     /// Grid-unit rectangle with exclusive upper bounds.
@@ -509,6 +527,15 @@ public final class StudioViewModel: ObservableObject {
             }
             y += 1
         }
+    }
+
+    /// Where the app would put a new part or board that was given no position.
+    func freePosition(for descriptor: ComponentDescriptor) -> GridPoint {
+        freePlacementPoint(for: localBounds(of: descriptor))
+    }
+
+    func freePosition(for size: GridSize) -> GridPoint {
+        freePlacementPoint(for: localBounds(of: size))
     }
 
     public func rotateSelected(clockwise: Bool = true) {
@@ -601,6 +628,59 @@ public final class StudioViewModel: ObservableObject {
         )
     }
 
+    public func selectAllComponents() {
+        selection = CanvasSelection(componentIDs: Set(document.components.map(\.id)))
+    }
+
+    public func selectAllWires() {
+        selection = CanvasSelection(wireIDs: Set(document.wires.map(\.id)))
+    }
+
+    /// Sets the style for new wires and restyles the selected ones.
+    public func applyWireStyle(color: WireColor? = nil, routingStyle: WireRoutingStyle? = nil) {
+        if let color { setSetting(\.wireColor, color) }
+        if let routingStyle { setSetting(\.wireRoutingStyle, routingStyle) }
+        var updated = document
+        for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
+            if let color { updated.wires[index].color = color }
+            if let routingStyle { updated.wires[index].routingStyle = routingStyle }
+        }
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    public func resetSelectedWaypoints() {
+        var updated = document
+        for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
+            updated.wires[index].waypoints = []
+        }
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    public func runRulesCheck() {
+        drawerTab = .diagnostics
+        showOscilloscopeDrawer = true
+        let found = snapshot.diagnostics.filter { $0.severity != .info }.count
+        showToast(found == 0 ? "ERC: no problems found" : "ERC: \(found) issue\(found == 1 ? "" : "s")")
+    }
+
+    public var canRevert: Bool { currentFileURL != nil && hasUnsavedChanges }
+
+    public func revertToSaved() {
+        guard canRevert, let url = currentFileURL else { return }
+        let alert = NSAlert()
+        alert.messageText = "Revert to the saved version of “\(document.title)”?"
+        alert.informativeText = "Your unsaved changes will be lost."
+        alert.addButton(withTitle: "Revert").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            replaceDocument(try CircuitDocument.decodeJSON(Data(contentsOf: url)), url: url)
+            showToast("Reverted to saved")
+        } catch {
+            presentError(title: "Failed to Revert", message: error.localizedDescription)
+        }
+    }
+
     private func buildPayloadFromSelection() -> ClipboardPayload {
         let comps = document.components.filter { selection.componentIDs.contains($0.id) }
         let boards = document.breadboards.filter { selection.breadboardIDs.contains($0.id) }
@@ -625,13 +705,11 @@ public final class StudioViewModel: ObservableObject {
             let newID = UUID()
             boardMap[bb.id] = newID
             let label = updated.nextBreadboardLabel()
-            updated.breadboards.append(BreadboardInstance(
-                id: newID,
-                kind: bb.kind,
-                label: label,
-                position: bb.position + offset,
-                colorTheme: bb.colorTheme
-            ))
+            var board = bb
+            board.id = newID
+            board.label = label
+            board.position = bb.position + offset
+            updated.breadboards.append(board)
             newBoardIDs.insert(newID)
         }
 
@@ -1024,7 +1102,7 @@ public final class StudioViewModel: ObservableObject {
         return true
     }
 
-    private func replaceDocument(_ newDocument: CircuitDocument, url: URL?, isSaved: Bool = true) {
+    func replaceDocument(_ newDocument: CircuitDocument, url: URL?, isSaved: Bool = true) {
         pendingUndoSnapshot = nil
         pendingUndoKey = nil
         document = newDocument
@@ -1039,7 +1117,7 @@ public final class StudioViewModel: ObservableObject {
         refreshReadings()
     }
 
-    private func scheduleZoomToFit() {
+    func scheduleZoomToFit() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             self?.zoomToFit()
         }

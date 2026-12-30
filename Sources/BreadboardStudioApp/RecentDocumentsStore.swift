@@ -24,6 +24,11 @@ final class RecentDocumentsStore {
             .map { $0 }
     }
 
+    func clear() {
+        defaults.removeObject(forKey: Self.key)
+        NSDocumentController.shared.clearRecentDocuments(nil)
+    }
+
     func note(_ url: URL) {
         let path = url.standardizedFileURL.path
         var paths = defaults.stringArray(forKey: Self.key) ?? []

@@ -2,13 +2,25 @@ import AppKit
 import CircuitCanvas
 import CircuitCore
 
+/// A menu item that carries its own action, availability and checkmark.
+private final class CommandItem: NSMenuItem {
+    var run: () -> Void = {}
+    var available: () -> Bool = { true }
+    var checked: (() -> Bool)?
+    var dynamicTitle: (() -> String)?
+}
+
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private lazy var viewModel = StudioViewModel()
     private var windowController: StudioWindowController?
     private var settingsController: SettingsWindowController?
     private var welcomeController: WelcomeWindowController?
+    private var tourController: GuidedTourController?
+    private var shortcutsController: KeyboardShortcutsWindowController?
+    private let recentMenu = NSMenu(title: "Open Recent")
     private var pendingURL: URL?
+    private var bridge: MCPBridgeServer?
 
     private var settings: StudioSettings { viewModel.settings }
 
@@ -21,12 +33,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.pendingURL = nil
             showStudio()
             viewModel.openDocument(at: pendingURL)
-        } else if WelcomeWindowController.showsOnLaunch {
-            showWelcome(nil)
         } else {
-            showStudio()
+            showWelcome()
         }
-        NSApp.activate()
+        // Launch Services activates a bundled app itself, except when asked not to (`open -g`).
+        if Bundle.main.bundleIdentifier == nil {
+            NSApp.activate()
+        }
+        startBridge()
+    }
+
+    /// Lets the MCP server drive this instance over localhost.
+    private func startBridge() {
+        var router = MCPBridgeRouter(viewModel: viewModel)
+        router.didChange = { [weak self] in self?.showStudioBehindOtherWindows() }
+        let bridge = MCPBridgeServer(router: router)
+        bridge.start()
+        self.bridge = bridge
+    }
+
+    /// Puts the circuit on screen for an MCP edit without taking focus.
+    private func showStudioBehindOtherWindows() {
+        let controller = makeStudioController()
+        if controller.window?.isVisible == false {
+            controller.window?.orderBack(nil)
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -41,22 +72,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Shows the main window, creating it on first use, and dismisses the Welcome window.
     private func showStudio() {
-        let controller = windowController ?? StudioWindowController(viewModel: viewModel) { [weak self] in
-            self?.showSettings(nil)
-        }
-        windowController = controller
-        controller.showWindow(nil)
+        makeStudioController().showWindow(nil)
         welcomeController?.close()
     }
 
-    @objc private func showWelcome(_ sender: Any?) {
+    private func makeStudioController() -> StudioWindowController {
+        let controller = windowController ?? StudioWindowController(viewModel: viewModel) { [weak self] in
+            self?.showSettings()
+        }
+        windowController = controller
+        return controller
+    }
+
+    private func showWelcome() {
         if welcomeController == nil {
             welcomeController = WelcomeWindowController { [weak self] action in
                 self?.perform(action)
             }
         }
-        welcomeController?.showWindow(sender)
-        welcomeController?.window?.makeKeyAndOrderFront(sender)
+        welcomeController?.showWindow(nil)
+        welcomeController?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func showSettings() {
+        if settingsController == nil {
+            settingsController = SettingsWindowController(settings: settings)
+        }
+        settingsController?.showWindow(nil)
+        settingsController?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func startTour() {
+        showStudio()
+        guard let window = windowController?.window else { return }
+        let tour = tourController ?? GuidedTourController(viewModel: viewModel)
+        tourController = tour
+        tour.start(over: window)
+    }
+
+    private func showShortcuts() {
+        guard let menu = NSApp.mainMenu else { return }
+        let controller = shortcutsController ?? KeyboardShortcutsWindowController(menu: menu)
+        shortcutsController = controller
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
     }
 
     private func perform(_ action: WelcomeAction) {
@@ -74,6 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .templates:
             showStudio()
             viewModel.showTemplatesSheet = true
+        case .tour:
+            startTour()
         }
     }
 
@@ -85,132 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    // MARK: - Menu
-
-    private func makeMainMenu() -> NSMenu {
-        let main = NSMenu()
-
-        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
-            let menu = NSMenu(title: title)
-            items.forEach(menu.addItem)
-            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            holder.submenu = menu
-            main.addItem(holder)
-            return menu
-        }
-        /// An item handled by this delegate.
-        func own(_ title: String, _ action: Selector, _ key: String = "", _ mask: NSEvent.ModifierFlags = .command) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.keyEquivalentModifierMask = mask
-            item.target = self
-            return item
-        }
-        /// An item sent down the responder chain.
-        func chain(_ title: String, _ action: Selector, _ key: String = "", _ mask: NSEvent.ModifierFlags = .command) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.keyEquivalentModifierMask = mask
-            return item
-        }
-
-        _ = submenu("Breadboard Studio", [
-            chain("About Breadboard Studio", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
-            .separator(),
-            own("Settings…", #selector(showSettings(_:)), ","),
-            .separator(),
-            chain("Hide Breadboard Studio", #selector(NSApplication.hide(_:)), "h"),
-            chain("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
-            chain("Show All", #selector(NSApplication.unhideAllApplications(_:))),
-            .separator(),
-            chain("Quit Breadboard Studio", #selector(NSApplication.terminate(_:)), "q"),
-        ])
-
-        let exportMenu = NSMenu(title: "Export")
-        [
-            own("Export as PNG…", #selector(exportPNG)),
-            own("Export as PDF…", #selector(exportPDF)),
-            own("Export as SVG…", #selector(exportSVG)),
-            .separator(),
-            own("Export SPICE Netlist (.cir)…", #selector(exportSPICE)),
-            own("Export BOM (Markdown)…", #selector(exportBOMMarkdown)),
-            own("Export BOM (CSV)…", #selector(exportBOMCSV)),
-        ].forEach(exportMenu.addItem)
-        let exportItem = NSMenuItem(title: "Export", action: nil, keyEquivalent: "")
-        exportItem.submenu = exportMenu
-
-        _ = submenu("File", [
-            own("New Free-Form Circuit", #selector(newFreeFormCircuit), "n"),
-            own("New Breadboard Circuit", #selector(newBreadboardCircuit), "n", [.command, .shift]),
-            own("New from Template or Lab…", #selector(showTemplates), "n", [.command, .option]),
-            own("Open…", #selector(openCircuit), "o"),
-            own("Import SPICE Netlist (.cir)…", #selector(importSPICE)),
-            .separator(),
-            chain("Close", #selector(NSWindow.performClose(_:)), "w"),
-            own("Save", #selector(saveCircuit), "s"),
-            own("Save As…", #selector(saveCircuitAs), "s", [.command, .shift]),
-            .separator(),
-            exportItem,
-            own("View BOM & SPICE…", #selector(showEngineering)),
-        ])
-
-        _ = submenu("Edit", [
-            own("Undo", #selector(performUndo), "z"),
-            own("Redo", #selector(performRedo), "z", [.command, .shift]),
-            .separator(),
-            chain("Cut", #selector(NSText.cut(_:)), "x"),
-            chain("Copy", #selector(NSText.copy(_:)), "c"),
-            chain("Paste", #selector(NSText.paste(_:)), "v"),
-            chain("Select All", #selector(NSText.selectAll(_:)), "a"),
-            .separator(),
-            own("Duplicate", #selector(duplicate), "d"),
-            own("Rotate Clockwise", #selector(rotateClockwise), "r", []),
-            own("Rotate Counter-Clockwise", #selector(rotateCounterClockwise), "r", .shift),
-            own("Delete", #selector(deleteItems), "\u{8}"),
-            .separator(),
-            own("Package Selection as Custom IC…", #selector(packageIC)),
-        ])
-
-        _ = submenu("View", [
-            own("Toggle Library", #selector(toggleLibrary), "1"),
-            own("Toggle Inspector", #selector(toggleInspector), "2"),
-            own("Toggle Oscilloscope", #selector(toggleScope), "3"),
-            own("Toggle Mini-Map", #selector(toggleMiniMap)),
-            .separator(),
-            own("Show Grid", #selector(toggleGrid)),
-            own("Snap to Grid", #selector(toggleSnap)),
-            own("Full-Screen Crosshair", #selector(toggleCrosshair)),
-            own("Show Current Flow", #selector(toggleCurrentFlow)),
-            own("Show Voltage Heat-Map", #selector(toggleVoltageColors)),
-            .separator(),
-            own("Zoom In", #selector(zoomIn), "+"),
-            own("Zoom Out", #selector(zoomOut), "-"),
-            own("Actual Size", #selector(actualSize), "0"),
-            own("Zoom to Fit", #selector(zoomToFit), "9"),
-            .separator(),
-            own("Command Palette…", #selector(toggleCommandPalette), "k"),
-            chain("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
-        ])
-
-        _ = submenu("Simulation", [
-            own("Simulate Mode", #selector(toggleSimulate), "p"),
-            own("Pause Simulation", #selector(togglePause), "p", [.command, .shift]),
-            own("Step Once", #selector(stepOnce), "]"),
-            own("Reset Simulation", #selector(resetSimulation), "k", [.command, .shift]),
-            .separator(),
-            own("Benchtop Multimeter", #selector(toggleMultimeter), "m", [.command, .shift]),
-            own("Circuit Analyzer…", #selector(showAnalyzer), "a", [.command, .shift]),
-        ])
-
-        NSApp.windowsMenu = submenu("Window", [
-            chain("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
-            chain("Zoom", #selector(NSWindow.performZoom(_:))),
-            .separator(),
-            own("Welcome to Breadboard Studio", #selector(showWelcome(_:)), "1", [.command, .shift]),
-            chain("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
-        ])
-        return main
-    }
-
-    // MARK: - Validation
+    // MARK: - Menu State
 
     private var focusedTextView: NSTextView? {
         NSApp.keyWindow?.firstResponder as? NSTextView
@@ -221,119 +157,382 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             && windowController?.window?.attachedSheet == nil
     }
 
+    private var isUnblocked: Bool {
+        NSApp.modalWindow == nil && windowController?.window?.attachedSheet == nil
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let studio = isStudioFrontmost
-        switch item.action {
-        case #selector(showSettings(_:)), #selector(showWelcome(_:)):
-            return true
-        case #selector(newFreeFormCircuit), #selector(newBreadboardCircuit), #selector(openCircuit),
-             #selector(showTemplates), #selector(importSPICE):
-            return NSApp.modalWindow == nil && windowController?.window?.attachedSheet == nil
-        case #selector(showAnalyzer):
-            return NSApp.modalWindow == nil && windowController?.window?.attachedSheet == nil
-        case #selector(performUndo):
-            return focusedTextView?.undoManager?.canUndo ?? (studio && viewModel.canUndo)
-        case #selector(performRedo):
-            return focusedTextView?.undoManager?.canRedo ?? (studio && viewModel.canRedo)
-        case #selector(deleteItems):
-            return focusedTextView != nil || (studio && viewModel.hasSelection)
-        case #selector(duplicate):
-            return studio && viewModel.hasSelection
-        case #selector(rotateClockwise), #selector(rotateCounterClockwise):
-            // Bare-letter shortcuts must never steal typing.
-            return studio && focusedTextView == nil && !viewModel.selection.componentIDs.isEmpty
-        case #selector(packageIC):
-            return studio && !viewModel.selection.componentIDs.isEmpty
-        case #selector(toggleMiniMap):
-            item.state = settings.showMiniMap ? .on : .off
-        case #selector(toggleGrid):
-            item.state = viewModel.showsGrid ? .on : .off
-        case #selector(toggleSnap):
-            item.state = settings.snapToGrid ? .on : .off
-        case #selector(toggleCrosshair):
-            item.state = settings.showFullCrosshair ? .on : .off
-        case #selector(toggleCurrentFlow):
-            item.state = settings.showCurrentFlow ? .on : .off
-        case #selector(toggleVoltageColors):
-            item.state = settings.showVoltageColors ? .on : .off
-        case #selector(toggleSimulate):
-            item.state = viewModel.isSimulating ? .on : .off
-        case #selector(togglePause):
-            item.title = viewModel.isPaused ? "Resume Simulation" : "Pause Simulation"
-            return studio && viewModel.isSimulating
-        case #selector(toggleMultimeter):
-            item.state = viewModel.showMultimeter ? .on : .off
-        default:
-            break
+        guard let item = item as? CommandItem else { return true }
+        if let checked = item.checked { item.state = checked() ? .on : .off }
+        if let title = item.dynamicTitle { item.title = title() }
+        return item.available()
+    }
+
+    @objc private func runCommand(_ sender: NSMenuItem) {
+        (sender as? CommandItem)?.run()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === recentMenu else { return }
+        menu.removeAllItems()
+        let recents = RecentDocumentsStore.shared.urls
+        for url in recents {
+            let item = command(url.lastPathComponent, available: { [unowned self] in isUnblocked }) { [unowned self] in
+                perform(.openRecent(url))
+            }
+            item.toolTip = url.path
+            menu.addItem(item)
         }
-        return studio
+        if !recents.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(command("Clear Menu", available: { !recents.isEmpty }) {
+            RecentDocumentsStore.shared.clear()
+        })
     }
 
-    // MARK: - Actions
+    // MARK: - Item Builders
 
-    @objc func showSettings(_ sender: Any?) {
-        if settingsController == nil {
-            settingsController = SettingsWindowController(settings: settings)
-        }
-        settingsController?.showWindow(sender)
-        settingsController?.window?.makeKeyAndOrderFront(sender)
+    private func command(
+        _ title: String,
+        _ key: String = "",
+        _ mask: NSEvent.ModifierFlags = .command,
+        available: @escaping () -> Bool = { true },
+        checked: (() -> Bool)? = nil,
+        run: @escaping () -> Void
+    ) -> CommandItem {
+        let item = CommandItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: key)
+        item.keyEquivalentModifierMask = mask
+        item.target = self
+        item.available = available
+        item.checked = checked
+        item.run = run
+        return item
     }
 
-    @objc private func performUndo() {
-        if let text = focusedTextView { text.undoManager?.undo() } else { viewModel.undo() }
+    /// A command that needs the studio window in front.
+    private func studio(
+        _ title: String,
+        _ key: String = "",
+        _ mask: NSEvent.ModifierFlags = .command,
+        when: @escaping () -> Bool = { true },
+        checked: (() -> Bool)? = nil,
+        run: @escaping () -> Void
+    ) -> CommandItem {
+        command(title, key, mask, available: { [unowned self] in isStudioFrontmost && when() }, checked: checked, run: run)
     }
 
-    @objc private func performRedo() {
-        if let text = focusedTextView { text.undoManager?.redo() } else { viewModel.redo() }
-    }
-
-    @objc private func deleteItems() {
-        if let text = focusedTextView {
-            text.deleteToBeginningOfLine(nil)
-        } else {
-            viewModel.deleteSelected()
+    private func setting(
+        _ title: String,
+        _ path: ReferenceWritableKeyPath<StudioSettings, Bool>,
+        _ key: String = ""
+    ) -> CommandItem {
+        studio(title, key, checked: { [unowned self] in settings[keyPath: path] }) { [unowned self] in
+            viewModel.setSetting(path, !settings[keyPath: path])
         }
     }
 
-    @objc private func newFreeFormCircuit() { perform(.newFreeForm) }
-    @objc private func newBreadboardCircuit() { perform(.newBreadboard) }
-    @objc private func showTemplates() { perform(.templates) }
-    @objc private func openCircuit() { perform(.open) }
-    @objc private func importSPICE() {
-        showStudio()
-        viewModel.importSPICENetlist()
+    /// An item sent down the responder chain.
+    private func chain(
+        _ title: String,
+        _ action: Selector,
+        _ key: String = "",
+        _ mask: NSEvent.ModifierFlags = .command
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = mask
+        return item
     }
-    @objc private func saveCircuit() { viewModel.saveDocument() }
-    @objc private func saveCircuitAs() { viewModel.saveDocumentAs() }
-    @objc private func exportPNG() { viewModel.exportPNG() }
-    @objc private func exportPDF() { viewModel.exportPDF() }
-    @objc private func exportSVG() { viewModel.exportSVG() }
-    @objc private func exportSPICE() { viewModel.exportSPICE() }
-    @objc private func exportBOMMarkdown() { viewModel.exportBOM(.markdown) }
-    @objc private func exportBOMCSV() { viewModel.exportBOM(.csv) }
-    @objc private func showEngineering() { viewModel.showEngineering(.bom) }
-    @objc private func duplicate() { viewModel.duplicateSelected() }
-    @objc private func rotateClockwise() { viewModel.rotateSelected(clockwise: true) }
-    @objc private func rotateCounterClockwise() { viewModel.rotateSelected(clockwise: false) }
-    @objc private func packageIC() { viewModel.showCreateICSheet = true }
-    @objc private func toggleLibrary() { viewModel.showLeftSidebar.toggle() }
-    @objc private func toggleInspector() { viewModel.showRightSidebar.toggle() }
-    @objc private func toggleScope() { viewModel.showOscilloscopeDrawer.toggle() }
-    @objc private func toggleMiniMap() { viewModel.setSetting(\.showMiniMap, !settings.showMiniMap) }
-    @objc private func toggleGrid() { viewModel.showsGrid.toggle() }
-    @objc private func toggleSnap() { viewModel.setSetting(\.snapToGrid, !settings.snapToGrid) }
-    @objc private func toggleCrosshair() { viewModel.setSetting(\.showFullCrosshair, !settings.showFullCrosshair) }
-    @objc private func toggleCurrentFlow() { viewModel.setSetting(\.showCurrentFlow, !settings.showCurrentFlow) }
-    @objc private func toggleVoltageColors() { viewModel.setSetting(\.showVoltageColors, !settings.showVoltageColors) }
-    @objc private func zoomIn() { viewModel.canvasController.zoomIn() }
-    @objc private func zoomOut() { viewModel.canvasController.zoomOut() }
-    @objc private func actualSize() { viewModel.canvasController.resetZoom() }
-    @objc private func zoomToFit() { viewModel.zoomToFit() }
-    @objc private func toggleCommandPalette() { viewModel.toggleCommandPalette() }
-    @objc private func toggleSimulate() { viewModel.toggleSimulation() }
-    @objc private func togglePause() { viewModel.togglePause() }
-    @objc private func stepOnce() { viewModel.stepOnce() }
-    @objc private func resetSimulation() { viewModel.resetSimulation() }
-    @objc private func showAnalyzer() { viewModel.showCircuitAnalyzer() }
-    @objc private func toggleMultimeter() { viewModel.setMultimeterVisible(!viewModel.showMultimeter) }
+
+    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let menu = NSMenu(title: title)
+        items.forEach(menu.addItem)
+        let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        holder.submenu = menu
+        return holder
+    }
+
+    // MARK: - Menu Bar
+
+    private func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+        let services = NSMenu(title: "Services")
+        let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        servicesItem.submenu = services
+        NSApp.servicesMenu = services
+
+        let window = submenu("Window", [
+            chain("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            chain("Zoom", #selector(NSWindow.performZoom(_:))),
+            .separator(),
+            command("Welcome to Breadboard Studio", "1", [.command, .shift]) { [unowned self] in showWelcome() },
+            .separator(),
+            chain("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
+        ])
+        NSApp.windowsMenu = window.submenu
+
+        let help = submenu("Help", [
+            command("Interactive Guided Tour…", available: { [unowned self] in isUnblocked }) { [unowned self] in startTour() },
+            command("Guided Electronics Labs…", available: { [unowned self] in isUnblocked }) { [unowned self] in
+                perform(.templates)
+            },
+            command("Keyboard Shortcuts", "/") { [unowned self] in showShortcuts() },
+            .separator(),
+            command("Breadboard Studio on GitHub") {
+                if let url = URL(string: "https://github.com/omeriadon/breadboard-studio") {
+                    NSWorkspace.shared.open(url)
+                }
+            },
+        ])
+        NSApp.helpMenu = help.submenu
+
+        [
+            submenu("Breadboard Studio", [
+                chain("About Breadboard Studio", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+                .separator(),
+                command("Settings…", ",") { [unowned self] in showSettings() },
+                command("Interactive Guided Tour…", available: { [unowned self] in isUnblocked }) { [unowned self] in
+                    startTour()
+                },
+                .separator(),
+                servicesItem,
+                .separator(),
+                chain("Hide Breadboard Studio", #selector(NSApplication.hide(_:)), "h"),
+                chain("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+                chain("Show All", #selector(NSApplication.unhideAllApplications(_:))),
+                .separator(),
+                chain("Quit Breadboard Studio", #selector(NSApplication.terminate(_:)), "q"),
+            ]),
+            fileMenu(),
+            editMenu(),
+            circuitMenu(),
+            simulationMenu(),
+            viewMenu(),
+            window,
+            help,
+        ].forEach(main.addItem)
+        return main
+    }
+
+    private func fileMenu() -> NSMenuItem {
+        let unblocked: () -> Bool = { [unowned self] in isUnblocked }
+        recentMenu.delegate = self
+        let recent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+        recent.submenu = recentMenu
+
+        return submenu("File", [
+            command("New Circuit", "n", available: unblocked) { [unowned self] in perform(.newFreeForm) },
+            command("New Breadboard Circuit", "n", [.command, .shift], available: unblocked) { [unowned self] in
+                perform(.newBreadboard)
+            },
+            command("New from Template…", "n", [.command, .option], available: unblocked) { [unowned self] in
+                perform(.templates)
+            },
+            command("Open…", "o", available: unblocked) { [unowned self] in perform(.open) },
+            recent,
+            .separator(),
+            chain("Close", #selector(NSWindow.performClose(_:)), "w"),
+            studio("Save", "s") { [unowned self] in viewModel.saveDocument() },
+            studio("Save As…", "s", [.command, .shift]) { [unowned self] in viewModel.saveDocumentAs() },
+            studio("Revert to Saved", when: { [unowned self] in viewModel.canRevert }) { [unowned self] in
+                viewModel.revertToSaved()
+            },
+            .separator(),
+            command("Import SPICE Netlist (.cir)…", available: unblocked) { [unowned self] in
+                showStudio()
+                viewModel.importSPICENetlist()
+            },
+            submenu("Export", [
+                studio("PNG…") { [unowned self] in viewModel.exportPNG() },
+                studio("PDF…") { [unowned self] in viewModel.exportPDF() },
+                studio("SVG…") { [unowned self] in viewModel.exportSVG() },
+                .separator(),
+                studio("SPICE Netlist (.cir)…") { [unowned self] in viewModel.exportSPICE() },
+                studio("BOM (Markdown)…") { [unowned self] in viewModel.exportBOM(.markdown) },
+                studio("BOM (CSV)…") { [unowned self] in viewModel.exportBOM(.csv) },
+            ]),
+            studio("View BOM & SPICE Netlist…") { [unowned self] in viewModel.showEngineering(.bom) },
+        ])
+    }
+
+    private func editMenu() -> NSMenuItem {
+        let selected: () -> Bool = { [unowned self] in viewModel.hasSelection }
+        return submenu("Edit", [
+            command("Undo", "z", available: { [unowned self] in
+                focusedTextView?.undoManager?.canUndo ?? (isStudioFrontmost && viewModel.canUndo)
+            }) { [unowned self] in
+                if let text = focusedTextView { text.undoManager?.undo() } else { viewModel.undo() }
+            },
+            command("Redo", "z", [.command, .shift], available: { [unowned self] in
+                focusedTextView?.undoManager?.canRedo ?? (isStudioFrontmost && viewModel.canRedo)
+            }) { [unowned self] in
+                if let text = focusedTextView { text.undoManager?.redo() } else { viewModel.redo() }
+            },
+            .separator(),
+            chain("Cut", #selector(NSText.cut(_:)), "x"),
+            chain("Copy", #selector(NSText.copy(_:)), "c"),
+            chain("Paste", #selector(NSText.paste(_:)), "v"),
+            studio("Duplicate", "d", when: selected) { [unowned self] in viewModel.duplicateSelected() },
+            command("Delete", "\u{8}", available: { [unowned self] in
+                focusedTextView != nil || (isStudioFrontmost && viewModel.hasSelection)
+            }) { [unowned self] in
+                if let text = focusedTextView { text.deleteToBeginningOfLine(nil) } else { viewModel.deleteSelected() }
+            },
+            .separator(),
+            chain("Select All", #selector(NSText.selectAll(_:)), "a"),
+            studio("Select All Components") { [unowned self] in viewModel.selectAllComponents() },
+            studio("Select All Wires") { [unowned self] in viewModel.selectAllWires() },
+            studio("Deselect All", "a", [.command, .shift], when: selected) { [unowned self] in
+                viewModel.selection.clear()
+            },
+            .separator(),
+            studio("Command Palette", "k") { [unowned self] in viewModel.toggleCommandPalette() },
+        ])
+    }
+
+    private func circuitMenu() -> NSMenuItem {
+        // Bare-letter shortcuts must never steal typing.
+        let rotatable: () -> Bool = { [unowned self] in
+            focusedTextView == nil && !viewModel.selection.componentIDs.isEmpty
+        }
+
+        let boards: [(String, BreadboardKind)] = BreadboardKind.allCases
+            .filter { $0 != .custom }
+            .map { ($0.displayName, $0) }
+        let boardItems = boards.map { title, kind in
+            studio(title) { [unowned self] in viewModel.addBreadboard(kind: kind) }
+        } + [studio("Custom Size Breadboard…") { [unowned self] in viewModel.showCustomBreadboardSheet = true }]
+
+        let parts: [(String, String)] = [
+            ("Resistor", "resistor"), ("Red LED", "led_red"), ("Capacitor", "capacitor_electrolytic"),
+            ("9V Battery", "battery_9v"), ("Ground", "ground"), ("Toggle Switch", "switch_spst"),
+            ("NPN 2N2222", "transistor_npn"), ("Raspberry Pi 4", "raspberry_pi_4"),
+            ("Raspberry Pi Pico", "raspberry_pi_pico"), ("Arduino Uno", "arduino_uno_r3"), ("ESP32", "esp32_devkit"),
+        ]
+        let partItems = parts.map { title, typeID in
+            studio(title) { [unowned self] in viewModel.addComponent(typeID: typeID) }
+        }
+
+        let align = ComponentAlignment.allCases.map { alignment in
+            studio(alignment.title, when: { [unowned self] in viewModel.canAlignSelection }) { [unowned self] in
+                viewModel.alignSelected(alignment)
+            }
+        }
+        let distribute = [true, false].map { horizontally in
+            studio(horizontally ? "Horizontally" : "Vertically",
+                   when: { [unowned self] in viewModel.canDistributeSelection }) { [unowned self] in
+                viewModel.distributeSelected(horizontally: horizontally)
+            }
+        }
+        let routing = WireRoutingStyle.allCases.map { style in
+            studio(style.rawValue, checked: { [unowned self] in settings.wireRoutingStyle == style }) { [unowned self] in
+                viewModel.applyWireStyle(routingStyle: style)
+            }
+        }
+        let colors = WireColor.allCases.map { color in
+            let item = studio(color.rawValue, checked: { [unowned self] in settings.wireColor == color }) { [unowned self] in
+                viewModel.applyWireStyle(color: color)
+            }
+            item.image = StudioTheme.swatch(color)
+            return item
+        }
+
+        return submenu("Circuit", [
+            setting("Allow Free-Form Placement", \.allowFreeFormPlacement),
+            .separator(),
+            submenu("Add Breadboard", boardItems),
+            submenu("Add Component", partItems),
+            .separator(),
+            studio("Rotate Clockwise", "r", [], when: rotatable) { [unowned self] in
+                viewModel.rotateSelected(clockwise: true)
+            },
+            studio("Rotate Counter-Clockwise", "r", .shift, when: rotatable) { [unowned self] in
+                viewModel.rotateSelected(clockwise: false)
+            },
+            submenu("Align", align),
+            submenu("Distribute", distribute),
+            studio("Package Selection as Custom IC…", when: { [unowned self] in
+                !viewModel.selection.componentIDs.isEmpty
+            }) { [unowned self] in viewModel.showCreateICSheet = true },
+            .separator(),
+            submenu("Wire Routing Style", routing),
+            submenu("Wire Color", colors),
+            studio("Reset Selected Wire Waypoints", when: { [unowned self] in
+                !viewModel.selection.wireIDs.isEmpty
+            }) { [unowned self] in viewModel.resetSelectedWaypoints() },
+        ])
+    }
+
+    private func simulationMenu() -> NSMenuItem {
+        let speeds = [0.25, 0.5, 1.0, 2.0].map { speed in
+            studio("\(speed.formatted())×", checked: { [unowned self] in viewModel.simulationSpeed == speed }) { [unowned self] in
+                viewModel.simulationSpeed = speed
+            }
+        }
+        let pause = studio("Pause", "p", [.command, .shift], when: { [unowned self] in viewModel.isSimulating }) {
+            [unowned self] in viewModel.togglePause()
+        }
+        pause.dynamicTitle = { [unowned self] in viewModel.isPaused ? "Resume" : "Pause" }
+
+        return submenu("Simulation", [
+            studio("Toggle Edit / Simulate Mode", "p", checked: { [unowned self] in viewModel.isSimulating }) {
+                [unowned self] in viewModel.toggleSimulation()
+            },
+            pause,
+            studio("Single Step", "p", [.command, .option]) { [unowned self] in viewModel.stepOnce() },
+            studio("Reset Simulation", "k", [.command, .shift]) { [unowned self] in viewModel.resetSimulation() },
+            submenu("Simulation Speed", speeds),
+            .separator(),
+            studio("Benchtop Multimeter", "m", [.command, .shift], checked: { [unowned self] in viewModel.showMultimeter }) {
+                [unowned self] in viewModel.setMultimeterVisible(!viewModel.showMultimeter)
+            },
+            command("Circuit Analyzer…", "a", [.command, .option], available: { [unowned self] in isUnblocked }) {
+                [unowned self] in viewModel.showCircuitAnalyzer()
+            },
+            studio("Run Electrical Rules Check (ERC)") { [unowned self] in viewModel.runRulesCheck() },
+            studio("Clear Oscilloscope") { [unowned self] in viewModel.clearOscilloscope() },
+        ])
+    }
+
+    private func viewMenu() -> NSMenuItem {
+        let themes = CanvasThemePreset.allCases.map { preset in
+            studio(preset.displayName, checked: { [unowned self] in settings.themePreset == preset }) { [unowned self] in
+                viewModel.setSetting(\.themePreset, preset)
+            }
+        }
+        let renderStyles = ComponentRenderStyle.allCases.map { style in
+            studio(style.displayName, checked: { [unowned self] in settings.renderStyle == style }) { [unowned self] in
+                viewModel.setSetting(\.renderStyle, style)
+            }
+        }
+        let grids = CanvasGridStyle.allCases.map { style in
+            studio(style.displayName, checked: { [unowned self] in settings.gridStyle == style }) { [unowned self] in
+                viewModel.setSetting(\.gridStyle, style)
+            }
+        }
+
+        return submenu("View", [
+            studio("Toggle Library", "1") { [unowned self] in viewModel.showLeftSidebar.toggle() },
+            studio("Toggle Inspector", "2") { [unowned self] in viewModel.showRightSidebar.toggle() },
+            studio("Toggle Oscilloscope", "3") { [unowned self] in viewModel.showOscilloscopeDrawer.toggle() },
+            setting("Toggle Mini-Map", \.showMiniMap, "4"),
+            .separator(),
+            submenu("Color Theme", themes),
+            submenu("Render Style", renderStyles),
+            submenu("Grid Style", grids),
+            .separator(),
+            setting("Snap to Grid", \.snapToGrid),
+            setting("Full-Canvas Alignment Crosshairs", \.showFullCrosshair),
+            setting("Pin Labels", \.showPinLabels),
+            setting("Reference Designators", \.showReferenceDesignators),
+            setting("Component Values", \.showComponentValues),
+            setting("Current Flow Animation", \.showCurrentFlow),
+            setting("Voltage Heat-Map", \.showVoltageColors),
+            .separator(),
+            studio("Zoom In", "+") { [unowned self] in viewModel.canvasController.zoomIn() },
+            studio("Zoom Out", "-") { [unowned self] in viewModel.canvasController.zoomOut() },
+            studio("Actual Size", "0") { [unowned self] in viewModel.canvasController.resetZoom() },
+            studio("Zoom to Fit", "9") { [unowned self] in viewModel.zoomToFit() },
+            .separator(),
+            chain("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+        ])
+    }
 }

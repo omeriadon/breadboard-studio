@@ -21,6 +21,7 @@ rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$RESOURCES"
 BIN="$(swift build -c release --show-bin-path)"
 cp "$BIN/BreadboardStudio" "$CONTENTS/MacOS/BreadboardStudio"
+cp "$BIN/BreadboardStudioMCP" "$CONTENTS/MacOS/BreadboardStudioMCP"
 
 # SFGiant is a dynamic framework, and its baked symbols live in a resource bundle
 # that Bundle.module looks up in Contents/Resources. Without either, the app dies.
@@ -36,11 +37,13 @@ cp "$ROOT"/Assets/Symbols/*.pdf "$RESOURCES/Symbols/"
 rm -f "$ICON_PLIST"
 "$ACTOOL" --compile "$RESOURCES" \
     --app-icon BreadboardStudio \
+    --accent-color AccentColor \
     --platform macosx \
     --minimum-deployment-target 27.0 \
     --output-partial-info-plist "$ICON_PLIST" \
     --errors --warnings \
-    "$ROOT/Assets/BreadboardStudio.icon"
+    "$ROOT/Assets/BreadboardStudio.icon" \
+    "$ROOT/Assets/Accent.xcassets"
 
 [[ -f "$RESOURCES/Assets.car" ]] || { echo "error: actool produced no Assets.car" >&2; exit 1; }
 # Keep actool's .icns (rendered from the .icon); otherwise use the static one.
@@ -61,6 +64,7 @@ cat > "$PLIST" <<'PLIST'
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>LSMinimumSystemVersion</key><string>27.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAccentColorName</key><string>AccentColor</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>CFBundleDocumentTypes</key>
     <array>
@@ -98,6 +102,7 @@ for key in CFBundleIconName CFBundleIconFile; do
 done
 plutil -lint "$PLIST"
 
+codesign --force --sign - "$CONTENTS/MacOS/BreadboardStudioMCP"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 

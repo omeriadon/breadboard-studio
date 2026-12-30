@@ -93,10 +93,18 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         }
 
         let boards = BreadboardKind.allCases.filter {
-            matches([$0.displayName, $0.shortName, "breadboard", "protoboard"])
+            $0 != .custom && matches([$0.displayName, $0.shortName, "breadboard", "protoboard"])
         }
         section("breadboards", "Breadboards", StudioTheme.breadboardSymbol,
                 StudioTheme.categoryTint(.breadboards), boards.map { .breadboard($0) })
+        if !boards.isEmpty, !query.isEmpty || !collapsed.contains("breadboards") {
+            let custom = ActionButton("Custom Breadboard…", symbol: "plus") { [weak viewModel] in
+                viewModel?.showCustomBreadboardSheet = true
+            }
+            custom.bezelColor = nil
+            custom.contentTintColor = StudioTheme.accent
+            add(custom)
+        }
 
         for category in categories {
             let items = ComponentCatalog.shared.descriptors(in: category).filter {

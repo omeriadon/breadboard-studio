@@ -5,6 +5,7 @@ public enum BreadboardKind: String, CaseIterable, Codable, Hashable, Sendable, I
     case half400 = "half_400"
     case mini170 = "mini_170"
     case powerRail = "power_rail"
+    case custom = "custom"
 
     public var id: String { rawValue }
 
@@ -14,6 +15,7 @@ public enum BreadboardKind: String, CaseIterable, Codable, Hashable, Sendable, I
         case .half400: return "Half-Size Breadboard (400)"
         case .mini170: return "Mini Breadboard (170)"
         case .powerRail: return "Power Rail Strip"
+        case .custom: return "Custom Breadboard"
         }
     }
 
@@ -23,6 +25,7 @@ public enum BreadboardKind: String, CaseIterable, Codable, Hashable, Sendable, I
         case .half400: return "Half 400"
         case .mini170: return "Mini 170"
         case .powerRail: return "Power Rail"
+        case .custom: return "Custom"
         }
     }
 
@@ -172,11 +175,12 @@ public struct BreadboardSpec: Hashable, Sendable {
         .full830: BreadboardSpec(kind: .full830, columns: 63, hasTopPowerRails: true, hasBottomPowerRails: true, hasTerminalStrips: true),
         .half400: BreadboardSpec(kind: .half400, columns: 30, hasTopPowerRails: true, hasBottomPowerRails: true, hasTerminalStrips: true),
         .mini170: BreadboardSpec(kind: .mini170, columns: 17, hasTopPowerRails: false, hasBottomPowerRails: false, hasTerminalStrips: true),
-        .powerRail: BreadboardSpec(kind: .powerRail, columns: 30, hasTopPowerRails: true, hasBottomPowerRails: false, hasTerminalStrips: false)
+        .powerRail: BreadboardSpec(kind: .powerRail, columns: 30, hasTopPowerRails: true, hasBottomPowerRails: false, hasTerminalStrips: false),
+        .custom: BreadboardSpec(kind: .custom, columns: 20, hasTopPowerRails: true, hasBottomPowerRails: true, hasTerminalStrips: true)
     ]
 
     public static func spec(for kind: BreadboardKind) -> BreadboardSpec {
-        cache[kind]!
+        cache[kind] ?? cache[.custom]!
     }
 }
 
@@ -186,23 +190,44 @@ public struct BreadboardInstance: Hashable, Codable, Sendable, Identifiable {
     public var label: String
     public var position: GridPoint
     public var colorTheme: String
+    public var customColumns: Int?
+    public var customHasTopPowerRails: Bool?
+    public var customHasBottomPowerRails: Bool?
+    public var customHasTerminalStrips: Bool?
 
     public init(
         id: UUID = UUID(),
         kind: BreadboardKind,
         label: String,
         position: GridPoint,
-        colorTheme: String = "Classic Ivory"
+        colorTheme: String = "Classic Ivory",
+        customColumns: Int? = nil,
+        customHasTopPowerRails: Bool? = nil,
+        customHasBottomPowerRails: Bool? = nil,
+        customHasTerminalStrips: Bool? = nil
     ) {
         self.id = id
         self.kind = kind
         self.label = label
         self.position = position
         self.colorTheme = colorTheme
+        self.customColumns = customColumns
+        self.customHasTopPowerRails = customHasTopPowerRails
+        self.customHasBottomPowerRails = customHasBottomPowerRails
+        self.customHasTerminalStrips = customHasTerminalStrips
     }
 
     public var spec: BreadboardSpec {
-        kind.spec
+        if kind == .custom {
+            return BreadboardSpec(
+                kind: .custom,
+                columns: max(4, min(100, customColumns ?? 20)),
+                hasTopPowerRails: customHasTopPowerRails ?? true,
+                hasBottomPowerRails: customHasBottomPowerRails ?? true,
+                hasTerminalStrips: customHasTerminalStrips ?? true
+            )
+        }
+        return kind.spec
     }
 
     public func worldPosition(for hole: BreadboardHole) -> GridPoint {

@@ -261,11 +261,14 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
 
     private var boardCommands: [PaletteCommand] {
         let viewModel = viewModel
-        return BreadboardKind.allCases.map { kind in
+        let custom = PaletteCommand(title: "Custom Size Breadboard…", category: "Breadboard", symbol: StudioTheme.breadboardSymbol) {
+            viewModel.showCustomBreadboardSheet = true
+        }
+        return BreadboardKind.allCases.filter { $0 != .custom }.map { kind in
             PaletteCommand(title: kind.displayName, category: "Breadboard", symbol: StudioTheme.breadboardSymbol, keywords: kind.shortName) {
                 viewModel.canvasController.beginInteractiveBreadboardPlacement(kind: kind)
             }
-        }
+        } + [custom]
     }
 
     private var templateCommands: [PaletteCommand] {

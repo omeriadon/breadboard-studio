@@ -55,6 +55,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         }
         toolControl.target = self
         toolControl.action = #selector(toolChanged)
+        toolControl.selectedSegmentBezelColor = viewModel.settings.accentColor
 
         wireMenu.delegate = self
         zoomMenu.delegate = self
@@ -155,7 +156,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     func update() {
         let simulating = viewModel.isSimulating
         modeControl.selectedSegment = simulating ? 1 : 0
-        modeControl.selectedSegmentBezelColor = simulating ? settings.accentColor : nil
+        modeControl.selectedSegmentBezelColor = settings.accentColor
 
         toolControl.selectedSegment = CanvasTool.allCases.firstIndex(of: viewModel.tool) ?? 0
         let select = settings.autoWireOnNodeClick ? "Select + Node Wiring (V)" : "Select (V)"

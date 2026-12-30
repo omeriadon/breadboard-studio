@@ -128,27 +128,52 @@ public final class CircuitCanvasNSView: NSView {
     private var hoveredWireID: UUID?
     private var hoveredWaypointHandle: (wireID: UUID, index: Int)?
     private var hoveredMidpointHandle: (wireID: UUID, insertIndex: Int, gridPoint: GridPoint)?
+    private var hoveredOrthogonalSegment: OrthogonalSegmentHit?
     private var hoveredNetWires: Set<UUID> = []
     private var hoveredNetStrips: [UUID: Set<String>] = [:]
     private var hoverTooltip: String?
     private var lastReportedHoverStatus: String?
     private var lastReportedCursorGrid: String?
 
+    private struct OrthogonalSegmentHit: Equatable {
+        let wireID: UUID
+        let segmentIndex: Int
+        let isHorizontal: Bool
+    }
+
+    private struct OrthogonalSegmentDragState {
+        let wireID: UUID
+        let segmentIndex: Int
+        let isHorizontal: Bool
+        let basePoints: [GridPoint]
+        let startGrid: GridPoint
+        let fixedStart: GridPoint
+        let fixedEnd: GridPoint
+        var didMove: Bool
+    }
+
+    private struct MoveDragState {
+        let startWorld: CGPoint
+        let startGrid: GridPoint
+        let originalComponents: [UUID: GridPoint]
+        let originalBreadboards: [UUID: GridPoint]
+        let originalWireWaypoints: [UUID: [GridPoint]]
+        let originalWireEndpoints: [UUID: (start: GridPoint, end: GridPoint)]
+        var freeOffset: CGPoint
+        var didMove: Bool
+    }
+
+    private let freeFormDisabledHint = "Free-form disabled — place on a breadboard or enable Free-Form"
+
     // Drag / Pan / Marquee state
     private enum DragMode {
         case none
         case panning(startView: CGPoint, startPan: CGPoint)
         case miniMap
-        case moving(
-            startWorld: CGPoint,
-            startGrid: GridPoint,
-            originalComponents: [UUID: GridPoint],
-            originalBreadboards: [UUID: GridPoint],
-            freeOffset: CGPoint,
-            didMove: Bool
-        )
+        case moving(MoveDragState)
         case draggingWaypoint(wireID: UUID, waypointIndex: Int, didMove: Bool)
         case draggingMidpoint(wireID: UUID, insertIndex: Int, startGrid: GridPoint, insertedIndex: Int?)
+        case draggingOrthogonalSegment(OrthogonalSegmentDragState)
         case marquee(startWorld: CGPoint, currentWorld: CGPoint, additive: Bool, baseSelection: CanvasSelection)
         case momentaryPress(componentID: UUID, startView: CGPoint, startWorld: CGPoint)
     }
@@ -250,6 +275,9 @@ public final class CircuitCanvasNSView: NSView {
         if hoveredWaypointHandle != nil || hoveredMidpointHandle != nil {
             return .openHand
         }
+        if let seg = hoveredOrthogonalSegment {
+            return seg.isHorizontal ? .resizeUpDown : .resizeLeftRight
+        }
         if tool == .select && displayOptions.autoWireOnNodeClick && (hoveredPin != nil || hoveredBreadboardHole != nil) {
             return .crosshair
         }
@@ -258,7 +286,7 @@ public final class CircuitCanvasNSView: NSView {
 
     private func updateCursor() {
         switch dragMode {
-        case .panning, .draggingWaypoint, .draggingMidpoint, .miniMap:
+        case .panning, .draggingWaypoint, .draggingMidpoint, .draggingOrthogonalSegment, .miniMap:
             return
         default:
             desiredCursor().set()
@@ -343,7 +371,7 @@ public final class CircuitCanvasNSView: NSView {
             return true
         }
         switch dragMode {
-        case .moving, .draggingWaypoint, .draggingMidpoint:
+        case .moving, .draggingWaypoint, .draggingMidpoint, .draggingOrthogonalSegment:
             return true
         default:
             return false
@@ -494,13 +522,13 @@ public final class CircuitCanvasNSView: NSView {
         let freeMovingComps: Set<UUID>
         let freeMovingBBs: Set<UUID>
         let freeDragOffset: CGPoint
-        if case .moving(_, _, let origComps, let origBBs, let offset, _) = dragMode {
-            movingCompIDs = Set(origComps.keys)
-            movingBBIDs = Set(origBBs.keys)
-            if offset != .zero {
+        if case .moving(let state) = dragMode {
+            movingCompIDs = Set(state.originalComponents.keys)
+            movingBBIDs = Set(state.originalBreadboards.keys)
+            if state.freeOffset != .zero {
                 freeMovingComps = movingCompIDs
                 freeMovingBBs = movingBBIDs
-                freeDragOffset = offset
+                freeDragOffset = state.freeOffset
             } else {
                 freeMovingComps = []
                 freeMovingBBs = []
@@ -900,7 +928,17 @@ public final class CircuitCanvasNSView: NSView {
         guard style != .hidden else { return }
 
         let pitch = CGFloat(CircuitMetrics.gridPitch)
-        let interval = max(1, displayOptions.majorGridInterval)
+        let baseInterval = max(1, displayOptions.majorGridInterval)
+        // Adaptive zoom-coarsening: step major grid spacing up by 2× below 0.5 and 4× below 0.28
+        let stepMultiplier: Int
+        if zoom < 0.28 {
+            stepMultiplier = 4
+        } else if zoom < 0.5 {
+            stepMultiplier = 2
+        } else {
+            stepMultiplier = 1
+        }
+        let interval = baseInterval * stepMultiplier
         let topLeft = viewToWorld(CGPoint(x: bounds.minX, y: bounds.minY))
         let bottomRight = viewToWorld(CGPoint(x: bounds.maxX, y: bounds.maxY))
 
@@ -914,10 +952,10 @@ public final class CircuitCanvasNSView: NSView {
             return
 
         case .blueprintLines:
-            // Fade minor lines smoothly when zoomed out
-            let minorAlpha = max(0, min(1, (zoom - 0.35) / 0.45))
+            // Smoothly fade minor grid lines below zoom < 0.65
+            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.30) / 0.35))
 
-            if minorAlpha > 0.05 {
+            if minorAlpha > 0.04 {
                 ctx.saveGState()
                 ctx.setAlpha(minorAlpha)
                 ctx.setStrokeColor(theme.gridMinorLine)
@@ -937,7 +975,7 @@ public final class CircuitCanvasNSView: NSView {
                 ctx.restoreGState()
             }
 
-            // Major grid lines every `interval` units
+            // Major grid lines every adaptive `interval` units
             ctx.saveGState()
             ctx.setStrokeColor(theme.gridMajorLine)
             ctx.setLineWidth(1.0 / zoom)
@@ -969,11 +1007,11 @@ public final class CircuitCanvasNSView: NSView {
             }
 
         case .dots:
-            let showMinor = zoom >= 0.45
+            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.35) / 0.30))
             let minorR = 1.1 / zoom
             let majorR = 1.9 / zoom
-            if showMinor {
-                ctx.setFillColor(theme.gridDot.copy(alpha: 0.55) ?? theme.gridDot)
+            if minorAlpha > 0.05 {
+                ctx.setFillColor(theme.gridDot.copy(alpha: 0.55 * minorAlpha) ?? theme.gridDot)
                 for x in startX...endX {
                     let px = CGFloat(x) * pitch
                     let xMajor = (x % interval == 0)
@@ -995,8 +1033,10 @@ public final class CircuitCanvasNSView: NSView {
         case .crosshairs:
             let armMajor = 4.2 / zoom
             let armMinor = 2.0 / zoom
-            if zoom >= 0.65 {
+            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.45) / 0.20))
+            if minorAlpha > 0.05 {
                 ctx.saveGState()
+                ctx.setAlpha(minorAlpha)
                 ctx.setStrokeColor(theme.gridMinorLine)
                 ctx.setLineWidth(0.8 / zoom)
                 ctx.beginPath()
@@ -1956,6 +1996,7 @@ public final class CircuitCanvasNSView: NSView {
         if overMiniMap {
             hoveredWaypointHandle = nil
             hoveredMidpointHandle = nil
+            hoveredOrthogonalSegment = nil
             return
         }
 
@@ -1973,29 +2014,40 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
-        // Check selected wire handles for subtle hover highlight & open-hand cursor
+        updateHoverState(at: wp)
+
+        // Check selected wire handles & orthogonal wire segment interiors for subtle hover highlight & cursor
+        // (after updateHoverState so newly hovered wires get the resize cursor on the first frame)
         var newWPHover: (wireID: UUID, index: Int)?
         var newMidHover: (wireID: UUID, insertIndex: Int, gridPoint: GridPoint)?
+        var newSegHover: OrthogonalSegmentHit?
         if tool != .wire && wiringStart == nil {
             if let wpHit = hitTestWaypointHandle(worldPoint: wp) {
                 newWPHover = (wpHit.wire.id, wpHit.index)
             } else if let midHit = hitTestMidpointHandle(worldPoint: wp) {
                 newMidHover = (midHit.wireID, midHit.insertIndex, midHit.gridPoint)
+            } else if let segHit = hitTestOrthogonalWireSegment(worldPoint: wp, onlySelectedOrHovered: true) {
+                newSegHover = OrthogonalSegmentHit(
+                    wireID: segHit.wire.id,
+                    segmentIndex: segHit.segmentIndex,
+                    isHorizontal: segHit.isHorizontal
+                )
             }
         }
         let handleChanged = (newWPHover?.wireID != hoveredWaypointHandle?.wireID || newWPHover?.index != hoveredWaypointHandle?.index)
             || (newMidHover?.wireID != hoveredMidpointHandle?.wireID
                 || newMidHover?.insertIndex != hoveredMidpointHandle?.insertIndex
                 || newMidHover?.gridPoint != hoveredMidpointHandle?.gridPoint)
+            || (newSegHover != hoveredOrthogonalSegment)
         hoveredWaypointHandle = newWPHover
         hoveredMidpointHandle = newMidHover
+        hoveredOrthogonalSegment = newSegHover
         if handleChanged {
             window?.invalidateCursorRects(for: self)
             updateCursor()
             needsDisplay = true
         }
 
-        updateHoverState(at: wp)
         if wiringStart != nil {
             updateWiringPreviewEndpoint(at: wp)
             needsDisplay = true
@@ -2010,6 +2062,7 @@ public final class CircuitCanvasNSView: NSView {
         hoveredWireID = nil
         hoveredWaypointHandle = nil
         hoveredMidpointHandle = nil
+        hoveredOrthogonalSegment = nil
         hoveredNetWires.removeAll()
         hoveredNetStrips.removeAll()
         hoverTooltip = nil
@@ -2238,11 +2291,20 @@ public final class CircuitCanvasNSView: NSView {
             case .component(let typeID, let rotation):
                 let centeredWorld = centeredDropWorldPoint(for: .component(typeID: typeID, rotation: rotation), cursorWorldPoint: wp)
                 let centeredGrid = snappedGridPoint(for: centeredWorld)
+                guard let resolvedGrid = resolveBreadboardConstrainedPosition(
+                    typeID: typeID,
+                    position: centeredGrid,
+                    rotation: rotation,
+                    in: document
+                ) else {
+                    showFreeFormDisabledFeedback()
+                    return
+                }
                 cancelInteractivePlacement()
                 if let onPlace = callbacks.onPlaceComponent {
-                    onPlace(typeID, centeredGrid, rotation)
+                    onPlace(typeID, resolvedGrid, rotation)
                 } else {
-                    callbacks.onDropComponent(typeID, centeredGrid)
+                    callbacks.onDropComponent(typeID, resolvedGrid)
                 }
             case .breadboard(let kind):
                 let centeredWorld = centeredDropWorldPoint(for: .breadboard(kind: kind), cursorWorldPoint: wp)
@@ -2369,22 +2431,45 @@ public final class CircuitCanvasNSView: NSView {
                 setSelection(newSel)
             }
 
-            let orig = collectDragOriginals(
+            let moveState = collectMoveDragState(
+                startWorld: wp,
+                startGrid: snappedGridPoint(for: wp),
                 componentIDs: selection.componentIDs,
                 breadboardIDs: selection.breadboardIDs
             )
-            dragMode = .moving(
-                startWorld: wp,
-                startGrid: snappedGridPoint(for: wp),
-                originalComponents: orig.components,
-                originalBreadboards: orig.breadboards,
-                freeOffset: .zero,
-                didMove: false
-            )
+            dragMode = .moving(moveState)
             return
         }
 
-        // Check wire click
+        // Check wire click (orthogonal segment interior drag for selected/hovered wires)
+        if let segHit = hitTestOrthogonalWireSegment(worldPoint: wp, onlySelectedOrHovered: true) {
+            if shift {
+                var newSel = selection
+                if newSel.wireIDs.contains(segHit.wire.id) {
+                    newSel.wireIDs.remove(segHit.wire.id)
+                    setSelection(newSel)
+                    return
+                }
+                newSel.wireIDs.insert(segHit.wire.id)
+                setSelection(newSel)
+            } else if !selection.wireIDs.contains(segHit.wire.id) {
+                setSelection(CanvasSelection(wireIDs: [segHit.wire.id]))
+            }
+            let state = OrthogonalSegmentDragState(
+                wireID: segHit.wire.id,
+                segmentIndex: segHit.segmentIndex,
+                isHorizontal: segHit.isHorizontal,
+                basePoints: segHit.points,
+                startGrid: snappedGridPoint(for: wp),
+                fixedStart: segHit.points[0],
+                fixedEnd: segHit.points[segHit.points.count - 1],
+                didMove: false
+            )
+            dragMode = .draggingOrthogonalSegment(state)
+            (segHit.isHorizontal ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).push()
+            return
+        }
+
         if let wire = hitTestWire(worldPoint: wp) {
             var newSel = shift ? selection : CanvasSelection()
             if shift && newSel.wireIDs.contains(wire.id) {
@@ -2415,18 +2500,13 @@ public final class CircuitCanvasNSView: NSView {
                 }
                 setSelection(newSel)
             }
-            let orig = collectDragOriginals(
+            let moveState = collectMoveDragState(
+                startWorld: wp,
+                startGrid: snappedGridPoint(for: wp),
                 componentIDs: selection.componentIDs,
                 breadboardIDs: selection.breadboardIDs
             )
-            dragMode = .moving(
-                startWorld: wp,
-                startGrid: snappedGridPoint(for: wp),
-                originalComponents: orig.components,
-                originalBreadboards: orig.breadboards,
-                freeOffset: .zero,
-                didMove: false
-            )
+            dragMode = .moving(moveState)
             return
         }
 
@@ -2511,16 +2591,34 @@ public final class CircuitCanvasNSView: NSView {
                 )
             }
 
-        case .moving(let startWorld, let startGrid, let origComps, let origBBs, _, let prevDidMove):
-            applyMoveDrag(
-                toView: vp,
-                toWorld: wp,
-                startWorld: startWorld,
-                startGrid: startGrid,
-                origComps: origComps,
-                origBBs: origBBs,
-                prevDidMove: prevDidMove
+        case .draggingOrthogonalSegment(var state):
+            let gp = snappedGridPoint(for: wp)
+            let delta = state.isHorizontal ? (gp.y - state.startGrid.y) : (gp.x - state.startGrid.x)
+            guard let wireIdx = document.wires.firstIndex(where: { $0.id == state.wireID }) else { break }
+            let movedPts = moveOrthogonalSegment(
+                in: state.basePoints,
+                segmentIndex: state.segmentIndex,
+                isHorizontal: state.isHorizontal,
+                delta: delta,
+                fixedStart: state.fixedStart,
+                fixedEnd: state.fixedEnd
             )
+            let newWaypoints = Array(movedPts.dropFirst().dropLast())
+            if document.wires[wireIdx].waypoints != newWaypoints {
+                if !didRecordUndoForDrag {
+                    callbacks.onBeginUndoGroup?()
+                    didRecordUndoForDrag = true
+                }
+                var updated = document
+                updated.wires[wireIdx].waypoints = newWaypoints
+                document = updated
+                callbacks.onDocumentChange(updated, false)
+                state.didMove = true
+                dragMode = .draggingOrthogonalSegment(state)
+            }
+
+        case .moving(let state):
+            applyMoveDrag(toView: vp, toWorld: wp, state: state)
 
         case .marquee(let startW, _, let additive, let baseSel):
             dragMode = .marquee(startWorld: startW, currentWorld: wp, additive: additive, baseSelection: baseSel)
@@ -2531,24 +2629,14 @@ public final class CircuitCanvasNSView: NSView {
                 // Release momentary press and transition seamlessly into moving the pushbutton
                 mutateComponentProperty(id: compID, key: "closed", value: .bool(false), recordUndo: false)
                 let startGrid = snappedGridPoint(for: startWorld)
-                let orig = collectDragOriginals(componentIDs: [compID], breadboardIDs: [])
-                dragMode = .moving(
+                let moveState = collectMoveDragState(
                     startWorld: startWorld,
                     startGrid: startGrid,
-                    originalComponents: orig.components,
-                    originalBreadboards: orig.breadboards,
-                    freeOffset: .zero,
-                    didMove: false
+                    componentIDs: [compID],
+                    breadboardIDs: []
                 )
-                applyMoveDrag(
-                    toView: vp,
-                    toWorld: wp,
-                    startWorld: startWorld,
-                    startGrid: startGrid,
-                    origComps: orig.components,
-                    origBBs: orig.breadboards,
-                    prevDidMove: false
-                )
+                dragMode = .moving(moveState)
+                applyMoveDrag(toView: vp, toWorld: wp, state: moveState)
             }
 
         case .none:
@@ -2601,9 +2689,26 @@ public final class CircuitCanvasNSView: NSView {
                 callbacks.onDocumentChange(document, false)
             }
 
-        case .moving(_, _, let origComps, let origBBs, let freeOffset, let didMove):
+        case .draggingOrthogonalSegment(let state):
+            NSCursor.pop()
+            if state.didMove {
+                if let wireIdx = document.wires.firstIndex(where: { $0.id == state.wireID }) {
+                    var updated = document
+                    let wire = updated.wires[wireIdx]
+                    if let startGrid = updated.worldPosition(for: wire.start),
+                       let endGrid = updated.worldPosition(for: wire.end) {
+                        let full = WireRouter.route(from: startGrid, to: endGrid, style: .orthogonal, waypoints: wire.waypoints)
+                        let simplified = simplifyOrthogonalPolyline(full)
+                        updated.wires[wireIdx].waypoints = Array(simplified.dropFirst().dropLast())
+                        document = updated
+                    }
+                    callbacks.onDocumentChange(document, false)
+                }
+            }
+
+        case .moving(let state):
             if isPointInSidebarExclusion(vp) {
-                let restored = restoreOriginalPositions(origComps: origComps, origBBs: origBBs)
+                let restored = restoreOriginalPositions(state: state)
                 if restored != document {
                     document = restored
                 }
@@ -2611,19 +2716,51 @@ public final class CircuitCanvasNSView: NSView {
                 if didRecordUndoForDrag {
                     callbacks.onCancelUndoGroup?()
                 }
-            } else if freeOffset != .zero {
-                let pitch = CGFloat(CircuitMetrics.gridPitch)
-                let dx = Int((freeOffset.x / pitch).rounded())
-                let dy = Int((freeOffset.y / pitch).rounded())
-                if dx != 0 || dy != 0 {
-                    applyMovedPositions(origComps: origComps, origBBs: origBBs, dx: dx, dy: dy)
-                } else if didMove {
-                    callbacks.onDocumentChange(document, false)
+            } else {
+                var targetDX = 0
+                var targetDY = 0
+                var shouldFinalizeMove = state.didMove
+                if state.freeOffset != .zero {
+                    let pitch = CGFloat(CircuitMetrics.gridPitch)
+                    targetDX = Int((state.freeOffset.x / pitch).rounded())
+                    targetDY = Int((state.freeOffset.y / pitch).rounded())
+                    if targetDX != 0 || targetDY != 0 {
+                        applyMovedPositions(state: state, dx: targetDX, dy: targetDY)
+                        shouldFinalizeMove = true
+                    }
+                } else if state.didMove {
+                    let currGrid = snappedGridPoint(for: wp)
+                    targetDX = currGrid.x - state.startGrid.x
+                    targetDY = currGrid.y - state.startGrid.y
                 }
-            } else if didMove {
-                callbacks.onDocumentChange(document, false)
-            } else if let comp = hitTestComponent(worldPoint: wp) {
-                handleInteractiveClick(on: comp, worldPoint: wp)
+
+                if shouldFinalizeMove {
+                    // Enforce allowFreeFormPlacement when moving components (not breadboards)
+                    if !displayOptions.allowFreeFormPlacement && !document.breadboards.isEmpty && state.originalBreadboards.isEmpty {
+                        if let snapDelta = resolveMovedComponentsBreadboardSnap(state: state, dx: targetDX, dy: targetDY) {
+                            if snapDelta.x != 0 || snapDelta.y != 0 {
+                                applyMovedPositions(state: state, dx: targetDX + snapDelta.x, dy: targetDY + snapDelta.y)
+                            }
+                            simplifyModifiedOrthogonalWires(wireIDs: Set(state.originalWireWaypoints.keys))
+                            callbacks.onDocumentChange(document, false)
+                        } else {
+                            let restored = restoreOriginalPositions(state: state)
+                            if restored != document {
+                                document = restored
+                            }
+                            callbacks.onDocumentChange(restored, false)
+                            if didRecordUndoForDrag {
+                                callbacks.onCancelUndoGroup?()
+                            }
+                            showFreeFormDisabledFeedback()
+                        }
+                    } else {
+                        simplifyModifiedOrthogonalWires(wireIDs: Set(state.originalWireWaypoints.keys))
+                        callbacks.onDocumentChange(document, false)
+                    }
+                } else if let comp = hitTestComponent(worldPoint: wp) {
+                    handleInteractiveClick(on: comp, worldPoint: wp)
+                }
             }
 
         case .marquee(let startW, let endW, let additive, let baseSel):
@@ -2904,8 +3041,17 @@ public final class CircuitCanvasNSView: NSView {
         let centeredWorld = centeredDropWorldPoint(for: payload, cursorWorldPoint: wp)
         let gp = snappedGridPoint(for: centeredWorld)
         switch payload {
-        case .component(let typeID, _):
-            callbacks.onDropComponent(typeID, gp)
+        case .component(let typeID, let rotation):
+            guard let resolvedGrid = resolveBreadboardConstrainedPosition(
+                typeID: typeID,
+                position: gp,
+                rotation: rotation,
+                in: document
+            ) else {
+                showFreeFormDisabledFeedback()
+                return false
+            }
+            callbacks.onDropComponent(typeID, resolvedGrid)
             return true
         case .breadboard(let kind):
             callbacks.onDropBreadboard(kind, gp)
@@ -2926,7 +3072,409 @@ public final class CircuitCanvasNSView: NSView {
         return nil
     }
 
+    // MARK: - Free-Form Breadboard Constraint Helpers
+
+    private func hasPinOnBreadboard(typeID: String, position: GridPoint, rotation: Rotation, in doc: CircuitDocument) -> Bool {
+        guard let desc = doc.descriptor(for: typeID) else { return false }
+        let testComp = ComponentInstance(typeID: typeID, label: "", position: position, rotation: rotation)
+        return desc.pins.contains { pin in
+            let wp = testComp.worldPosition(for: pin)
+            return doc.breadboards.contains { $0.hole(atWorldPoint: wp) != nil }
+        }
+    }
+
+    private func nearestBreadboardHoleDelta(from point: GridPoint, maxRadius: Int = 3, in doc: CircuitDocument) -> GridPoint? {
+        var bestDelta: GridPoint?
+        var bestDistSq = Int.max
+        let maxDistSq = maxRadius * maxRadius
+        for dy in -maxRadius...maxRadius {
+            for dx in -maxRadius...maxRadius {
+                let dSq = dx * dx + dy * dy
+                guard dSq <= maxDistSq, dSq < bestDistSq else { continue }
+                let candidate = GridPoint(x: point.x + dx, y: point.y + dy)
+                if doc.breadboards.contains(where: { $0.hole(atWorldPoint: candidate) != nil }) {
+                    bestDistSq = dSq
+                    bestDelta = GridPoint(x: dx, y: dy)
+                }
+            }
+        }
+        return bestDelta
+    }
+
+    private func resolveBreadboardConstrainedPosition(
+        typeID: String,
+        position: GridPoint,
+        rotation: Rotation,
+        in doc: CircuitDocument
+    ) -> GridPoint? {
+        guard !displayOptions.allowFreeFormPlacement, !doc.breadboards.isEmpty else {
+            return position
+        }
+        if hasPinOnBreadboard(typeID: typeID, position: position, rotation: rotation, in: doc) {
+            return position
+        }
+        guard let desc = doc.descriptor(for: typeID), let firstPin = desc.pins.first else {
+            return nil
+        }
+        let testComp = ComponentInstance(typeID: typeID, label: "", position: position, rotation: rotation)
+        let firstPinWorld = testComp.worldPosition(for: firstPin)
+        if let delta = nearestBreadboardHoleDelta(from: firstPinWorld, maxRadius: 3, in: doc) {
+            return position + delta
+        }
+        return nil
+    }
+
+    /// Returns an extra snap delta (relative to `dx, dy`) if all dragged components can be on a breadboard,
+    /// or `nil` if the drop should be reverted.
+    private func resolveMovedComponentsBreadboardSnap(state: MoveDragState, dx: Int, dy: Int) -> GridPoint? {
+        let movingIDs = Array(state.originalComponents.keys)
+        guard !movingIDs.isEmpty else { return .zero }
+
+        func allOnBreadboard(extraDelta: GridPoint) -> Bool {
+            for id in movingIDs {
+                guard let origPos = state.originalComponents[id],
+                      let comp = document.components.first(where: { $0.id == id }) else { continue }
+                let pos = GridPoint(x: origPos.x + dx + extraDelta.x, y: origPos.y + dy + extraDelta.y)
+                if !hasPinOnBreadboard(typeID: comp.typeID, position: pos, rotation: comp.rotation, in: document) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        if allOnBreadboard(extraDelta: .zero) {
+            return .zero
+        }
+
+        // Try snapping the first off-board component's first pin to the nearest breadboard hole within 3 grid units.
+        for id in movingIDs {
+            guard let origPos = state.originalComponents[id],
+                  let comp = document.components.first(where: { $0.id == id }),
+                  let desc = document.descriptor(for: comp.typeID),
+                  let firstPin = desc.pins.first else { continue }
+            let pos = GridPoint(x: origPos.x + dx, y: origPos.y + dy)
+            if hasPinOnBreadboard(typeID: comp.typeID, position: pos, rotation: comp.rotation, in: document) {
+                continue
+            }
+            let testComp = ComponentInstance(typeID: comp.typeID, label: "", position: pos, rotation: comp.rotation)
+            let firstPinWorld = testComp.worldPosition(for: firstPin)
+            if let snapDelta = nearestBreadboardHoleDelta(from: firstPinWorld, maxRadius: 3, in: document),
+               allOnBreadboard(extraDelta: snapDelta) {
+                return snapDelta
+            }
+            break
+        }
+        return nil
+    }
+
+    private func showFreeFormDisabledFeedback() {
+        hoverTooltip = freeFormDisabledHint
+        reportHover(freeFormDisabledHint)
+        needsDisplay = true
+    }
+
+    // MARK: - Orthogonal Wire Segment & Polyline Helpers
+
+    private func simplifyOrthogonalPolyline(_ pts: [GridPoint]) -> [GridPoint] {
+        var dedup: [GridPoint] = []
+        for p in pts {
+            if dedup.last != p {
+                dedup.append(p)
+            }
+        }
+        var result: [GridPoint] = []
+        for p in dedup {
+            while result.count >= 2 {
+                let prev = result[result.count - 1]
+                let prevPrev = result[result.count - 2]
+                let collinearX = (prevPrev.x == prev.x && prev.x == p.x)
+                let collinearY = (prevPrev.y == prev.y && prev.y == p.y)
+                if collinearX || collinearY {
+                    result.removeLast()
+                } else {
+                    break
+                }
+            }
+            result.append(p)
+        }
+        return result
+    }
+
+    private func hitTestOrthogonalWireSegment(
+        worldPoint: CGPoint,
+        onlySelectedOrHovered: Bool,
+        tolerance: CGFloat = 7.0
+    ) -> (wire: Wire, segmentIndex: Int, isHorizontal: Bool, points: [GridPoint])? {
+        let tol = tolerance * hitToleranceScale
+        let endpointGuard = max(9.0 * hitToleranceScale, 9.0)
+
+        let candidates: [Wire]
+        if onlySelectedOrHovered {
+            let selected = document.wires.reversed().filter { $0.routingStyle == .orthogonal && selection.wireIDs.contains($0.id) }
+            let hovered = document.wires.reversed().filter { $0.routingStyle == .orthogonal && $0.id == hoveredWireID && !selection.wireIDs.contains($0.id) }
+            candidates = Array(selected) + Array(hovered)
+        } else {
+            candidates = document.wires.reversed().filter { $0.routingStyle == .orthogonal }
+        }
+
+        for wire in candidates {
+            guard let startGrid = document.worldPosition(for: wire.start),
+                  let endGrid = document.worldPosition(for: wire.end) else { continue }
+            let pts = WireRouter.route(from: startGrid, to: endGrid, style: .orthogonal, waypoints: wire.waypoints)
+            guard pts.count >= 2 else { continue }
+            let canvasPts = pts.map { $0.toCanvasPoint() }
+            let waypointCanvas = wire.waypoints.map { $0.toCanvasPoint() }
+
+            for segIdx in 0..<(pts.count - 1) {
+                let aG = pts[segIdx]
+                let bG = pts[segIdx + 1]
+                let isHoriz = (aG.y == bG.y && aG.x != bG.x)
+                let isVert = (aG.x == bG.x && aG.y != bG.y)
+                guard isHoriz || isVert else { continue }
+
+                let a = canvasPts[segIdx]
+                let b = canvasPts[segIdx + 1]
+                guard distanceFromPoint(worldPoint, toSegment: a, b) <= tol else { continue }
+
+                // Exclude clicks near segment endpoints, wire endpoints, or existing waypoint handles
+                let segLen = hypot(b.x - a.x, b.y - a.y)
+                let endClearance = min(endpointGuard, segLen * 0.25)
+                if hypot(worldPoint.x - a.x, worldPoint.y - a.y) < endClearance
+                    || hypot(worldPoint.x - b.x, worldPoint.y - b.y) < endClearance {
+                    continue
+                }
+                if let wpStart = canvasPts.first, hypot(worldPoint.x - wpStart.x, worldPoint.y - wpStart.y) < endpointGuard {
+                    continue
+                }
+                if let wpEnd = canvasPts.last, hypot(worldPoint.x - wpEnd.x, worldPoint.y - wpEnd.y) < endpointGuard {
+                    continue
+                }
+                if waypointCanvas.contains(where: { hypot(worldPoint.x - $0.x, worldPoint.y - $0.y) < endpointGuard }) {
+                    continue
+                }
+
+                return (wire, segIdx, isHoriz, pts)
+            }
+        }
+        return nil
+    }
+
+    private func moveOrthogonalSegment(
+        in basePoints: [GridPoint],
+        segmentIndex: Int,
+        isHorizontal: Bool,
+        delta: Int,
+        fixedStart: GridPoint,
+        fixedEnd: GridPoint
+    ) -> [GridPoint] {
+        guard segmentIndex >= 0, segmentIndex + 1 < basePoints.count else { return basePoints }
+        if delta == 0 { return basePoints }
+
+        let n = basePoints.count
+        let a = basePoints[segmentIndex]
+        let b = basePoints[segmentIndex + 1]
+
+        var result: [GridPoint] = []
+        if isHorizontal {
+            let newY = a.y + delta
+            if segmentIndex == 0 {
+                result.append(fixedStart)
+                result.append(GridPoint(x: a.x, y: newY))
+            } else {
+                result.append(contentsOf: basePoints[0..<segmentIndex])
+                let prev = basePoints[segmentIndex - 1]
+                if prev.x == a.x {
+                    // Previous leg is vertical: lengthen/shorten it in place
+                    result.append(GridPoint(x: a.x, y: newY))
+                } else {
+                    // Previous leg is horizontal: insert vertical corner leg
+                    result.append(a)
+                    result.append(GridPoint(x: a.x, y: newY))
+                }
+            }
+
+            if segmentIndex + 1 == n - 1 {
+                result.append(GridPoint(x: b.x, y: newY))
+                result.append(fixedEnd)
+            } else {
+                let next = basePoints[segmentIndex + 2]
+                if next.x == b.x {
+                    // Next leg is vertical: lengthen/shorten it in place
+                    result.append(GridPoint(x: b.x, y: newY))
+                } else {
+                    // Next leg is horizontal: insert vertical corner leg
+                    result.append(GridPoint(x: b.x, y: newY))
+                    result.append(b)
+                }
+                if segmentIndex + 2 < n {
+                    result.append(contentsOf: basePoints[(segmentIndex + 2)..<n])
+                }
+            }
+        } else {
+            let newX = a.x + delta
+            if segmentIndex == 0 {
+                result.append(fixedStart)
+                result.append(GridPoint(x: newX, y: a.y))
+            } else {
+                result.append(contentsOf: basePoints[0..<segmentIndex])
+                let prev = basePoints[segmentIndex - 1]
+                if prev.y == a.y {
+                    result.append(GridPoint(x: newX, y: a.y))
+                } else {
+                    result.append(a)
+                    result.append(GridPoint(x: newX, y: a.y))
+                }
+            }
+
+            if segmentIndex + 1 == n - 1 {
+                result.append(GridPoint(x: newX, y: b.y))
+                result.append(fixedEnd)
+            } else {
+                let next = basePoints[segmentIndex + 2]
+                if next.y == b.y {
+                    result.append(GridPoint(x: newX, y: b.y))
+                } else {
+                    result.append(GridPoint(x: newX, y: b.y))
+                    result.append(b)
+                }
+                if segmentIndex + 2 < n {
+                    result.append(contentsOf: basePoints[(segmentIndex + 2)..<n])
+                }
+            }
+        }
+
+        // Deduplicate zero-length steps during live drag without losing segment stability prematurely
+        var dedup: [GridPoint] = []
+        for p in result {
+            if dedup.last != p {
+                dedup.append(p)
+            }
+        }
+        return dedup
+    }
+
+    private func rubberBandOrthogonalWaypoints(
+        origWaypoints: [GridPoint],
+        origStart: GridPoint,
+        origEnd: GridPoint,
+        newStart: GridPoint,
+        newEnd: GridPoint,
+        startMoved: Bool,
+        endMoved: Bool,
+        dx: Int,
+        dy: Int
+    ) -> [GridPoint] {
+        guard !origWaypoints.isEmpty else { return [] }
+        if startMoved && endMoved {
+            return origWaypoints.map { GridPoint(x: $0.x + dx, y: $0.y + dy) }
+        }
+        var wps = origWaypoints
+
+        if startMoved {
+            let first = wps[0]
+            let nextAnchor = wps.count >= 2 ? wps[1] : origEnd
+            let firstVert = (origStart.x == first.x)
+            let firstHoriz = (origStart.y == first.y)
+            if firstVert && first.y == nextAnchor.y {
+                wps[0] = GridPoint(x: newStart.x, y: first.y)
+            } else if firstHoriz && first.x == nextAnchor.x {
+                wps[0] = GridPoint(x: first.x, y: newStart.y)
+            } else if firstVert {
+                wps.insert(GridPoint(x: newStart.x, y: first.y), at: 0)
+            } else if firstHoriz {
+                wps.insert(GridPoint(x: first.x, y: newStart.y), at: 0)
+            } else if newStart.x != first.x && newStart.y != first.y {
+                let corner = (abs(first.x - newStart.x) >= abs(first.y - newStart.y))
+                    ? GridPoint(x: newStart.x, y: first.y)
+                    : GridPoint(x: first.x, y: newStart.y)
+                wps.insert(corner, at: 0)
+            }
+        }
+
+        if endMoved {
+            let lastIdx = wps.count - 1
+            let last = wps[lastIdx]
+            let prevAnchor = wps.count >= 2 ? wps[lastIdx - 1] : origStart
+            let lastVert = (origEnd.x == last.x)
+            let lastHoriz = (origEnd.y == last.y)
+            if lastVert && last.y == prevAnchor.y {
+                wps[lastIdx] = GridPoint(x: newEnd.x, y: last.y)
+            } else if lastHoriz && last.x == prevAnchor.x {
+                wps[lastIdx] = GridPoint(x: last.x, y: newEnd.y)
+            } else if lastVert {
+                wps.append(GridPoint(x: newEnd.x, y: last.y))
+            } else if lastHoriz {
+                wps.append(GridPoint(x: last.x, y: newEnd.y))
+            } else if newEnd.x != last.x && newEnd.y != last.y {
+                let corner = (abs(newEnd.x - last.x) >= abs(newEnd.y - last.y))
+                    ? GridPoint(x: newEnd.x, y: last.y)
+                    : GridPoint(x: last.x, y: newEnd.y)
+                wps.append(corner)
+            }
+        }
+
+        let simplified = simplifyOrthogonalPolyline([newStart] + wps + [newEnd])
+        return Array(simplified.dropFirst().dropLast())
+    }
+
+    private func simplifyModifiedOrthogonalWires(wireIDs: Set<UUID>) {
+        guard !wireIDs.isEmpty else { return }
+        var updated = document
+        var changed = false
+        for i in updated.wires.indices where wireIDs.contains(updated.wires[i].id) {
+            let wire = updated.wires[i]
+            guard wire.routingStyle == .orthogonal,
+                  let startGrid = updated.worldPosition(for: wire.start),
+                  let endGrid = updated.worldPosition(for: wire.end) else { continue }
+            let full = WireRouter.route(from: startGrid, to: endGrid, style: .orthogonal, waypoints: wire.waypoints)
+            let simplified = simplifyOrthogonalPolyline(full)
+            let cleanWaypoints = Array(simplified.dropFirst().dropLast())
+            if cleanWaypoints != wire.waypoints {
+                updated.wires[i].waypoints = cleanWaypoints
+                changed = true
+            }
+        }
+        if changed {
+            document = updated
+        }
+    }
+
     // MARK: - Drag & Wiring Helpers
+
+    private func collectMoveDragState(
+        startWorld: CGPoint,
+        startGrid: GridPoint,
+        componentIDs: Set<UUID>,
+        breadboardIDs: Set<UUID>
+    ) -> MoveDragState {
+        let orig = collectDragOriginals(componentIDs: componentIDs, breadboardIDs: breadboardIDs)
+        let movingComps = Set(orig.components.keys)
+        let movingBBs = Set(orig.breadboards.keys)
+
+        var origWireWPs: [UUID: [GridPoint]] = [:]
+        var origWireEndpoints: [UUID: (start: GridPoint, end: GridPoint)] = [:]
+        for wire in document.wires where wire.routingStyle == .orthogonal && !wire.waypoints.isEmpty {
+            let sMov = isEndpoint(wire.start, inComponents: movingComps, breadboards: movingBBs)
+            let eMov = isEndpoint(wire.end, inComponents: movingComps, breadboards: movingBBs)
+            if (sMov || eMov),
+               let sGrid = document.worldPosition(for: wire.start),
+               let eGrid = document.worldPosition(for: wire.end) {
+                origWireWPs[wire.id] = wire.waypoints
+                origWireEndpoints[wire.id] = (start: sGrid, end: eGrid)
+            }
+        }
+
+        return MoveDragState(
+            startWorld: startWorld,
+            startGrid: startGrid,
+            originalComponents: orig.components,
+            originalBreadboards: orig.breadboards,
+            originalWireWaypoints: origWireWPs,
+            originalWireEndpoints: origWireEndpoints,
+            freeOffset: .zero,
+            didMove: false
+        )
+    }
 
     private func collectDragOriginals(
         componentIDs: Set<UUID>,
@@ -2959,27 +3507,18 @@ public final class CircuitCanvasNSView: NSView {
     private func applyMoveDrag(
         toView vp: CGPoint,
         toWorld wp: CGPoint,
-        startWorld: CGPoint,
-        startGrid: GridPoint,
-        origComps: [UUID: GridPoint],
-        origBBs: [UUID: GridPoint],
-        prevDidMove: Bool
+        state: MoveDragState
     ) {
         if isPointInSidebarExclusion(vp) {
             isDragOverSidebar = true
-            let restored = restoreOriginalPositions(origComps: origComps, origBBs: origBBs)
+            let restored = restoreOriginalPositions(state: state)
             if restored != document {
                 document = restored
                 callbacks.onDocumentChange(restored, false)
             }
-            dragMode = .moving(
-                startWorld: startWorld,
-                startGrid: startGrid,
-                originalComponents: origComps,
-                originalBreadboards: origBBs,
-                freeOffset: .zero,
-                didMove: prevDidMove
-            )
+            var updatedState = state
+            updatedState.freeOffset = .zero
+            dragMode = .moving(updatedState)
             needsDisplay = true
             return
         }
@@ -2991,75 +3530,86 @@ public final class CircuitCanvasNSView: NSView {
 
         if displayOptions.snapToGrid {
             let currGrid = snappedGridPoint(for: wp)
-            let dx = currGrid.x - startGrid.x
-            let dy = currGrid.y - startGrid.y
+            let dx = currGrid.x - state.startGrid.x
+            let dy = currGrid.y - state.startGrid.y
             if dx == 0 && dy == 0 {
                 // Ensure items are at original positions if dragged straight back to start cell
-                let restored = restoreOriginalPositions(origComps: origComps, origBBs: origBBs)
+                let restored = restoreOriginalPositions(state: state)
                 if restored != document {
                     document = restored
                     callbacks.onDocumentChange(restored, false)
                 }
                 return
             }
-            applyMovedPositions(origComps: origComps, origBBs: origBBs, dx: dx, dy: dy)
-            dragMode = .moving(
-                startWorld: startWorld,
-                startGrid: startGrid,
-                originalComponents: origComps,
-                originalBreadboards: origBBs,
-                freeOffset: .zero,
-                didMove: true
-            )
+            applyMovedPositions(state: state, dx: dx, dy: dy)
+            var updatedState = state
+            updatedState.freeOffset = .zero
+            updatedState.didMove = true
+            dragMode = .moving(updatedState)
         } else {
-            let offset = CGPoint(x: wp.x - startWorld.x, y: wp.y - startWorld.y)
-            let moved = prevDidMove || hypot(offset.x, offset.y) > 3.0
-            dragMode = .moving(
-                startWorld: startWorld,
-                startGrid: startGrid,
-                originalComponents: origComps,
-                originalBreadboards: origBBs,
-                freeOffset: offset,
-                didMove: moved
-            )
+            let offset = CGPoint(x: wp.x - state.startWorld.x, y: wp.y - state.startWorld.y)
+            let moved = state.didMove || hypot(offset.x, offset.y) > 3.0
+            var updatedState = state
+            updatedState.freeOffset = offset
+            updatedState.didMove = moved
+            dragMode = .moving(updatedState)
             needsDisplay = true
         }
     }
 
-    private func restoreOriginalPositions(
-        origComps: [UUID: GridPoint],
-        origBBs: [UUID: GridPoint]
-    ) -> CircuitDocument {
+    private func restoreOriginalPositions(state: MoveDragState) -> CircuitDocument {
         var restored = document
         for i in restored.components.indices {
-            if let orig = origComps[restored.components[i].id] {
+            if let orig = state.originalComponents[restored.components[i].id] {
                 restored.components[i].position = orig
             }
         }
         for i in restored.breadboards.indices {
-            if let orig = origBBs[restored.breadboards[i].id] {
+            if let orig = state.originalBreadboards[restored.breadboards[i].id] {
                 restored.breadboards[i].position = orig
+            }
+        }
+        for i in restored.wires.indices {
+            if let origWPs = state.originalWireWaypoints[restored.wires[i].id] {
+                restored.wires[i].waypoints = origWPs
             }
         }
         return restored
     }
 
-    private func applyMovedPositions(
-        origComps: [UUID: GridPoint],
-        origBBs: [UUID: GridPoint],
-        dx: Int,
-        dy: Int
-    ) {
+    private func applyMovedPositions(state: MoveDragState, dx: Int, dy: Int) {
         var updated = document
         for i in updated.components.indices {
-            if let orig = origComps[updated.components[i].id] {
+            if let orig = state.originalComponents[updated.components[i].id] {
                 updated.components[i].position = GridPoint(x: orig.x + dx, y: orig.y + dy)
             }
         }
         for i in updated.breadboards.indices {
-            if let orig = origBBs[updated.breadboards[i].id] {
+            if let orig = state.originalBreadboards[updated.breadboards[i].id] {
                 updated.breadboards[i].position = GridPoint(x: orig.x + dx, y: orig.y + dy)
             }
+        }
+        let movingComps = Set(state.originalComponents.keys)
+        let movingBBs = Set(state.originalBreadboards.keys)
+        for i in updated.wires.indices {
+            let wire = updated.wires[i]
+            guard let origWPs = state.originalWireWaypoints[wire.id],
+                  let origEP = state.originalWireEndpoints[wire.id] else { continue }
+            let sMov = isEndpoint(wire.start, inComponents: movingComps, breadboards: movingBBs)
+            let eMov = isEndpoint(wire.end, inComponents: movingComps, breadboards: movingBBs)
+            let newStart = sMov ? GridPoint(x: origEP.start.x + dx, y: origEP.start.y + dy) : origEP.start
+            let newEnd = eMov ? GridPoint(x: origEP.end.x + dx, y: origEP.end.y + dy) : origEP.end
+            updated.wires[i].waypoints = rubberBandOrthogonalWaypoints(
+                origWaypoints: origWPs,
+                origStart: origEP.start,
+                origEnd: origEP.end,
+                newStart: newStart,
+                newEnd: newEnd,
+                startMoved: sMov,
+                endMoved: eMov,
+                dx: dx,
+                dy: dy
+            )
         }
         if !didRecordUndoForDrag {
             callbacks.onBeginUndoGroup?()
@@ -3090,7 +3640,7 @@ public final class CircuitCanvasNSView: NSView {
         guard !points.isEmpty else { return }
         if atStart {
             if style == .orthogonal && points.count >= 3 {
-                let firstVert = abs(points[1].x - points[0].x) < 0.5
+                let firstVert = abs(points[1].x - points[0].x) <= abs(points[1].y - points[0].y)
                 points[0].x += offset.x
                 points[0].y += offset.y
                 if firstVert {
@@ -3098,6 +3648,13 @@ public final class CircuitCanvasNSView: NSView {
                 } else {
                     points[1].y += offset.y
                 }
+            } else if style == .orthogonal && points.count == 2 {
+                let moved = CGPoint(x: points[0].x + offset.x, y: points[0].y + offset.y)
+                let end = points[1]
+                let corner = abs(end.x - moved.x) >= abs(end.y - moved.y)
+                    ? CGPoint(x: moved.x, y: end.y)
+                    : CGPoint(x: end.x, y: moved.y)
+                points = [moved, corner, end]
             } else {
                 points[0].x += offset.x
                 points[0].y += offset.y
@@ -3105,7 +3662,7 @@ public final class CircuitCanvasNSView: NSView {
         } else {
             let last = points.count - 1
             if style == .orthogonal && points.count >= 3 {
-                let lastVert = abs(points[last].x - points[last - 1].x) < 0.5
+                let lastVert = abs(points[last].x - points[last - 1].x) <= abs(points[last].y - points[last - 1].y)
                 points[last].x += offset.x
                 points[last].y += offset.y
                 if lastVert {
@@ -3113,6 +3670,13 @@ public final class CircuitCanvasNSView: NSView {
                 } else {
                     points[last - 1].y += offset.y
                 }
+            } else if style == .orthogonal && points.count == 2 {
+                let start = points[0]
+                let moved = CGPoint(x: points[1].x + offset.x, y: points[1].y + offset.y)
+                let corner = abs(moved.x - start.x) >= abs(moved.y - start.y)
+                    ? CGPoint(x: moved.x, y: start.y)
+                    : CGPoint(x: start.x, y: moved.y)
+                points = [start, corner, moved]
             } else {
                 points[last].x += offset.x
                 points[last].y += offset.y

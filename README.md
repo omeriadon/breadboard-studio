@@ -19,6 +19,7 @@ A native macOS circuit and breadboard simulator written in SwiftUI and AppKit. P
 | `CircuitCore` | Document model, geometry, breadboards, wire routing, component catalog and templates. |
 | `CircuitEngine` | Netlist builder, linear solver, simulator and simulation models. |
 | `CircuitCanvas` | AppKit canvas, component renderer and exporters. |
+| `BreadboardStudioMCP` | Stdio MCP server that drives the running app. |
 | `BreadboardStudioApp` | The SwiftUI app: window, sidebars, inspector, oscilloscope and file handling. |
 
 ## Build and run
@@ -37,6 +38,30 @@ open "build/Breadboard Studio.app"
 `scripts/bundle-app.sh` makes a release build, compiles the Liquid Glass icon (`Assets/BreadboardStudio.icon`) with `actool`, writes `Info.plist` and ad-hoc signs the app. It defaults to the Xcode path above; override it with `DEVELOPER_DIR`. The app is signed for local use only and is not notarized.
 
 `CircuitCanvas` is built with `-Onone` in release because the Swift 6.4 optimizer in Xcode 27.3 RC crashes on it (see `Package.swift`).
+
+## MCP server
+
+`BreadboardStudioMCP` lets an MCP client read, edit, simulate and screenshot the circuit open in the app. `./scripts/bundle-app.sh` puts it inside the app bundle. Add it to your client's configuration, using the absolute path to your build:
+
+```json
+{
+  "mcpServers": {
+    "breadboard-studio": {
+      "command": "/path/to/build/Breadboard Studio.app/Contents/MacOS/BreadboardStudioMCP"
+    }
+  }
+}
+```
+
+Or with Claude Code:
+
+```sh
+claude mcp add breadboard-studio -- "$PWD/build/Breadboard Studio.app/Contents/MacOS/BreadboardStudioMCP"
+```
+
+`list_catalog` works on its own; every other tool needs the app running (`open -g "build/Breadboard Studio.app"` starts it in the background). The app listens on `127.0.0.1:47892`; set `BREADBOARD_STUDIO_MCP_PORT` for both the app and the server to change it. Any program on your Mac can use that port.
+
+Tools: `get_circuit_state`, `get_circuit_screenshot`, `list_catalog`, `add_breadboard`, `add_component`, `update_component`, `remove_items`, `connect_wire`, `set_simulate_mode`, `run_erc_lint`, `load_template`, `import_spice`.
 
 ## Adding components
 

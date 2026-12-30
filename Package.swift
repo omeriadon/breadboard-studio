@@ -10,11 +10,13 @@ let package = Package(
         .library(name: "CircuitCore", targets: ["CircuitCore"]),
         .library(name: "CircuitEngine", targets: ["CircuitEngine"]),
         .library(name: "CircuitCanvas", targets: ["CircuitCanvas"]),
-        .executable(name: "BreadboardStudio", targets: ["BreadboardStudioApp"])
+        .executable(name: "BreadboardStudio", targets: ["BreadboardStudioApp"]),
+        .executable(name: "BreadboardStudioMCP", targets: ["BreadboardStudioMCP"])
     ],
     dependencies: [
         .package(url: "https://github.com/edwardsanchez/sf-giant.git", exact: "1.0.0"),
-        .package(url: "https://github.com/mrkai77/Haze", revision: "103cc23fbe72fd7afba04b83d5b5cc791b54d7db")
+        .package(url: "https://github.com/mrkai77/Haze", branch: "main"),
+        .package(url: "https://github.com/MrKai77/Luminare", revision: "c0c6319c97600e0f621262edfa29beee27baeb19")
     ],
     targets: [
         .target(
@@ -46,13 +48,21 @@ let package = Package(
             dependencies: [
                 "CircuitCore", "CircuitEngine", "CircuitCanvas",
                 .product(name: "SFGiant", package: "sf-giant"),
-                .product(name: "Haze", package: "Haze")
+                .product(name: "Haze", package: "Haze"),
+                .product(name: "Luminare", package: "Luminare")
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ],
             plugins: [
                 .plugin(name: "SFGiantBaker", package: "sf-giant")
+            ]
+        ),
+        .executableTarget(
+            name: "BreadboardStudioMCP",
+            dependencies: ["CircuitCore"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
             ]
         ),
         .testTarget(
@@ -64,7 +74,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CircuitEngineTests",
-            dependencies: ["CircuitCore", "CircuitEngine", "BreadboardStudioApp"],
+            dependencies: ["CircuitCore", "CircuitEngine", "BreadboardStudioApp", "BreadboardStudioMCP"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

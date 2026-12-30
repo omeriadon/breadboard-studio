@@ -12,6 +12,7 @@ final class StatusBarPanelView: FlippedView {
     private let state = UI.label("", size: 10.5, weight: .semibold)
     private let power = UI.label("", size: 10.5, weight: .medium, color: .secondaryLabelColor, mono: true)
     private var badge: ActionButton!
+    private var freeForm: ActionButton!
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
@@ -26,6 +27,15 @@ final class StatusBarPanelView: FlippedView {
         badge.imagePosition = .imageLeading
         badge.toolTip = "Open Diagnostics"
 
+        freeForm = ActionButton("Free-Form", symbol: "square.dashed") { [weak viewModel] in
+            guard let viewModel else { return }
+            viewModel.setSetting(\.allowFreeFormPlacement, !viewModel.settings.allowFreeFormPlacement)
+        }
+        freeForm.bezelStyle = .accessoryBarAction
+        freeForm.controlSize = .small
+        freeForm.setButtonType(.pushOnPushOff)
+        freeForm.toolTip = "Allow Free-Form Placement"
+
         dot.translatesAutoresizingMaskIntoConstraints = false
         dot.widthAnchor.constraint(equalToConstant: 6).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
@@ -36,7 +46,7 @@ final class StatusBarPanelView: FlippedView {
         }
         let modeGroup = UI.stack([dot, state], spacing: 5)
         modeGroup.setHuggingPriority(.required, for: .horizontal)
-        let row = UI.stack([message, UI.spacer(), cursor, modeGroup, power, badge], spacing: 12)
+        let row = UI.stack([message, UI.spacer(), cursor, freeForm, modeGroup, power, badge], spacing: 12)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
@@ -72,6 +82,10 @@ final class StatusBarPanelView: FlippedView {
         }
         state.textColor = color
         dot.fill = color
+
+        let allowed = viewModel.settings.allowFreeFormPlacement
+        freeForm.state = allowed ? .on : .off
+        freeForm.contentTintColor = allowed ? StudioTheme.accent : .secondaryLabelColor
 
         let snapshot = viewModel.snapshot
         power.stringValue = "P = \(EngineeringFormatter.format(snapshot.totalPowerWatts, unit: "W"))"

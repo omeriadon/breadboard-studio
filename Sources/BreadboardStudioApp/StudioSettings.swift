@@ -41,25 +41,6 @@ public enum ThemeChoice: String, SettingChoice, Sendable {
     }
 }
 
-/// `matchTheme` takes the accent of the visual theme.
-public enum AccentChoice: String, SettingChoice, Sendable {
-    case matchTheme = "theme"
-    case xcodeBlue = "007AFF"
-    case electricCyan = "00B4D8"
-    case indigo = "5856D6"
-    case emerald = "34C759"
-
-    public var title: String {
-        switch self {
-        case .matchTheme:   return "Match Theme"
-        case .xcodeBlue:    return "Xcode Blue"
-        case .electricCyan: return "Electric Cyan"
-        case .indigo:       return "Indigo"
-        case .emerald:      return "Emerald"
-        }
-    }
-}
-
 public enum BOMFormat: String, SettingChoice, Sendable {
     case markdown, csv
 
@@ -91,6 +72,7 @@ public final class StudioSettings: ObservableObject {
     @Published public var gridStyle: CanvasGridStyle { didSet { save(gridStyle.rawValue, "gridStyle") } }
     @Published public var majorGridInterval: Int { didSet { save(majorGridInterval, "majorGridInterval") } }
     @Published public var snapToGrid: Bool { didSet { save(snapToGrid, "snapToGrid") } }
+    @Published public var allowFreeFormPlacement: Bool { didSet { save(allowFreeFormPlacement, "allowFreeForm") } }
     @Published public var showMiniMap: Bool { didSet { save(showMiniMap, "showMiniMap") } }
     @Published public var showFullCrosshair: Bool { didSet { save(showFullCrosshair, "showFullCrosshair") } }
     @Published public var showPinLabels: Bool { didSet { save(showPinLabels, "showPinLabels") } }
@@ -116,7 +98,6 @@ public final class StudioSettings: ObservableObject {
     // Appearance
     @Published public var themePreset: CanvasThemePreset { didSet { save(themePreset.rawValue, "themePreset") } }
     @Published public var theme: ThemeChoice { didSet { save(theme.rawValue, "theme") } }
-    @Published public var accent: AccentChoice { didSet { save(accent.rawValue, "accent") } }
     @Published public var breadboardFinish: String { didSet { save(breadboardFinish, "breadboardFinish") } }
     @Published public var renderStyle: ComponentRenderStyle { didSet { save(renderStyle.rawValue, "renderStyle") } }
     @Published public var leftSidebarWidth: Double { didSet { save(leftSidebarWidth, "leftWidth") } }
@@ -128,19 +109,10 @@ public final class StudioSettings: ObservableObject {
     @Published public var exportIncludesSimulation: Bool { didSet { save(exportIncludesSimulation, "exportSimulation") } }
     @Published public var bomFormat: BOMFormat { didSet { save(bomFormat.rawValue, "bomFormat") } }
 
-    public var accentHex: String {
-        accent == .matchTheme ? themePreset.accentHex : accent.rawValue
-    }
+    /// Xcode Blue is the one accent, whatever the canvas theme.
+    public var accentHex: String { "007AFF" }
 
-    public var accentColor: NSColor {
-        let value = UInt32(accentHex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x007AFF
-        return NSColor(
-            srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
-            green: CGFloat((value >> 8) & 0xFF) / 255,
-            blue: CGFloat(value & 0xFF) / 255,
-            alpha: 1
-        )
-    }
+    public var accentColor: NSColor { NSColor(srgbRed: 0, green: 122 / 255, blue: 1, alpha: 1) }
 
     /// Themes designed for one appearance override the light/dark choice.
     var effectiveTheme: ThemeChoice {
@@ -172,6 +144,7 @@ public final class StudioSettings: ObservableObject {
         gridStyle = choice("gridStyle", .blueprintLines)
         majorGridInterval = value("majorGridInterval", 5)
         snapToGrid = value("snapToGrid", true)
+        allowFreeFormPlacement = value("allowFreeForm", true)
         showMiniMap = value("showMiniMap", true)
         showFullCrosshair = value("showFullCrosshair", false)
         showPinLabels = value("showPinLabels", true)
@@ -194,7 +167,6 @@ public final class StudioSettings: ObservableObject {
 
         themePreset = choice("themePreset", .xcodeBlue)
         theme = choice("theme", .system)
-        accent = choice("accent", .matchTheme)
         breadboardFinish = value("breadboardFinish", Self.finishes[0])
         renderStyle = choice("renderStyle", .physical)
         leftSidebarWidth = value("leftWidth", 252.0)
@@ -226,6 +198,7 @@ public final class StudioSettings: ObservableObject {
         gridStyle = fresh.gridStyle
         majorGridInterval = fresh.majorGridInterval
         snapToGrid = fresh.snapToGrid
+        allowFreeFormPlacement = fresh.allowFreeFormPlacement
         showMiniMap = fresh.showMiniMap
         showFullCrosshair = fresh.showFullCrosshair
         showPinLabels = fresh.showPinLabels
@@ -245,7 +218,6 @@ public final class StudioSettings: ObservableObject {
         showVoltageColors = fresh.showVoltageColors
         themePreset = fresh.themePreset
         theme = fresh.theme
-        accent = fresh.accent
         breadboardFinish = fresh.breadboardFinish
         renderStyle = fresh.renderStyle
         leftSidebarWidth = fresh.leftSidebarWidth

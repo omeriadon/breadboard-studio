@@ -153,7 +153,7 @@ extension StudioViewModel {
     // MARK: - Panels & Sheets
 
     private var isSheetPresented: Bool {
-        showTemplatesSheet || showCreateICSheet || showEngineeringSheet
+        showTemplatesSheet || showCreateICSheet || showEngineeringSheet || showCustomBreadboardSheet
     }
 
     public func toggleCommandPalette() {

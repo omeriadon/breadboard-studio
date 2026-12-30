@@ -46,7 +46,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let sidebarInset: CGFloat = 6
     private let toolbarHazeHeight: CGFloat = 76
 
-    private enum SheetKind { case templates, createIC, engineering }
+    private enum SheetKind { case templates, createIC, engineering, customBreadboard }
 
     init(viewModel: StudioViewModel, showSettings: @escaping () -> Void) {
         self.viewModel = viewModel
@@ -298,6 +298,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let wanted: SheetKind? = viewModel.showTemplatesSheet ? .templates
             : viewModel.showCreateICSheet ? .createIC
             : viewModel.showEngineeringSheet ? .engineering
+            : viewModel.showCustomBreadboardSheet ? .customBreadboard
             : nil
         guard wanted != sheet?.kind else { return }
         if let current = sheet {
@@ -311,6 +312,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         case .templates:   controller = TemplatesSheetController(viewModel: viewModel)
         case .createIC:    controller = CreateSubcircuitSheetController(viewModel: viewModel)
         case .engineering: controller = EngineeringExportSheetController(viewModel: viewModel)
+        case .customBreadboard: controller = CustomBreadboardSheetController(viewModel: viewModel)
         }
         controller.onClose = { [weak self] in
             guard let self else { return }
@@ -318,6 +320,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             viewModel.showTemplatesSheet = false
             viewModel.showCreateICSheet = false
             viewModel.showEngineeringSheet = false
+            viewModel.showCustomBreadboardSheet = false
         }
         sheet = (wanted, controller)
         controller.present(on: window)

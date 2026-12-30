@@ -143,6 +143,7 @@ final class ActionSlider: NSSlider {
         maxValue = range.upperBound
         doubleValue = value
         controlSize = .small
+        trackFillColor = StudioTheme.accent
         self.onChange = onChange
         target = self
         action = #selector(fire)

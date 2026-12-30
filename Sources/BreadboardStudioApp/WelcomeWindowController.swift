@@ -1,28 +1,25 @@
 import AppKit
 
 enum WelcomeAction {
-    case newFreeForm, newBreadboard, open, templates
+    case newFreeForm, newBreadboard, open, templates, tour
     case openRecent(URL)
 }
 
-/// The `⇧⌘1` window: ways to start on the left, recent circuits on the right.
+/// The `⇧⌘1` window: ways to start on the left, recent circuits on the right,
+/// over a frosted sheet that lets the desktop blur through.
 @MainActor
 final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
-    private static let showsKey = "showWelcomeOnLaunch"
-
-    static var showsOnLaunch: Bool {
-        UserDefaults.standard.object(forKey: showsKey) as? Bool ?? true
-    }
-
     private let perform: (WelcomeAction) -> Void
     private let table = NSTableView()
     private let emptyLabel = UI.label("No Recent Circuits", size: 13, color: .secondaryLabelColor)
     private var recents: [URL] = []
 
+    private static let size = NSSize(width: 760, height: 580)
+
     init(perform: @escaping (WelcomeAction) -> Void) {
         self.perform = perform
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 740, height: 460),
+            contentRect: NSRect(origin: .zero, size: Self.size),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -33,6 +30,8 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true
         super.init(window: window)
@@ -56,36 +55,37 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     // MARK: - Layout
 
     private func build() {
-        guard let content = window?.contentView else { return }
+        guard let window else { return }
 
+        let backdrop = NSVisualEffectView(frame: NSRect(origin: .zero, size: Self.size))
+        backdrop.material = .hudWindow
+        backdrop.blendingMode = .behindWindow
+        backdrop.state = .active
+        window.contentView = backdrop
+        let content: NSView = backdrop
+
+        let frost = BoxView(fill: NSColor.windowBackgroundColor.withAlphaComponent(0.08), radius: 0)
+        UI.pin(frost, to: content)
+
+        let glow = GlowView(color: StudioTheme.accent)
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: 96).isActive = true
-
-        let title = UI.label("Breadboard Studio", size: 26, weight: .bold)
+        let title = UI.label("Breadboard Studio", size: 28, weight: .bold)
         let version = UI.label("Version 1.0", size: 12.5, color: .secondaryLabelColor)
         for label in [title, version] {
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
-        let header = UI.stack([icon, title, version], .vertical, spacing: 6, alignment: .centerX)
 
         let rows = UI.column([
-            row("Create New Free-Form Circuit…", "plus.square", .newFreeForm),
-            row("Create New Breadboard Circuit…", "rectangle.grid.3x2", .newBreadboard),
+            row("New Free-Form Circuit", "plus.square", .newFreeForm),
+            row("New Breadboard Circuit", "rectangle.grid.3x2", .newBreadboard),
             row("Open Existing Circuit…", "folder", .open),
-            row("Starter Templates & Guided Labs…", "graduationcap", .templates),
-        ], spacing: 4)
-
-        let checkbox = ActionCheckbox("Show this window when Breadboard Studio launches", isOn: Self.showsOnLaunch) {
-            UserDefaults.standard.set($0, forKey: Self.showsKey)
-        }
-        checkbox.controlSize = .small
-        checkbox.font = .systemFont(ofSize: 11)
+            row("Templates & Guided Labs…", "graduationcap", .templates),
+            row("Take Guided Tour…", "sparkles", .tour),
+        ], spacing: 8)
 
         let left = FlippedView()
-        for view in [header, rows, checkbox] as [NSView] {
+        for view in [glow, icon, title, version, rows] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             left.addSubview(view)
         }
@@ -106,9 +106,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
 
-        let panel = NSVisualEffectView()
-        panel.material = .sidebar
-        panel.blendingMode = .behindWindow
+        let panel = BoxView(fill: NSColor.labelColor.withAlphaComponent(0.035), radius: 0)
         let divider = UI.divider()
         for view in [scroll, emptyLabel] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -120,13 +118,13 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         }
 
         NSLayoutConstraint.activate([
-            content.widthAnchor.constraint(equalToConstant: 740),
-            content.heightAnchor.constraint(equalToConstant: 460),
+            content.widthAnchor.constraint(equalToConstant: Self.size.width),
+            content.heightAnchor.constraint(equalToConstant: Self.size.height),
 
             left.topAnchor.constraint(equalTo: content.topAnchor),
             left.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             left.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            left.widthAnchor.constraint(equalToConstant: 430),
+            left.widthAnchor.constraint(equalToConstant: 440),
 
             panel.topAnchor.constraint(equalTo: content.topAnchor),
             panel.bottomAnchor.constraint(equalTo: content.bottomAnchor),
@@ -138,15 +136,23 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
             divider.leadingAnchor.constraint(equalTo: left.trailingAnchor),
             divider.widthAnchor.constraint(equalToConstant: 1),
 
-            header.topAnchor.constraint(equalTo: left.topAnchor, constant: 42),
-            header.centerXAnchor.constraint(equalTo: left.centerXAnchor),
+            icon.topAnchor.constraint(equalTo: left.topAnchor, constant: 44),
+            icon.centerXAnchor.constraint(equalTo: left.centerXAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 128),
+            icon.heightAnchor.constraint(equalToConstant: 128),
+            glow.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
+            glow.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
+            glow.widthAnchor.constraint(equalToConstant: 250),
+            glow.heightAnchor.constraint(equalToConstant: 250),
 
-            rows.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
-            rows.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 40),
-            rows.trailingAnchor.constraint(equalTo: left.trailingAnchor, constant: -40),
+            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 12),
+            title.centerXAnchor.constraint(equalTo: left.centerXAnchor),
+            version.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
+            version.centerXAnchor.constraint(equalTo: left.centerXAnchor),
 
-            checkbox.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 18),
-            checkbox.bottomAnchor.constraint(equalTo: left.bottomAnchor, constant: -14),
+            rows.topAnchor.constraint(equalTo: version.bottomAnchor, constant: 24),
+            rows.leadingAnchor.constraint(equalTo: left.leadingAnchor, constant: 48),
+            rows.trailingAnchor.constraint(equalTo: left.trailingAnchor, constant: -48),
 
             scroll.topAnchor.constraint(equalTo: panel.topAnchor, constant: 34),
             scroll.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -8),
@@ -160,13 +166,14 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     private func row(_ title: String, _ symbol: String, _ action: WelcomeAction) -> NSView {
         let row = WelcomeRowView()
         row.onClick = { [weak self] in self?.perform(action) }
-        let icon = UI.image(symbol, size: 15, color: .systemBlue)
+        let icon = UI.image(symbol, size: 15, color: StudioTheme.accent)
         icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
         UI.pin(UI.stack([icon, UI.label(title, size: 13, weight: .medium), UI.spacer()], spacing: 10), to: row,
-               insets: NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10))
-        row.heightAnchor.constraint(equalToConstant: 36).isActive = true
+               insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12))
         row.setAccessibilityLabel(title)
-        return row
+        let glass = StudioTheme.glass(row, radius: StudioTheme.panelRadius)
+        glass.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        return glass
     }
 
     // MARK: - Recents
@@ -199,9 +206,30 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     }
 }
 
+/// A soft radial halo behind the app icon.
+private final class GlowView: NSView {
+    private let color: NSColor
+
+    init(color: NSColor) {
+        self.color = color
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSGradient(colorsAndLocations:
+            (color.withAlphaComponent(0.55), 0),
+            (color.withAlphaComponent(0.28), 0.45),
+            (color.withAlphaComponent(0), 1)
+        )?.draw(in: NSBezierPath(ovalIn: bounds), relativeCenterPosition: .zero)
+    }
+}
+
 private final class WelcomeRowView: HoverRowView {
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.withAlphaComponent(isHovered ? 0.1 : 0.045).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: StudioTheme.cardRadius, yRadius: StudioTheme.cardRadius).fill()
+        guard isHovered else { return }
+        StudioTheme.accent.withAlphaComponent(0.22).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: StudioTheme.panelRadius, yRadius: StudioTheme.panelRadius).fill()
     }
 }

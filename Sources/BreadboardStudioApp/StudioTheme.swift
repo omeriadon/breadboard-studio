@@ -15,7 +15,7 @@ private func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> 
 
 @MainActor
 enum StudioTheme {
-    /// The accent chosen in Settings (Xcode Blue by default).
+    /// Xcode Blue, the app-wide accent.
     static var accent: NSColor { StudioSettings.shared.accentColor }
 
     /// Corner radii: panels and drawers, inner cards, controls.

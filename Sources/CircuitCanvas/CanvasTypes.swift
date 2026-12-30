@@ -125,6 +125,7 @@ public enum CanvasThemePreset: String, CaseIterable, Codable, Hashable, Sendable
     case warmLabPaper = "warm_lab_paper"
     case oscilloscopePhosphor = "oscilloscope_phosphor"
     case retroPCB = "retro_pcb"
+    case monochrome = "monochrome"
 
     public var id: String { rawValue }
 
@@ -135,6 +136,7 @@ public enum CanvasThemePreset: String, CaseIterable, Codable, Hashable, Sendable
         case .warmLabPaper: return "Warm Lab Paper"
         case .oscilloscopePhosphor: return "Oscilloscope Phosphor"
         case .retroPCB: return "Retro PCB"
+        case .monochrome: return "Monochrome Ink"
         }
     }
 
@@ -145,12 +147,13 @@ public enum CanvasThemePreset: String, CaseIterable, Codable, Hashable, Sendable
         case .warmLabPaper: return "1D4ED8"
         case .oscilloscopePhosphor: return "22C55E"
         case .retroPCB: return "F59E0B"
+        case .monochrome: return "007AFF"
         }
     }
 
     public var forcesDarkAppearance: Bool? {
         switch self {
-        case .xcodeBlue: return nil // follows system
+        case .xcodeBlue, .monochrome: return nil // follows system
         case .midnightBlueprint, .oscilloscopePhosphor, .retroPCB: return true
         case .warmLabPaper: return false
         }
@@ -197,6 +200,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var autoWireOnNodeClick: Bool = true
     public var showMiniMap: Bool = true
     public var showFullCrosshair: Bool = true
+    public var allowFreeFormPlacement: Bool = true
 
     public init(
         showGrid: Bool = true,
@@ -223,7 +227,8 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         renderStyle: ComponentRenderStyle = .physical,
         autoWireOnNodeClick: Bool = true,
         showMiniMap: Bool = true,
-        showFullCrosshair: Bool = true
+        showFullCrosshair: Bool = true,
+        allowFreeFormPlacement: Bool = true
     ) {
         self.showGrid = showGrid
         self.snapToGrid = snapToGrid
@@ -250,6 +255,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         self.autoWireOnNodeClick = autoWireOnNodeClick
         self.showMiniMap = showMiniMap
         self.showFullCrosshair = showFullCrosshair
+        self.allowFreeFormPlacement = allowFreeFormPlacement
     }
 }
 
@@ -356,7 +362,7 @@ public struct CanvasTheme: Sendable {
         let defaultAccent = isDark
             ? CGColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1.0)
             : CGColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
-        if themePreset == .xcodeBlue && effectiveHex == "007AFF" {
+        if (themePreset == .xcodeBlue || themePreset == .monochrome) && effectiveHex == "007AFF" {
             self.resolvedAccent = defaultAccent
         } else {
             self.resolvedAccent = Self.color(fromHex: effectiveHex, fallback: defaultAccent)
@@ -419,6 +425,8 @@ public struct CanvasTheme: Sendable {
             wireCG = theme.color(for: .green)
         case .retroPCB:
             wireCG = theme.warningAmber
+        case .monochrome:
+            wireCG = theme.textPrimary
         }
         return (
             background: NSColor(cgColor: theme.canvasBackground) ?? .windowBackgroundColor,
@@ -460,6 +468,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.290, green: 0.871, blue: 0.502, alpha: 1.0) // #4ADE80
         case .retroPCB:
             return CGColor(red: 0.988, green: 0.827, blue: 0.302, alpha: 1.0) // #FCD34D
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.88, green: 0.88, blue: 0.90, alpha: 1.0)
+                : CGColor(red: 0.22, green: 0.22, blue: 0.25, alpha: 1.0)
         }
     }
 
@@ -477,6 +489,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.047, green: 0.071, blue: 0.063, alpha: 1.0) // #0C1210 dark Tektronix charcoal
         case .retroPCB:
             return CGColor(red: 0.047, green: 0.102, blue: 0.075, alpha: 1.0) // #0C1A13 rich solder-mask green
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.039, green: 0.039, blue: 0.047, alpha: 1.0) // #0A0A0C deep obsidian
+                : CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0) // #FFFFFF stark white paper
         }
     }
 
@@ -494,6 +510,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.090, green: 0.220, blue: 0.157, alpha: 0.58) // #173828
         case .retroPCB:
             return CGColor(red: 0.114, green: 0.231, blue: 0.169, alpha: 0.55) // #1D3B2B
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.16, green: 0.16, blue: 0.18, alpha: 0.65)
+                : CGColor(red: 0.86, green: 0.86, blue: 0.88, alpha: 0.65)
         }
     }
 
@@ -511,6 +531,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.133, green: 0.329, blue: 0.231, alpha: 0.78) // #22543B
         case .retroPCB:
             return CGColor(red: 0.220, green: 0.341, blue: 0.176, alpha: 0.72) // #38572D gold-green
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.28, green: 0.28, blue: 0.31, alpha: 0.78)
+                : CGColor(red: 0.70, green: 0.70, blue: 0.73, alpha: 0.78)
         }
     }
 
@@ -528,6 +552,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.204, green: 0.478, blue: 0.341, alpha: 0.78) // #347A57
         case .retroPCB:
             return CGColor(red: 0.357, green: 0.478, blue: 0.247, alpha: 0.78) // #5B7A3F
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.46, green: 0.46, blue: 0.50, alpha: 0.80)
+                : CGColor(red: 0.52, green: 0.52, blue: 0.56, alpha: 0.78)
         }
     }
 
@@ -545,6 +573,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.894, green: 0.969, blue: 0.918, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.957, green: 0.961, blue: 0.910, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.97, green: 0.97, blue: 0.98, alpha: 1.0) // crisp white ink
+                : CGColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1.0) // pure black ink
         }
     }
 
@@ -562,6 +594,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.498, green: 0.710, blue: 0.580, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.659, green: 0.722, blue: 0.600, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.68, green: 0.68, blue: 0.72, alpha: 1.0)
+                : CGColor(red: 0.32, green: 0.32, blue: 0.35, alpha: 1.0)
         }
     }
 
@@ -579,6 +615,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.071, green: 0.118, blue: 0.098, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.075, green: 0.149, blue: 0.110, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.09, green: 0.09, blue: 0.105, alpha: 1.0)
+                : CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
         }
     }
 
@@ -596,6 +636,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.239, green: 0.431, blue: 0.329, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.451, green: 0.431, blue: 0.271, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.88, green: 0.88, blue: 0.90, alpha: 1.0)
+                : CGColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1.0)
         }
     }
 
@@ -613,6 +657,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.663, green: 0.788, blue: 0.714, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.898, green: 0.773, blue: 0.482, alpha: 1.0) // ENIG gold
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.80, green: 0.80, blue: 0.83, alpha: 1.0)
+                : CGColor(red: 0.24, green: 0.24, blue: 0.27, alpha: 1.0)
         }
     }
 
@@ -630,6 +678,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.063, green: 0.106, blue: 0.086, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.063, green: 0.141, blue: 0.102, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.10, green: 0.10, blue: 0.115, alpha: 1.0)
+                : CGColor(red: 0.965, green: 0.965, blue: 0.972, alpha: 1.0)
         }
     }
 
@@ -647,6 +699,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.157, green: 0.290, blue: 0.224, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.282, green: 0.400, blue: 0.231, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.46, green: 0.46, blue: 0.50, alpha: 1.0)
+                : CGColor(red: 0.16, green: 0.16, blue: 0.18, alpha: 1.0)
         }
     }
 
@@ -664,6 +720,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.027, green: 0.051, blue: 0.039, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.027, green: 0.071, blue: 0.047, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1.0)
+                : CGColor(red: 0.86, green: 0.86, blue: 0.88, alpha: 1.0)
         }
     }
 
@@ -681,6 +741,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.204, green: 0.380, blue: 0.294, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.722, green: 0.596, blue: 0.298, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.48, green: 0.48, blue: 0.52, alpha: 1.0)
+                : CGColor(red: 0.45, green: 0.45, blue: 0.49, alpha: 1.0)
         }
     }
 
@@ -698,6 +762,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.012, green: 0.027, blue: 0.020, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.016, green: 0.039, blue: 0.024, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.02, green: 0.02, blue: 0.025, alpha: 1.0)
+                : CGColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1.0)
         }
     }
 
@@ -727,6 +795,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.133, green: 0.773, blue: 0.369, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.290, green: 0.871, blue: 0.502, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.188, green: 0.820, blue: 0.345, alpha: 1.0)
+                : CGColor(red: 0.12, green: 0.64, blue: 0.25, alpha: 1.0)
         }
     }
 
@@ -748,6 +820,10 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.020, green: 0.078, blue: 0.047, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.039, green: 0.102, blue: 0.063, alpha: 1.0)
+        case .monochrome:
+            return isDark
+                ? CGColor(red: 0.03, green: 0.03, blue: 0.035, alpha: 1.0)
+                : CGColor(red: 0.08, green: 0.08, blue: 0.095, alpha: 1.0)
         }
     }
 
@@ -763,6 +839,8 @@ public struct CanvasTheme: Sendable {
             return CGColor(red: 0.290, green: 0.871, blue: 0.502, alpha: 1.0)
         case .retroPCB:
             return CGColor(red: 0.984, green: 0.749, blue: 0.141, alpha: 1.0)
+        case .monochrome:
+            return CGColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 1.0)
         }
     }
 
