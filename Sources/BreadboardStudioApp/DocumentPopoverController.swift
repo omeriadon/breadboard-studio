@@ -2,12 +2,15 @@ import AppKit
 
 /// The title chevron's popover: rename, move and reveal the current document.
 @MainActor
-final class DocumentPopoverController: NSViewController, NSPopoverDelegate {
-    private static let width: CGFloat = 300
+final class DocumentPopoverController: NSViewController, NSPopoverDelegate, NSTextFieldDelegate {
+    private static let width: CGFloat = 250
 
     private let viewModel: StudioViewModel
     private let popover = NSPopover()
     private let nameField = NSTextField()
+    private var originalName = ""
+    /// Set once the typed name has been committed or discarded.
+    private var isFinished = false
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
@@ -29,42 +32,45 @@ final class DocumentPopoverController: NSViewController, NSPopoverDelegate {
         popover.performClose(nil)
     }
 
-    /// The popover retains its content controller, which retains the popover.
+    /// Clicking away keeps a changed name. The popover also retains its content controller,
+    /// which retains the popover.
     func popoverDidClose(_ notification: Notification) {
+        commitIfChanged()
         popover.contentViewController = nil
     }
 
     override func loadView() {
         let url = viewModel.currentFileURL
 
-        nameField.stringValue = viewModel.documentDisplayName
-        nameField.placeholderString = "Name"
+        originalName = viewModel.documentDisplayName
+        nameField.stringValue = originalName
+        nameField.placeholderString = "Circuit Name"
+        nameField.bezelStyle = .roundedBezel
         nameField.font = .systemFont(ofSize: StudioMetrics.bodySize)
-        nameField.cell?.sendsActionOnEndEditing = false
         nameField.cell?.usesSingleLineMode = true
         nameField.cell?.isScrollable = true
-        nameField.target = self
-        nameField.action = #selector(commit)
-        nameField.setAccessibilityLabel("Name")
+        nameField.delegate = self
+        nameField.setAccessibilityLabel("Circuit Name")
 
         let folder = url?.deletingLastPathComponent()
+        let icon = UI.image("folder")
         let folderLabel = UI.label(
             folder.map { FileManager.default.displayName(atPath: $0.path) } ?? "Unsaved",
-            size: StudioMetrics.bodySize
+            size: StudioMetrics.compactBodySize,
+            color: .secondaryLabelColor
         )
         folderLabel.lineBreakMode = .byTruncatingMiddle
         folderLabel.toolTip = folder?.path
-        let move = ActionButton("Move…", symbol: "folder") { [weak self] in self?.move() }
-
-        let reveal = ActionButton("Reveal in Finder", symbol: "magnifyingglass") { [weak self] in self?.reveal() }
-        reveal.isEnabled = url != nil
-        let rename = ActionButton("Rename") { [weak self] in self?.commit() }
+        let move = ActionButton("Move…") { [weak self] in self?.move() }
+        move.controlSize = .small
+        let reveal = ActionButton.icon("arrow.up.right.square", label: "Reveal in Finder") { [weak self] in
+            self?.reveal()
+        }
+        reveal.isHidden = url == nil
 
         let content = UI.column([
-            row("Name", [nameField]),
-            row("Where", [folderLabel, UI.spacer(), move]),
-            UI.divider(),
-            UI.stack([reveal, UI.spacer(), rename], spacing: StudioMetrics.spaceMD),
+            nameField,
+            UI.stack([icon, folderLabel, UI.spacer(), move, reveal], spacing: StudioMetrics.spaceSM),
         ], spacing: StudioMetrics.spaceMD, insets: StudioMetrics.cardInsets)
 
         let container = NSView()
@@ -73,26 +79,58 @@ final class DocumentPopoverController: NSViewController, NSPopoverDelegate {
         view = container
     }
 
-    private func row(_ title: String, _ views: [NSView]) -> NSStackView {
-        let label = UI.label(title, size: StudioMetrics.bodySize, color: .secondaryLabelColor)
-        label.alignment = .right
-        label.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        return UI.stack([label] + views, spacing: StudioMetrics.spaceMD)
+    // MARK: - Name field
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            commit()
+        case #selector(NSResponder.cancelOperation(_:)):
+            cancelOperation(nil)
+        default:
+            return false
+        }
+        return true
     }
 
-    @objc private func commit() {
+    func controlTextDidEndEditing(_ notification: Notification) {
+        commitIfChanged()
+    }
+
+    /// Esc discards the typed name.
+    override func cancelOperation(_ sender: Any?) {
+        isFinished = true
+        close()
+    }
+
+    // MARK: - Actions
+
+    private func commit() {
+        guard !isFinished else { return }
+        isFinished = true
         let name = nameField.stringValue
         // Closed first so an error alert is not fighting a transient popover.
         close()
-        viewModel.renameDocument(to: name)
+        // An untouched field must not undo a rename made elsewhere while the popover was open.
+        if name != originalName { viewModel.renameDocument(to: name) }
+    }
+
+    /// Commits when focus leaves or the popover goes away. A cleared field is left alone.
+    private func commitIfChanged() {
+        let name = nameField.stringValue
+        guard name != originalName,
+              !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        commit()
     }
 
     private func move() {
+        commitIfChanged()
         close()
         viewModel.chooseFolderAndMoveDocument()
     }
 
     private func reveal() {
+        commitIfChanged()
         close()
         if let url = viewModel.syncFileLocation() {
             NSWorkspace.shared.activateFileViewerSelecting([url])

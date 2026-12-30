@@ -23,7 +23,7 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
         self.viewModel = viewModel
         name = NSTextField(string: viewModel.document.nextBreadboardLabel())
         finish = viewModel.settings.breadboardFinish
-        super.init(size: NSSize(width: 520, height: 550))
+        super.init(size: NSSize(width: 580, height: 660))
         build()
         validate()
         window?.initialFirstResponder = columns
@@ -53,8 +53,8 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
             self?.validate()
         }
         preview.translatesAutoresizingMaskIntoConstraints = false
-        preview.heightAnchor.constraint(equalToConstant: 150).isActive = true
-        preview.widthAnchor.constraint(equalToConstant: 480).isActive = true
+        preview.heightAnchor.constraint(equalToConstant: 260).isActive = true
+        preview.widthAnchor.constraint(equalToConstant: 540).isActive = true
 
         let form = NSGridView(views: [
             [UI.label("Label", size: 12, weight: .medium), name],
@@ -162,9 +162,9 @@ private final class BreadboardPreviewView: NSView {
         let size = board.spec.gridSize
         let width = CGFloat(size.width) * ComponentRenderer.pitch
         let height = CGFloat(size.height) * ComponentRenderer.pitch
-        // Room for the board's drop shadow.
-        let area = bounds.insetBy(dx: 8, dy: 8)
-        let scale = min(area.width / width, area.height / height, 1)
+        // Room for the board's drop shadow. Short boards are enlarged so their holes stay legible.
+        let area = bounds.insetBy(dx: 4, dy: 4)
+        let scale = min(area.width / width, area.height / height, 1.5)
 
         ctx.saveGState()
         ctx.translateBy(x: area.midX - width * scale / 2, y: area.midY - height * scale / 2)
