@@ -15,7 +15,7 @@ public struct DocumentTabItem: Equatable, Sendable {
     }
 }
 
-/// The 30 pt document tab strip that sits under the window toolbar.
+/// The 30 pt document tab strip that floats under the window toolbar, on a surface its owner provides.
 @MainActor
 final class DocumentTabBarView: FlippedView {
     nonisolated static let height: CGFloat = 30
@@ -105,13 +105,6 @@ final class DocumentTabBarView: FlippedView {
             needsReveal = false
             strip.scrollToVisible(selected.frame)
         }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        bounds.fill()
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 }
 

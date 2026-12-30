@@ -61,11 +61,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var playbackTop: NSLayoutConstraint!
     private var isPlaybackShown = false
     private let libraryGlass: SidebarContainerView
+    private let tabGlass: any GlassSurface
     private let inspectorGlass: SidebarContainerView
-    private let statusGlass: NSGlassEffectView
-    private let drawerGlass: NSGlassEffectView
-    private let meterGlass: NSGlassEffectView
-    private let toastGlass: NSGlassEffectView
+    private let statusGlass: any GlassSurface
+    private let drawerGlass: any GlassSurface
+    private let meterGlass: any GlassSurface
+    private let toastGlass: any GlassSurface
     private var leftHandle: ResizeHandleView!
     private var rightHandle: ResizeHandleView!
 
@@ -77,6 +78,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private let inset: CGFloat = 10
     private let sidebarInset: CGFloat = 6
+    private let playbackGap: CGFloat = 6
 
     private enum SheetKind { case templates, createIC, engineering, customBreadboard }
 
@@ -92,8 +94,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         statusBar = StatusBarPanelView(viewModel: viewModel)
         drawer = OscilloscopeDrawerPanelView(viewModel: viewModel)
         meter = MultimeterHUDPanelView(viewModel: viewModel)
-        libraryGlass = SidebarContainerView([("Library", library), ("Outline", outline)])
-        inspectorGlass = SidebarContainerView([("Properties", inspector), ("AI", aiPanel)])
+        libraryGlass = SidebarContainerView([
+            ("square.grid.2x2", "Component Library", library),
+            ("list.bullet.indent", "Outline & Nets", outline),
+        ])
+        inspectorGlass = SidebarContainerView([
+            ("slider.horizontal.3", "Properties", inspector),
+            ("sparkles", "AI Assistant", aiPanel),
+        ])
+        tabGlass = StudioTheme.glass(tabBar, radius: 10, interactive: false)
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         statusGlass = StudioTheme.glass(statusBar, radius: StudioTheme.cardRadius)
         drawerGlass = StudioTheme.glass(drawer)
@@ -102,7 +111,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let toast = UI.stack([toastIcon, toastLabel], spacing: 7, insets: NSEdgeInsets(top: 7, left: 12, bottom: 7, right: 12))
         toastGlass = StudioTheme.glass(toast, radius: StudioTheme.cardRadius, interactive: false)
 
-        let window = StudioWindow(
+        WindowCorners.install()
+        let window = MainStudioWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1380, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -156,9 +166,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
                 self?.root.needsLayout = true
             }
         )
-        inspector.prefersCompactControlSizeMetrics = true
+        if #available(macOS 26.0, *) { inspector.prefersCompactControlSizeMetrics = true }
 
-        for view in [canvas, toolbarHaze, tabBar, statusGlass, drawerGlass, meterGlass, toolRail, toastGlass,
+        for view in [canvas, toolbarHaze, tabGlass, statusGlass, drawerGlass, meterGlass, toolRail, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
@@ -175,7 +185,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         playbackPill.translatesAutoresizingMaskIntoConstraints = false
         playbackPill.isHidden = true
         playbackPill.alphaValue = 0
-        root.addSubview(playbackPill, positioned: .below, relativeTo: tabBar)
+        root.addSubview(playbackPill, positioned: .below, relativeTo: tabGlass)
         playbackTop = playbackPill.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: -20)
         NSLayoutConstraint.activate([
             playbackTop,
@@ -268,7 +278,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         toolRail.bind(viewModel)
         library = ComponentLibraryPanelView(viewModel: viewModel)
         inspector = InspectorPanelView(viewModel: viewModel)
-        inspector.prefersCompactControlSizeMetrics = true
+        if #available(macOS 26.0, *) { inspector.prefersCompactControlSizeMetrics = true }
         statusBar = StatusBarPanelView(viewModel: viewModel)
         drawer = OscilloscopeDrawerPanelView(viewModel: viewModel)
         meter = MultimeterHUDPanelView(viewModel: viewModel)
@@ -409,14 +419,19 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Layout
 
+    /// The document tabs only show once there is something to switch between.
+    private var showsTabBar: Bool { tabs.count > 1 }
+
+    /// How far the tab bar reaches below the toolbar; nothing while it is hidden.
+    private var tabBarExtent: CGFloat { showsTabBar ? sidebarInset + DocumentTabBarView.height : 0 }
+
     private func layoutPanels() {
         let bounds = root.bounds
-        let top = root.safeAreaInsets.top + DocumentTabBarView.height + inset
+        let top = root.safeAreaInsets.top + tabBarExtent + inset
         let leftWidth = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) : 0
         let rightWidth = viewModel.showRightSidebar ? CGFloat(settings.rightSidebarWidth) : 0
         let edge = sidebarInset
-        let tabHeight = DocumentTabBarView.height
-        let sidebarTop = root.safeAreaInsets.top + tabHeight + edge
+        let sidebarTop = root.safeAreaInsets.top + edge
         let height = max(0, bounds.height - sidebarTop - edge)
 
         canvas.frame = bounds
@@ -426,7 +441,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         canvas.bottomPanelInset = viewModel.showOscilloscopeDrawer ? 213 : 0
 
         toolbarHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: root.safeAreaInsets.top)
-        tabBar.frame = NSRect(x: 0, y: root.safeAreaInsets.top, width: bounds.width, height: tabHeight)
         libraryGlass.frame = NSRect(x: edge, y: sidebarTop, width: leftWidth, height: height)
         inspectorGlass.frame = NSRect(x: bounds.width - edge - rightWidth, y: sidebarTop, width: rightWidth, height: height)
         leftHandle.frame = NSRect(x: libraryGlass.frame.maxX - 2, y: sidebarTop, width: 8, height: height)
@@ -435,6 +449,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let minX = leftWidth > 0 ? edge + leftWidth + inset : inset
         let maxX = rightWidth > 0 ? bounds.width - edge - rightWidth - inset : bounds.width - inset
         let width = max(0, maxX - minX)
+        // The tabs belong to the middle column, between the two sidebars.
+        tabGlass.frame = NSRect(x: minX, y: sidebarTop, width: width,
+                                height: showsTabBar ? DocumentTabBarView.height : 0)
 
         var bottom = bounds.height - inset
         statusGlass.frame = NSRect(x: minX, y: bottom - 30, width: width, height: 30)
@@ -451,7 +468,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         // The tool rail is centred between the toolbar and the status bar (or the open drawer),
         // and only moves up if the multimeter would otherwise sit under it.
         let rail = ToolRailView.size
-        let visibleTop = root.safeAreaInsets.top + tabHeight
+        let visibleTop = root.safeAreaInsets.top + tabBarExtent
         let visibleBottom = viewModel.showOscilloscopeDrawer ? drawerGlass.frame.minY : statusGlass.frame.minY
         var railY = ((visibleTop + visibleBottom - rail.height) / 2).rounded()
         if viewModel.showMultimeter {
@@ -461,7 +478,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         let toastSize = toastGlass.contentView?.fittingSize ?? .zero
         let toastWidth = min(toastSize.width, width)
-        toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: isPlaybackShown ? top + playbackPill.fittingSize.height : top, width: toastWidth, height: toastSize.height)
+        // Clear of the playback pill, which hangs `playbackGap` below the tab strip.
+        let toastY = isPlaybackShown
+            ? visibleTop + playbackGap + SimulationPlaybackPillView.height + 14
+            : top
+        toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height)
         palette?.frame = bounds
 
         viewModel.canvasSize = bounds.size
@@ -487,6 +508,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
                 isDirty: $0.viewModel.hasUnsavedChanges, isSimulating: $0.viewModel.isSimulating
             )
         }, selectedID: tab.id)
+        tabGlass.isHidden = !showsTabBar
+        tabBar.isHidden = !showsTabBar
         window?.title = viewModel.document.title.isEmpty ? "Breadboard Studio" : viewModel.document.title
         window?.subtitle = viewModel.currentFileURL?.lastPathComponent ?? ""
         window?.isDocumentEdited = viewModel.hasUnsavedChanges
@@ -546,7 +569,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func syncPlaybackPill() {
         let shown = viewModel.isSimulating
         if shown { playbackPill.update() }
-        guard shown != isPlaybackShown else { return }
+        let shownOffset = tabBarExtent + playbackGap
+        guard shown != isPlaybackShown else {
+            // Opening or closing a tab moves the strip the pill hangs from.
+            if shown, playbackTop.constant != shownOffset { playbackTop.constant = shownOffset }
+            return
+        }
         isPlaybackShown = shown
         if shown {
             playbackPill.isHidden = false
@@ -555,7 +583,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            playbackTop.animator().constant = shown ? DocumentTabBarView.height + 6 : -20
+            playbackTop.animator().constant = shown ? shownOffset : -20
             playbackPill.animator().alphaValue = shown ? 1 : 0
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {

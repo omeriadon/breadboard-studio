@@ -506,6 +506,9 @@ public final class CircuitSimulator {
                     changed = true
                 }
             }
+            if InfraredLink.couple(&elements) {
+                changed = true
+            }
             if let earliest = pending.map(\.delay).min() {
                 for event in pending where event.delay == earliest {
                     elements[event.index].context.state = event.state

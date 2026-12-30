@@ -209,6 +209,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var themePreset: CanvasThemePreset = .xcodeBlue
     public var accentHex: String = "007AFF"
     public var renderStyle: ComponentRenderStyle = .physical
+    /// Ignored by the canvas: only the Wire tool starts wires.
     public var autoWireOnNodeClick: Bool = true
     public var showMiniMap: Bool = true
     public var crosshairMode: CanvasCrosshairMode = .full

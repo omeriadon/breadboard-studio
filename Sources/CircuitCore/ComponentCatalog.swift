@@ -28,6 +28,7 @@ public final class ComponentCatalog: @unchecked Sendable {
             register(pack: MegaComponentPack())
             register(pack: DigitalLogicPack())
             register(pack: AnalogCommPack())
+            register(pack: PowerInterfacePack())
         }
     }
 

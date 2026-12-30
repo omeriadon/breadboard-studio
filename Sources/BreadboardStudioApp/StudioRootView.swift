@@ -42,7 +42,8 @@ final class ResizeHandleView: NSView {
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .columnResize)
+        let cursor: NSCursor = if #available(macOS 15.0, *) { .columnResize } else { .resizeLeftRight }
+        addCursorRect(bounds, cursor: cursor)
     }
 
     override func updateTrackingAreas() {

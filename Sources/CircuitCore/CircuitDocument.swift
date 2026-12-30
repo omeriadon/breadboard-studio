@@ -49,6 +49,9 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var components: [ComponentInstance]
     public var wires: [Wire]
     public var subcircuits: [SubcircuitDefinition]
+    public var pcbBoards: [PCBBoardInstance] = []
+    public var pcbTraces: [PCBTrace] = []
+    public var pcbVias: [PCBVia] = []
     public var labels: [CanvasLabel]
 
     public init(
@@ -59,6 +62,9 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         components: [ComponentInstance] = [],
         wires: [Wire] = [],
         subcircuits: [SubcircuitDefinition] = [],
+        pcbBoards: [PCBBoardInstance] = [],
+        pcbTraces: [PCBTrace] = [],
+        pcbVias: [PCBVia] = [],
         labels: [CanvasLabel] = []
     ) {
         self.schemaVersion = schemaVersion
@@ -68,13 +74,18 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         self.components = components
         self.wires = wires
         self.subcircuits = subcircuits
+        self.pcbBoards = pcbBoards
+        self.pcbTraces = pcbTraces
+        self.pcbVias = pcbVias
         self.labels = labels
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
+        case pcbBoards, pcbTraces, pcbVias
     }
 
+    /// Files saved before labels or PCB layout existed lack those keys; they decode as empty.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
@@ -85,6 +96,9 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         wires = try values.decode([Wire].self, forKey: .wires)
         subcircuits = try values.decode([SubcircuitDefinition].self, forKey: .subcircuits)
         labels = try values.decodeIfPresent([CanvasLabel].self, forKey: .labels) ?? []
+        pcbBoards = try values.decodeIfPresent([PCBBoardInstance].self, forKey: .pcbBoards) ?? []
+        pcbTraces = try values.decodeIfPresent([PCBTrace].self, forKey: .pcbTraces) ?? []
+        pcbVias = try values.decodeIfPresent([PCBVia].self, forKey: .pcbVias) ?? []
     }
 
     public func encodeJSON() throws -> Data {

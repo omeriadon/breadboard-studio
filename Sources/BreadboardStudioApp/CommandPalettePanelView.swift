@@ -18,7 +18,7 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
     private let search = NSTextField()
     private let table = NSTableView()
     private let empty = UI.label("No matches", size: 12, color: .secondaryLabelColor)
-    private var glass: NSGlassEffectView!
+    private var glass: (any GlassSurface)!
     private var results: [PaletteCommand] = []
     private lazy var commands = actionCommands + boardCommands + templateCommands + partCommands
 

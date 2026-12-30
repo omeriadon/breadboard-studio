@@ -45,6 +45,8 @@ public enum CircuitExporter {
             }
         }
 
+        bounds = bounds.union(PCBRenderer.bounds(of: document))
+
         if bounds.isNull {
             return CGRect(x: 0, y: 0, width: 640, height: 400)
         }
@@ -230,6 +232,33 @@ public enum CircuitExporter {
             lines.append(#"  </g>"#)
         }
 
+        // PCB boards and copper
+        for board in document.pcbBoards {
+            let r = PCBRenderer.rect(of: board)
+            lines.append(String(
+                format: #"  <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="8" fill="%@"/>"#,
+                r.minX, r.minY, r.width, r.height, theme.hexString(for: PCBRenderer.maskColor(board.solderMask))
+            ))
+        }
+        for layer in [PCBCopperLayer.backCopper, .frontCopper] {
+            for trace in document.pcbTraces where trace.layer == layer {
+                let points = trace.points.map { point in
+                    let p = point.toCanvasPoint()
+                    return String(format: "%.1f,%.1f", p.x, p.y)
+                }.joined(separator: " ")
+                lines.append(String(
+                    format: #"  <polyline points="%@" fill="none" stroke="%@" stroke-width="%.1f" stroke-linecap="round" stroke-linejoin="round"/>"#,
+                    points,
+                    layer == .frontCopper ? "#d9463b" : "#3b78e7",
+                    max(2, trace.widthMM / PCBGeometry.millimetresPerGridUnit * Double(pitch))
+                ))
+            }
+        }
+        for via in document.pcbVias {
+            let p = via.position.toCanvasPoint()
+            lines.append(String(format: ##"  <circle cx="%.1f" cy="%.1f" r="4" fill="#c97b3c"/>"##, p.x, p.y))
+        }
+
         // Wires
         for wire in document.wires {
             guard let startGrid = document.worldPosition(for: wire.start),
@@ -405,6 +434,8 @@ public enum CircuitExporter {
                 showVoltageColors: showVoltageColors
             )
         }
+
+        PCBRenderer.draw(document, in: ctx, theme: theme)
 
         for wire in document.wires {
             guard let startGrid = document.worldPosition(for: wire.start),

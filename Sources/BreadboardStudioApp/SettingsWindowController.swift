@@ -6,7 +6,8 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController: NSWindowController {
     init(settings: StudioSettings) {
-        let window = LuminareWindow {
+        WindowCorners.install()
+        let window = LuminareCustomCornerRadiusWindow(cornerRadius: WindowCorners.radius) {
             LuminareSettingsView(settings: settings)
         }
         window.title = "Settings"

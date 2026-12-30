@@ -10,7 +10,8 @@ public enum CircuitLinter {
     ]
     private static let logicModels: Set<String> = [
         "ic_74hc00", "ic_74hc04", "ic_74hc08", "ic_74hc32", "ic_74hc86", "ic_74hc02",
-        "ic_74hc74", "ic_74hc595", "ic_74hc161", "ic_74hc138", "ic_cd4511", "ic_cd4017", "ic_74hc14"
+        "ic_74hc74", "ic_74hc595", "ic_74hc161", "ic_74hc138", "ic_cd4511", "ic_cd4017", "ic_74hc14",
+        "ic_74hc165", "ic_74hc4051"
     ]
 
     /// `snapshot` supplies the voltages and power readings. Wiring checks work without it.
@@ -119,6 +120,258 @@ public enum CircuitLinter {
             }
         }
 
+        checkContention(netlist, group: group, add: add)
+        checkPower(netlist, add: add)
+        // Power rails: the ground net, every supply terminal and regulator outputs.
+        var rails = Set(supplies.flatMap { [$0.positive, $0.negative] })
+        if let ground = netlist.groundNet {
+            rails.insert(shorts.find(ground))
+        }
+        for flat in netlist.components where flat.descriptor.simulationModelID.hasPrefix("regulator_") {
+            if let output = group(flat, "out") {
+                rails.insert(output)
+            }
+        }
+        checkFlyback(netlist, rails: rails, group: group, add: add)
+        found += duplicateDesignators(document)
+        found += danglingJunctions(document, catalog: catalog)
+
+        return found
+    }
+
+    // MARK: - Output contention
+
+    /// Outputs that only pull low (open collector or open drain) may safely share a net.
+    private static let openOutputModels: Set<String> = ["ic_lm339", "sensor_hall", "rotary_encoder"]
+
+    private struct Driver {
+        var flat: FlatComponent
+        var pin: PinDefinition
+        /// `nil` for a chip output, whose level depends on its inputs; otherwise the GPIO mode.
+        var gpioMode: String?
+
+        var description: String {
+            "\(flat.instance.label) \(pin.label)" + (gpioMode.map { " (\($0))" } ?? "")
+        }
+    }
+
+    private static func checkContention(
+        _ netlist: Netlist,
+        group: (FlatComponent, String) -> Int?,
+        add: (DiagnosticSeverity, FlatComponent, String) -> Void
+    ) {
+        var drivers: [Int: [Driver]] = [:]
+        for flat in netlist.components {
+            let isBoard = flat.descriptor.category == .boards
+            func property(_ key: String) -> String {
+                flat.instance.stringProperty(key, default: flat.descriptor.defaultPropertyMap[key]?.stringValue ?? "")
+            }
+            // A script decides pin modes at run time, so they are unknown here.
+            let isScripted = isBoard && !BoardScript.activeSource(
+                script: property(BoardScript.sourceKey),
+                preset: property(BoardScript.presetKey),
+                board: flat.descriptor.typeID
+            ).isEmpty
+            let isPowered = flat.instance.boolProperty("powered", default: true)
+
+            for pin in flat.descriptor.pins {
+                guard let net = group(flat, pin.id) else {
+                    continue
+                }
+                // "sw" is a bare switch contact on the joystick and encoder modules.
+                if pin.role == .output && pin.id != "sw" && !openOutputModels.contains(flat.descriptor.simulationModelID) {
+                    drivers[net, default: []].append(Driver(flat: flat, pin: pin, gpioMode: nil))
+                } else if isBoard && pin.role == .gpio && isPowered && !isScripted {
+                    let key = "mode_\(pin.id)"
+                    let mode = property(key).isEmpty ? "LOW" : property(key)
+                    // An untouched pin defaults to LOW; it only matters against a pin driven high.
+                    if mode != "INPUT" {
+                        let isDefault = flat.instance.properties[key] == nil
+                        drivers[net, default: []].append(Driver(flat: flat, pin: pin, gpioMode: isDefault ? "default LOW" : mode))
+                    }
+                }
+            }
+        }
+
+        for net in drivers.keys.sorted() {
+            let sharing = drivers[net] ?? []
+            let chips = sharing.filter { $0.gpioMode == nil }
+            let high = sharing.filter { $0.gpioMode == "HIGH" || $0.gpioMode == "BLINK" }
+            let explicit = sharing.filter { $0.gpioMode != nil && $0.gpioMode != "default LOW" }
+            let low = sharing.filter { $0.gpioMode == "LOW" || $0.gpioMode == "default LOW" }
+
+            var pair: (Driver, Driver)?
+            if chips.count > 1 {
+                pair = (chips[0], chips[1])
+            } else if let chip = chips.first, let pin = explicit.first {
+                pair = (chip, pin)
+            } else if let first = high.first, let second = low.first {
+                pair = (first, second)
+            } else if let blink = high.first(where: { $0.gpioMode == "BLINK" }), let steady = high.first(where: { $0.gpioMode == "HIGH" }) {
+                pair = (blink, steady)
+            }
+            if let (first, second) = pair {
+                add(.error, first.flat, "output \(first.pin.label)\(first.gpioMode.map { " (\($0))" } ?? "") is in contention with \(second.description) on the same net")
+            }
+        }
+    }
+
+    // MARK: - Unpowered parts
+
+    private static func needsPower(_ descriptor: ComponentDescriptor) -> Bool {
+        let model = descriptor.simulationModelID
+        return descriptor.category == .boards
+            || model.hasPrefix("ic_")
+            || model == "timer_555"
+            || model == "op_amp"
+            || model == "acs712"
+    }
+
+    private static func checkPower(
+        _ netlist: Netlist,
+        add: (DiagnosticSeverity, FlatComponent, String) -> Void
+    ) {
+        // Which parts touch each net. A part's own internally joined pins do not count as wiring.
+        var partsPerNet: [Int: Set<UUID>] = [:]
+        for (key, net) in netlist.netOfKey {
+            if case .pin(let id, _) = key {
+                partsPerNet[net, default: []].insert(id)
+            }
+        }
+        for flat in netlist.components where needsPower(flat.descriptor) {
+            func isWired(_ pin: PinDefinition) -> Bool {
+                guard let net = netlist.net(flat.instance.id, pin.id) else {
+                    return false
+                }
+                return partsPerNet[net, default: []].contains { $0 != flat.instance.id }
+            }
+            let pins = flat.descriptor.pins
+            let supplies = pins.filter { $0.role == .powerPositive }
+            let grounds = pins.filter { $0.role == .ground }
+            let signals = pins.filter { $0.role != .powerPositive && $0.role != .ground }
+            guard signals.contains(where: isWired) else {
+                continue
+            }
+            var missing: [String] = []
+            if flat.descriptor.category == .boards {
+                // A board runs from USB, so it only needs a supply pin when that is off.
+                if !grounds.isEmpty && !grounds.contains(where: isWired) {
+                    missing.append("ground")
+                }
+                if !flat.instance.boolProperty("powered", default: true) && !supplies.contains(where: isWired) {
+                    missing.append("supply")
+                }
+            } else {
+                missing = supplies.filter { !isWired($0) }.map(\.label)
+                // Extra ground pins are joined inside the package, so one is enough.
+                if !grounds.isEmpty && !grounds.contains(where: isWired) {
+                    missing.append(grounds[0].label)
+                }
+            }
+            if !missing.isEmpty {
+                add(.warning, flat, "is unpowered: \(missing.joined(separator: " and ")) is not connected")
+            }
+        }
+    }
+
+    // MARK: - Flyback diodes
+
+    private static let coils: [String: (String, String)] = [
+        "inductor": ("a", "b"),
+        "dc_motor": ("pos", "neg"),
+        "relay_spdt": ("coil1", "coil2")
+    ]
+    private static let flybackModels: Set<String> = ["diode", "schottky_diode", "zener_diode"]
+
+    private static func checkFlyback(
+        _ netlist: Netlist,
+        rails: Set<Int>,
+        group: (FlatComponent, String) -> Int?,
+        add: (DiagnosticSeverity, FlatComponent, String) -> Void
+    ) {
+        var switched: Set<Int> = []
+        var diodes: Set<Set<Int>> = []
+        for flat in netlist.components {
+            let pins: [String]
+            switch flat.descriptor.simulationModelID {
+            case "npn_bjt", "pnp_bjt": pins = ["collector", "emitter"]
+            case "n_mosfet": pins = ["drain", "source"]
+            default: pins = []
+            }
+            // A terminal tied to ground or a supply is not a switching node.
+            for pin in pins {
+                if let net = group(flat, pin), !rails.contains(net) {
+                    switched.insert(net)
+                }
+            }
+            if flybackModels.contains(flat.descriptor.simulationModelID),
+               let anode = group(flat, "anode"), let cathode = group(flat, "cathode") {
+                diodes.insert([anode, cathode])
+            }
+        }
+        for flat in netlist.components {
+            guard let (first, second) = coils[flat.descriptor.simulationModelID],
+                  let a = group(flat, first), let b = group(flat, second),
+                  switched.contains(a) || switched.contains(b),
+                  !diodes.contains([a, b]) else {
+                continue
+            }
+            add(.warning, flat, "is switched by a transistor with no flyback diode across it")
+        }
+    }
+
+    // MARK: - Document checks
+
+    private static func duplicateDesignators(_ document: CircuitDocument) -> [SimulationDiagnostic] {
+        var byLabel: [String: [ComponentInstance]] = [:]
+        for component in document.components where !component.label.isEmpty {
+            byLabel[component.label, default: []].append(component)
+        }
+        return byLabel.keys.sorted().flatMap { label -> [SimulationDiagnostic] in
+            let sharing = byLabel[label] ?? []
+            guard sharing.count > 1 else {
+                return []
+            }
+            return sharing.dropFirst().map {
+                SimulationDiagnostic.make(.warning, "\(label) is used as the designator of \(sharing.count) components.", $0.id)
+            }
+        }
+    }
+
+    private static func danglingJunctions(_ document: CircuitDocument, catalog: ComponentCatalog) -> [SimulationDiagnostic] {
+        var occupied: Set<GridPoint> = []
+        for component in document.components {
+            guard let descriptor = document.descriptor(for: component.typeID, catalog: catalog) else {
+                continue
+            }
+            for pin in descriptor.pins {
+                occupied.insert(component.worldPosition(for: pin))
+            }
+        }
+        var ends: [GridPoint: Int] = [:]
+        for wire in document.wires {
+            for case .gridJunction(let point) in [wire.start, wire.end] {
+                ends[point, default: 0] += 1
+            }
+        }
+
+        var found: [SimulationDiagnostic] = []
+        for wire in document.wires {
+            for (end, other) in [(wire.start, wire.end), (wire.end, wire.start)] {
+                guard case .gridJunction(let point) = end,
+                      ends[point] == 1,
+                      !occupied.contains(point),
+                      !document.breadboards.contains(where: { $0.hole(atWorldPoint: point) != nil }) else {
+                    continue
+                }
+                var owner: UUID?
+                if case .componentPin(let componentID, _) = other {
+                    owner = componentID
+                }
+                let source = owner.flatMap { document.component(id: $0)?.label }.map { " from \($0)" } ?? ""
+                found.append(.make(.warning, "A wire\(source) ends unconnected at (\(point.x), \(point.y)).", owner))
+            }
+        }
         return found
     }
 

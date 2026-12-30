@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "BreadboardStudio",
     platforms: [
-        .macOS(.v27)
+        .macOS(.v14)
     ],
     products: [
         .library(name: "CircuitCore", targets: ["CircuitCore"]),
