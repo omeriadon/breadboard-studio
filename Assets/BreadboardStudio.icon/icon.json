@@ -56,6 +56,13 @@
           "glass" : true,
           "image-name" : "image_unspecified_unspecified_template.svg",
           "name" : "Grid"
+        },
+        {
+          "fill" : "none",
+          "glass" : true,
+          "image-name" : "grid-sub.svg",
+          "name" : "Grid Sub",
+          "opacity" : 0.47
         }
       ],
       "name" : "Grid",
