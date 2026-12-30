@@ -58,6 +58,10 @@ struct LuminareSettingsView: View {
     @State private var ai = AISettings.load()
     /// Resolved binary per provider. A missing key means not checked yet.
     @State private var cliStatus: [AIProvider: String?] = [:]
+    /// Installed models returned by Ollama's `/api/tags`. Nil when unreachable or not yet fetched.
+    @State private var ollamaModels: [String]?
+    @State private var isLoadingOllamaModels = false
+    @State private var usingCustomModel = false
     @State private var storedCrosshair = UserDefaults.standard.string(forKey: LuminareSettingsView.crosshairKey)
     @Environment(\.colorScheme) private var colorScheme
 
@@ -126,8 +130,8 @@ struct LuminareSettingsView: View {
                     }
                 }
 
-            HStack(spacing: 7) {
-                SettingsTabIcon(symbol: tab.symbolName, side: 16)
+            HStack(alignment: .center, spacing: 9) {
+                SettingsTabIcon(symbol: tab.symbolName, side: 24)
                 Text(tab.title)
                     .font(.system(size: 16, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
@@ -185,6 +189,19 @@ struct LuminareSettingsView: View {
                 GridThumbnail(style: style, theme: canvasTheme(settings.themePreset))
             }
         }
+        visualSection(
+            "Crosshair Style",
+            hint: "Guide lines at the pointer. Centered is a small cross; Full spans the whole canvas for lining parts up."
+        ) {
+            VisualPicker(
+                values: Array(CanvasCrosshairMode.allCases),
+                selection: crosshairMode,
+                columns: 3,
+                title: { $0.rawValue.capitalized }
+            ) { mode in
+                CrosshairThumbnail(mode: mode, theme: canvasTheme(settings.themePreset))
+            }
+        }
         LuminareSection("Grid & Placement") {
             menu("Major grid interval", $settings.majorGridInterval, [4, 5, 8, 10],
                  hint: "Every this-many grid steps is drawn stronger, to help you count distances.") { "\($0)" }
@@ -194,10 +211,6 @@ struct LuminareSettingsView: View {
                    hint: "Lets parts sit anywhere on the canvas. When off, parts must go on a breadboard if there is one.")
             toggle("Show mini-map", $settings.showMiniMap,
                    hint: "A small overview of the whole circuit in the corner of the canvas.")
-            menu("Crosshair style", crosshairMode, Array(CanvasCrosshairMode.allCases),
-                 hint: "Guide lines at the pointer. Centered is a small cross; Full spans the whole canvas for lining parts up.") {
-                $0.rawValue.capitalized
-            }
         }
         LuminareSection("Labels & Hover") {
             toggle("Pin labels", $settings.showPinLabels,
@@ -330,6 +343,76 @@ struct LuminareSettingsView: View {
 
     // MARK: - AI
 
+    private enum ModelChoice: Hashable {
+        case cliDefault
+        case preset(String)
+        case custom
+    }
+
+    private func supportedModels(for provider: AIProvider) -> [String] {
+        if provider == .ollama, let ollamaModels, !ollamaModels.isEmpty {
+            return ollamaModels
+        }
+        return provider.modelPresets
+    }
+
+    private var modelChoices: [ModelChoice] {
+        var items: [ModelChoice] = []
+        if ai.provider.isCLI {
+            items.append(.cliDefault)
+        }
+        items += supportedModels(for: ai.provider).map(ModelChoice.preset)
+        items.append(.custom)
+        return items
+    }
+
+    private var modelChoice: Binding<ModelChoice> {
+        Binding(
+            get: {
+                if usingCustomModel { return .custom }
+                let current = ai.model.trimmingCharacters(in: .whitespacesAndNewlines)
+                if ai.provider.isCLI && current.isEmpty { return .cliDefault }
+                if supportedModels(for: ai.provider).contains(current) { return .preset(current) }
+                return .custom
+            },
+            set: { choice in
+                switch choice {
+                case .cliDefault:
+                    usingCustomModel = false
+                    ai.model = ""
+                    ai.save()
+                case .preset(let name):
+                    usingCustomModel = false
+                    ai.model = name
+                    ai.save()
+                case .custom:
+                    usingCustomModel = true
+                }
+            }
+        )
+    }
+
+    private func label(for choice: ModelChoice) -> String {
+        switch choice {
+        case .cliDefault:     "CLI Default"
+        case .preset(let id): id
+        case .custom:         "Custom…"
+        }
+    }
+
+    private func syncCustomModelFlag() {
+        let current = ai.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if ai.provider.isCLI && current.isEmpty {
+            usingCustomModel = false
+        } else {
+            usingCustomModel = !supportedModels(for: ai.provider).contains(current)
+        }
+    }
+
+    private var ollamaFetchKey: String {
+        ai.provider == .ollama ? ai.customBaseURL : ""
+    }
+
     @ViewBuilder private var aiTab: some View {
         visualSection(
             "Assistant",
@@ -340,24 +423,48 @@ struct LuminareSettingsView: View {
             }
         }
         .task(id: ai.cliPath) { await checkCLIs() }
+        .task(id: ollamaFetchKey) {
+            syncCustomModelFlag()
+            guard ai.provider == .ollama else { return }
+            isLoadingOllamaModels = true
+            let fetched = await OllamaModelDiscovery.fetchModels(baseURL: ai.customBaseURL)
+            guard !Task.isCancelled else { return }
+            ollamaModels = fetched
+            isLoadingOllamaModels = false
+            syncCustomModelFlag()
+        }
         LuminareSection("Model") {
-            field("Model override", hint: ai.provider.isCLI
-                  ? "Leave blank to use the CLI's default model. It runs on your existing subscription, with no API key."
-                  : "The exact model name on your server. Type any name, or pick a preset.") {
-                TextField("Model override", text: aiValue(\.model),
-                          prompt: Text(ai.provider.isCLI ? "CLI default" : ai.provider.defaultModel))
+            menu(
+                "Model",
+                modelChoice,
+                modelChoices,
+                hint: ai.provider.isCLI
+                    ? "Pick a model supported by \(ai.provider.shortName), use CLI Default, or choose Custom… to enter any model ID."
+                    : "Installed Ollama models are loaded automatically when Ollama is running. Choose Custom… to enter any model name."
+            ) { label(for: $0) }
+            if modelChoice.wrappedValue == .custom {
+                field("Custom model", hint: "Type any model alias or exact model ID accepted by \(ai.provider.shortName).") {
+                    TextField("Custom model", text: aiValue(\.model),
+                              prompt: Text(ai.provider.modelPresets.first ?? "Model ID"))
+                }
             }
-            if !ai.provider.modelPresets.isEmpty {
+            if ai.provider == .ollama {
                 HStack(spacing: 6) {
-                    ForEach(ai.provider.modelPresets, id: \.self) { preset in
-                        Button(preset) { aiValue(\.model).wrappedValue = preset }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .lineLimit(1)
+                    if isLoadingOllamaModels {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("Checking installed Ollama models…")
+                    } else if let ollamaModels, !ollamaModels.isEmpty {
+                        Text("Loaded \(ollamaModels.count) installed Ollama \(ollamaModels.count == 1 ? "model" : "models").")
+                    } else {
+                        Text("Ollama not reachable — showing common presets.")
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(8)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
             }
         }
         LuminareSection("Connection") {
@@ -373,10 +480,6 @@ struct LuminareSettingsView: View {
                     SecureField("API key", text: aiValue(\.apiKey), prompt: Text("Optional"))
                 }
             }
-        }
-        LuminareSection("Privacy") {
-            toggle("Include live circuit context", aiValue(\.includeCircuitContext),
-                   hint: "Sends components, wires, nets, ERC diagnostics and live voltages with each message.")
         }
     }
 
@@ -435,6 +538,7 @@ struct LuminareSettingsView: View {
             set: {
                 ai = AISettings.load(provider: $0)
                 ai.save()
+                syncCustomModelFlag()
             }
         )
     }

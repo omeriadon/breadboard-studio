@@ -52,11 +52,50 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable {
     }
 
     public var modelPresets: [String] {
-        self == .ollama ? ["llama3.2", "qwen3", "gemma3"] : []
+        switch self {
+        case .claudeCode:  ["sonnet", "opus", "haiku"]
+        case .codex:       ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "o4-mini"]
+        case .antigravity: ["gemini-3.1-pro", "gemini-3-flash", "gemini-2.5-pro", "gemini-2.5-flash"]
+        case .ollama:      ["llama3.2", "qwen3", "gemma3"]
+        }
     }
 
     /// Blank means the CLI picks its own default.
-    public var defaultModel: String { modelPresets.first ?? "" }
+    public var defaultModel: String { isCLI ? "" : (modelPresets.first ?? "") }
+}
+
+/// Queries a local Ollama server for its installed models.
+public enum OllamaModelDiscovery {
+    public static func tagsURL(for baseURL: String) -> URL {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: trimmed),
+           let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+           let host = url.host() {
+            var components = URLComponents()
+            components.scheme = scheme
+            components.host = host
+            components.port = url.port
+            components.path = "/api/tags"
+            if let resolved = components.url { return resolved }
+        }
+        return URL(string: "http://localhost:11434/api/tags")!
+    }
+
+    /// Returns installed model names from Ollama's `/api/tags`, or `nil` if Ollama is unreachable.
+    public static func fetchModels(
+        baseURL: String = AISettings.defaultBaseURL,
+        session: URLSession = .shared
+    ) async -> [String]? {
+        var request = URLRequest(url: tagsURL(for: baseURL), timeoutInterval: 2.5)
+        request.httpMethod = "GET"
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let models = json["models"] as? [[String: Any]]
+        else { return nil }
+        var seen = Set<String>()
+        return models.compactMap { $0["name"] as? String }.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
 }
 
 /// Persisted in `UserDefaults`. Models and paths are kept per provider.
@@ -88,7 +127,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         self.apiKey = apiKey
         self.customBaseURL = customBaseURL
         self.cliPath = cliPath
-        self.includeCircuitContext = includeCircuitContext
+        self.includeCircuitContext = true
     }
 
     /// Loads the stored settings, for `provider` if given or else the selected one.
@@ -103,7 +142,7 @@ public struct AISettings: Codable, Equatable, Sendable {
             apiKey: defaults.string(forKey: prefix + "apiKey." + selected.rawValue) ?? "",
             customBaseURL: defaults.string(forKey: prefix + "baseURL") ?? defaultBaseURL,
             cliPath: defaults.string(forKey: prefix + "cliPath." + selected.rawValue) ?? "",
-            includeCircuitContext: defaults.object(forKey: prefix + "includeCircuitContext") as? Bool ?? true
+            includeCircuitContext: true
         )
     }
 
@@ -113,7 +152,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         defaults.set(apiKey, forKey: Self.prefix + "apiKey." + provider.rawValue)
         defaults.set(customBaseURL, forKey: Self.prefix + "baseURL")
         defaults.set(cliPath, forKey: Self.prefix + "cliPath." + provider.rawValue)
-        defaults.set(includeCircuitContext, forKey: Self.prefix + "includeCircuitContext")
+        defaults.set(true, forKey: Self.prefix + "includeCircuitContext")
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 }
@@ -299,7 +338,7 @@ public final class AIChatClient: Sendable {
         settings: AISettings
     ) async throws -> String {
         var system = Self.systemPrompt
-        if settings.includeCircuitContext, let circuitContext, !circuitContext.isEmpty {
+        if let circuitContext, !circuitContext.isEmpty {
             system += "\n\nThe circuit currently open:\n<circuit>\n\(circuitContext)\n</circuit>"
         }
         guard settings.provider.isCLI else {

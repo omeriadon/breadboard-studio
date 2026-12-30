@@ -265,6 +265,50 @@ struct GridThumbnail: View {
     }
 }
 
+// MARK: - Crosshair Style
+
+struct CrosshairThumbnail: View {
+    let mode: CanvasCrosshairMode
+    let theme: CanvasTheme
+
+    var body: some View {
+        Canvas { context, size in
+            context.background(size, Color(cgColor: theme.canvasBackground))
+            context.gridLines(size, spacing: 11, Color(cgColor: theme.gridMinorLine), width: 0.6)
+
+            let cursor = CGPoint(x: size.width * 0.54, y: size.height * 0.48)
+            let accent = Color(cgColor: theme.accentBlue)
+
+            switch mode {
+            case .off:
+                break
+            case .centered:
+                let arm: CGFloat = 15
+                let gap: CGFloat = 4.5
+                let guide = accent.opacity(0.8)
+                context.line([CGPoint(x: cursor.x - arm, y: cursor.y), CGPoint(x: cursor.x - gap, y: cursor.y)], guide, width: 1.4)
+                context.line([CGPoint(x: cursor.x + gap, y: cursor.y), CGPoint(x: cursor.x + arm, y: cursor.y)], guide, width: 1.4)
+                context.line([CGPoint(x: cursor.x, y: cursor.y - arm), CGPoint(x: cursor.x, y: cursor.y - gap)], guide, width: 1.4)
+                context.line([CGPoint(x: cursor.x, y: cursor.y + gap), CGPoint(x: cursor.x, y: cursor.y + arm)], guide, width: 1.4)
+            case .full:
+                let guide = accent.opacity(0.7)
+                var horizontal = Path()
+                horizontal.move(to: CGPoint(x: 0, y: cursor.y))
+                horizontal.addLine(to: CGPoint(x: size.width, y: cursor.y))
+                var vertical = Path()
+                vertical.move(to: CGPoint(x: cursor.x, y: 0))
+                vertical.addLine(to: CGPoint(x: cursor.x, y: size.height))
+                let dashed = StrokeStyle(lineWidth: 1.2, dash: [4, 3])
+                context.stroke(horizontal, with: .color(guide), style: dashed)
+                context.stroke(vertical, with: .color(guide), style: dashed)
+            }
+
+            context.dot(cursor, radius: 5.5, accent.opacity(0.22))
+            context.dot(cursor, radius: 2.8, accent)
+        }
+    }
+}
+
 // MARK: - Wire Routing
 
 struct WireThumbnail: View {
