@@ -16,7 +16,7 @@ extension CircuitDocument {
 // MARK: - Netlist Connectivity
 
 /// Union-find over pins, breadboard strips and grid junctions.
-private struct NetBuilder {
+struct NetBuilder {
     enum Node: Hashable {
         case pin(UUID, String)
         case strip(UUID, String)
@@ -316,7 +316,7 @@ private struct SPICEWriter {
             let inner = newNet()
             add("L", label, [net(part, "a"), inner], format(number("inductance")))
             resistor("\(label)_esr", inner, net(part, "b"), number("seriesResistance"))
-        case "diode":
+        case "diode", "schottky_diode", "ir_led":
             diode(label, net(part, "anode"), net(part, "cathode"), forwardVoltage: number("forwardVoltage", 0.7))
         case "zener_diode":
             diode(label, net(part, "anode"), net(part, "cathode"), forwardVoltage: number("forwardVoltage", 0.7), breakdown: number("zenerVoltage", 5.1))

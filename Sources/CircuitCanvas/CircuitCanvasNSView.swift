@@ -614,6 +614,9 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
 
+        // 1b. PCB boards, copper, vias and silkscreen
+        PCBRenderer.draw(document, in: ctx, theme: theme)
+
         // 2. Wires
         for wire in document.wires {
             guard let startGrid = document.worldPosition(for: wire.start),
@@ -1476,7 +1479,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func shouldShowMiniMap() -> Bool {
-        displayOptions.showMiniMap && (!document.breadboards.isEmpty || !document.components.isEmpty)
+        displayOptions.showMiniMap && (!document.breadboards.isEmpty || !document.components.isEmpty || !document.pcbBoards.isEmpty)
     }
 
     private func miniMapRect() -> CGRect? {
@@ -1589,6 +1592,11 @@ public final class CircuitCanvasNSView: NSView {
             ctx.setStrokeColor(bbStroke)
             ctx.setLineWidth(0.7)
             ctx.strokePath()
+        }
+
+        for board in document.pcbBoards {
+            ctx.setFillColor(PCBRenderer.maskColor(board.solderMask))
+            ctx.fill(tf.worldRectToMap(PCBRenderer.rect(of: board)))
         }
 
         // 2. Wires
