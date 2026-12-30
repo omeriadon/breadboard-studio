@@ -108,7 +108,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CircuitCoreTests",
-            dependencies: ["CircuitCore"],
+            dependencies: ["CircuitCore", "CircuitEngine", "CircuitCanvas", "CircuitSync"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

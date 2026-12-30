@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CircuitCore
 import CircuitEngine
@@ -5614,3 +5615,4 @@ public final class CircuitCanvasNSView: NSView {
     @objc private func ctxZoomToFit() { zoomToFit() }
     @objc private func ctxResetZoom() { resetZoom() }
 }
+#endif

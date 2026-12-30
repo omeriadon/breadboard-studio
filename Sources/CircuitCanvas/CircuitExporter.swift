@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CircuitCore
 import CircuitEngine
@@ -504,3 +505,4 @@ public enum CircuitExporter {
          .replacingOccurrences(of: "'", with: "&apos;")
     }
 }
+#endif

@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import Foundation
+#endif
 import CircuitCanvas
 import CircuitCore
 import Combine
@@ -24,6 +28,7 @@ public enum ThemeChoice: String, SettingChoice, Sendable {
         }
     }
 
+#if os(macOS)
     var appearance: NSAppearance? {
         switch self {
         case .system: return nil
@@ -31,6 +36,7 @@ public enum ThemeChoice: String, SettingChoice, Sendable {
         case .light:  return NSAppearance(named: .aqua)
         }
     }
+#endif
 
     var canvasOverride: CanvasAppearanceOverride {
         switch self {
@@ -143,7 +149,9 @@ public final class StudioSettings: ObservableObject {
     /// Xcode Blue is the one accent, whatever the canvas theme.
     public var accentHex: String { "007AFF" }
 
+#if os(macOS)
     public var accentColor: NSColor { NSColor(srgbRed: 0, green: 122 / 255, blue: 1, alpha: 1) }
+#endif
 
     /// Themes designed for one appearance override the light/dark choice.
     var effectiveTheme: ThemeChoice {
@@ -154,7 +162,9 @@ public final class StudioSettings: ObservableObject {
         }
     }
 
+#if os(macOS)
     var appearance: NSAppearance? { effectiveTheme.appearance }
+#endif
 
     var canvasOverride: CanvasAppearanceOverride { effectiveTheme.canvasOverride }
 
