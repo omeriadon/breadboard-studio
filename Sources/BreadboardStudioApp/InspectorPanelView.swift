@@ -3,16 +3,17 @@ import CircuitCanvas
 import CircuitCore
 import CircuitEngine
 
-/// The floating inspector. A fixed header with compact actions sits above scrolling sections.
+/// The floating inspector, laid out as a native properties form: a fixed header above
+/// scrolling `NSGridView` sections separated by hairlines.
 @MainActor
 final class InspectorPanelView: FlippedView {
     private let viewModel: StudioViewModel
-    private let titleLabel = UI.label("", size: 13, weight: .semibold)
-    private let subtitleLabel = UI.label("", size: 10.5, color: .secondaryLabelColor)
+    private let titleLabel = UI.label("", size: 13, weight: .bold)
+    private let subtitleLabel = UI.label("", size: 11, color: .secondaryLabelColor)
     private let actions = UI.stack([], spacing: 2)
     private let body_ = UI.stack([], .vertical, spacing: 0)
     private var scroll: NSScrollView!
-    private var form = InspectorForm()
+    private var form = InspectorGridForm()
     private var builtKey = ""
 
     private static let devBoards: Set<String> = ["raspberry_pi_4", "raspberry_pi_pico", "arduino_uno_r3", "esp32_devkit"]
@@ -20,6 +21,7 @@ final class InspectorPanelView: FlippedView {
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
         super.init(frame: .zero)
+        prefersCompactControlSizeMetrics = true
 
         // Size to the text, so the spacer beside the titles cannot squeeze them.
         for label in [titleLabel, subtitleLabel] {
@@ -74,7 +76,7 @@ final class InspectorPanelView: FlippedView {
         }
         builtKey = key
 
-        form = InspectorForm()
+        form = InspectorGridForm()
         actions.arrangedSubviews.forEach { $0.removeFromSuperview() }
         body_.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
@@ -110,15 +112,18 @@ final class InspectorPanelView: FlippedView {
 
     private func headerButton(_ label: String, _ symbol: String, destructive: Bool = false, _ action: @escaping () -> Void) {
         let button = ActionButton.icon(symbol, label: label, handler: action)
+        button.controlSize = .small
         if destructive { button.hasDestructiveAction = true }
         actions.addArrangedSubview(button)
     }
 
     private func packageButton() {
         form.section {
-            form.buttonRow([form.button("Package as Custom IC…", symbol: "shippingbox") { [weak viewModel] in
+            let button = form.button("Package as Custom IC…", symbol: "shippingbox") { [weak viewModel] in
                 viewModel?.showCreateICSheet = true
-            }])
+            }
+            button.bezelColor = StudioTheme.accent
+            form.full(button)
         }
     }
 
@@ -146,27 +151,26 @@ final class InspectorPanelView: FlippedView {
             let field = CommitField(initial.label, placeholder: "Label") {
                 viewModel.updateComponentLabel(componentID: id, label: $0)
             }
-            form.row("Label", [field])
+            form.row("Label", field)
             form.onUpdate { field.refresh(current().label) }
             if let summary = descriptor?.summary, !summary.isEmpty { form.note(summary) }
         }
 
-        form.section("Electrical") {
+        form.section(viewModel.isSimulating ? "Telemetry" : "Electrical") {
             if viewModel.isSimulating {
-                form.readouts([
-                    ("Voltage", { EngineeringFormatter.format(telemetry().voltageDrop, unit: "V") }),
-                    ("Current", { EngineeringFormatter.format(telemetry().current, unit: "A") }),
-                    ("Power", { EngineeringFormatter.format(telemetry().power, unit: "W") }),
-                ])
+                form.value("Voltage") { EngineeringFormatter.format(telemetry().voltageDrop, unit: "V") }
+                form.value("Current") { EngineeringFormatter.format(telemetry().current, unit: "A") }
+                form.value("Power") { EngineeringFormatter.format(telemetry().power, unit: "W") }
                 if descriptor?.symbolKind == .led {
                     let bar = NSProgressIndicator()
                     bar.isIndeterminate = false
                     bar.maxValue = 1
                     bar.controlSize = .small
-                    bar.translatesAutoresizingMaskIntoConstraints = false
-                    bar.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
-                    let percent = UI.label("", weight: .medium, digits: true)
-                    form.row("Brightness", [bar, percent])
+                    bar.setAccessibilityLabel("Brightness")
+                    let percent = UI.label("", digits: true)
+                    percent.alignment = .right
+                    percent.widthAnchor.constraint(equalToConstant: 34).isActive = true
+                    form.row("Brightness", UI.stack([bar, percent], spacing: 6), alignment: .center)
                     form.onUpdate {
                         let brightness = max(0, min(1, telemetry().brightness))
                         bar.doubleValue = brightness
@@ -183,19 +187,24 @@ final class InspectorPanelView: FlippedView {
                     form.value("Buzzer") { telemetry().isActive ? "Active" : "Silent" }
                 }
             } else {
-                form.note("Enter Simulate mode (⌘P) for live readings")
+                form.note("Switch to Simulate (⌘P) for live readings.", size: 11)
             }
 
-            let warning = UI.label("⚠ Overcurrent", weight: .semibold, color: .systemRed)
-            form.add(warning)
-            form.onUpdate { warning.isHidden = !telemetry().isOvercurrent }
+            let status = UI.label("", weight: .semibold, color: .systemRed)
+            let statusRow = form.row("Status", status)
+            form.onUpdate { [weak self] in
+                var problems: [String] = []
+                if self?.isBlown(id) == true { problems.append("Fuse blown") }
+                if telemetry().isOvercurrent { problems.append("⚠ Overcurrent") }
+                status.stringValue = problems.joined(separator: " · ")
+                statusRow.isHidden = problems.isEmpty
+            }
 
             if isBlown(id) {
-                let label = UI.label("Fuse blown", weight: .semibold, color: .systemRed)
                 let reset = form.button("Reset Fuse") {
                     viewModel.handleInteractiveToggle(componentID: id, pinID: "blown")
                 }
-                form.add(UI.stack([label, UI.spacer(), reset]))
+                form.row("", reset, fills: false)
             }
         }
 
@@ -235,6 +244,7 @@ final class InspectorPanelView: FlippedView {
             }
             let field = CommitField("", placeholder: spec.label)
             field.alignment = .right
+            field.setAccessibilityLabel(spec.label)
             field.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
             let stepper = ActionStepper(value: number(), range: range, step: step, handler: commit)
             field.onCommit = { text in
@@ -246,10 +256,9 @@ final class InspectorPanelView: FlippedView {
                 field.stringValue = Self.format(number())
                 field.refresh(field.stringValue)
             }
-            let unitLabel = UI.label(unit, size: 10, color: .secondaryLabelColor)
-            unitLabel.translatesAutoresizingMaskIntoConstraints = false
-            unitLabel.widthAnchor.constraint(equalToConstant: 28).isActive = true
-            form.row(spec.label, [field, unitLabel, stepper])
+            let unitLabel = UI.label(unit, size: 11, color: .secondaryLabelColor)
+            unitLabel.widthAnchor.constraint(equalToConstant: 22).isActive = true
+            form.row(spec.label, UI.stack([field, unitLabel, stepper], spacing: 4), alignment: .center)
             form.onUpdate {
                 field.refresh(Self.format(number()))
                 stepper.doubleValue = number()
@@ -260,13 +269,11 @@ final class InspectorPanelView: FlippedView {
             let slider = ActionSlider(value: number(), range: low...max(low, high)) { set(.double($0), undo: false) }
             slider.onBegin = { viewModel.beginUndoGroup() }
             slider.setAccessibilityLabel(spec.label)
-            let readout = UI.label("", weight: .medium, digits: true)
+            let readout = UI.label("", digits: true)
             readout.alignment = .right
-            readout.translatesAutoresizingMaskIntoConstraints = false
-            readout.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            slider.translatesAutoresizingMaskIntoConstraints = false
-            slider.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
-            form.row(spec.label, [slider, readout])
+            readout.widthAnchor.constraint(equalToConstant: 46).isActive = true
+            slider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            form.row(spec.label, UI.stack([slider, readout], spacing: 4), alignment: .center)
             form.onUpdate {
                 if !slider.isTracking { slider.doubleValue = number() }
                 readout.stringValue = Self.readout(number(), unit: unit)
@@ -275,8 +282,9 @@ final class InspectorPanelView: FlippedView {
         case .toggle:
             func isOn() -> Bool { value().boolValue ?? spec.defaultValue.boolValue ?? false }
             let toggle = ActionSwitch(isOn: isOn()) { set(.bool($0)) }
+            toggle.controlSize = .small
             toggle.setAccessibilityLabel(spec.label)
-            form.row(spec.label, [toggle])
+            form.row(spec.label, toggle, alignment: .center, fills: false)
             form.onUpdate { toggle.state = isOn() ? .on : .off }
 
         case .picker(let options):
@@ -284,13 +292,14 @@ final class InspectorPanelView: FlippedView {
             let popUp = ChoicePopUp(options, selected: choice(), title: { $0 }) { set(.string($0)) }
             popUp.controlSize = .small
             popUp.setAccessibilityLabel(spec.label)
-            form.row(spec.label, [popUp])
+            form.row(spec.label, popUp)
             form.onUpdate { popUp.select(choice()) }
 
         case .text:
             func text() -> String { value().stringValue ?? "" }
             let field = CommitField(text(), placeholder: spec.label) { set(.string($0)) }
-            form.row(spec.label, [field])
+            field.setAccessibilityLabel(spec.label)
+            form.row(spec.label, field)
             form.onUpdate { field.refresh(text()) }
 
         case .code:
@@ -304,11 +313,11 @@ final class InspectorPanelView: FlippedView {
             ) {
                 set(.string($0), undo: false)
             }
-            form.add(UI.label(spec.label, color: .secondaryLabelColor))
-            form.add(editor.scroll)
+            form.full(UI.label(spec.label, color: .secondaryLabelColor))
+            form.full(editor.scroll)
             let problems = UI.wrapping("", color: .systemOrange)
             problems.isSelectable = true
-            form.add(problems)
+            let problemsRow = form.full(problems)
             var checked: String?
             // This closure also keeps the editor's delegate alive.
             form.onUpdate {
@@ -320,7 +329,7 @@ final class InspectorPanelView: FlippedView {
                 checked = source
                 let found = BoardScriptEngine.problems(in: source, descriptor: descriptor)
                 problems.stringValue = found.map { "⚠ \($0)" }.joined(separator: "\n")
-                problems.isHidden = found.isEmpty
+                problemsRow.isHidden = found.isEmpty
             }
         }
     }
@@ -348,35 +357,39 @@ final class InspectorPanelView: FlippedView {
         let modes = [("LOW", "L", "Low"), ("HIGH", "H", "High"), ("BLINK", "B", "Blink"), ("INPUT", "I", "Input")]
 
         form.section("GPIO Pins", detail: "\(pins.count)") {
-            let rows = pins.enumerated().map { index, pin -> NSView in
+            let grid = NSGridView()
+            grid.rowSpacing = 4
+            grid.columnSpacing = 8
+            grid.rowAlignment = .firstBaseline
+            for pin in pins {
                 let key = "mode_\(pin.id)"
                 let control = NSSegmentedControl()
                 control.segmentCount = modes.count
                 control.trackingMode = .selectOne
                 control.controlSize = .mini
+                control.font = .systemFont(ofSize: 9)
                 for (segment, mode) in modes.enumerated() {
                     control.setLabel(mode.1, forSegment: segment)
                     control.setWidth(22, forSegment: segment)
                     control.setToolTip("\(pin.label): \(mode.2)", forSegment: segment)
                 }
                 control.setAccessibilityLabel("\(pin.label) mode")
+                control.setContentHuggingPriority(.required, for: .horizontal)
                 let target = SegmentTarget { segment in
                     viewModel.updateComponentProperty(componentID: componentID, key: key, value: .string(modes[segment].0))
                 }
                 control.target = target
                 control.action = #selector(SegmentTarget.fire(_:))
 
-                let name = UI.label(pin.label, weight: .medium, mono: true)
-                let voltage = UI.label("", size: 10.5, digits: true)
+                let name = UI.label(pin.label, mono: true)
+                name.toolTip = pin.label
+                name.setContentCompressionResistancePriority(.required, for: .horizontal)
+                let voltage = UI.label("", mono: true)
                 voltage.alignment = .right
-                voltage.translatesAutoresizingMaskIntoConstraints = false
-                voltage.widthAnchor.constraint(equalToConstant: 34).isActive = true
-                voltage.isHidden = !viewModel.isSimulating
-
-                let stack = UI.stack([name, UI.spacer(), control, voltage], spacing: 8, insets: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 6))
-                stack.heightAnchor.constraint(equalToConstant: 24).isActive = true
-                let box = BoxView(fill: index.isMultiple(of: 2) ? NSColor.labelColor.withAlphaComponent(0.04) : nil)
-                UI.pin(stack, to: box)
+                let views: [NSView] = viewModel.isSimulating ? [name, control, voltage] : [name, control]
+                grid.addRow(with: views)
+                // Pins the last column to the trailing edge whatever the inspector's width.
+                views[views.count - 1].trailingAnchor.constraint(equalTo: grid.trailingAnchor).isActive = true
 
                 form.onUpdate {
                     // The control holds its target weakly; this closure keeps it alive.
@@ -392,9 +405,13 @@ final class InspectorPanelView: FlippedView {
                     voltage.stringValue = String(format: "%.1fV", volts)
                     voltage.textColor = volts > 1.6 ? .labelColor : .secondaryLabelColor
                 }
-                return box
             }
-            form.add(UI.column(rows, spacing: 0))
+            if grid.numberOfColumns > 1 {
+                grid.column(at: 0).xPlacement = .leading
+                grid.column(at: 0).width = 48
+                grid.column(at: grid.numberOfColumns - 1).xPlacement = .trailing
+            }
+            form.add(grid)
             form.note("L low · H high · B blink · I input")
         }
     }
@@ -413,7 +430,7 @@ final class InspectorPanelView: FlippedView {
             let field = CommitField(initial.label, placeholder: "Label") {
                 viewModel.updateBreadboard(id: id, label: $0)
             }
-            form.row("Label", [field])
+            form.row("Label", field)
             form.onUpdate { field.refresh(current().label) }
             form.value("Type") { initial.kind.shortName }
             form.value("Tie-Points") { "\(initial.spec.holes.count)" }
@@ -423,7 +440,7 @@ final class InspectorPanelView: FlippedView {
                 viewModel.updateBreadboard(id: id, colorTheme: $0)
             }
             finish.controlSize = .small
-            form.row("Finish", [finish])
+            form.row("Finish", finish)
             form.onUpdate { finish.select(current().colorTheme) }
         }
     }
@@ -442,18 +459,16 @@ final class InspectorPanelView: FlippedView {
             let field = CommitField(initial.label, placeholder: "VCC, SDA, PWM…") {
                 viewModel.updateWire(id: id, label: $0)
             }
-            form.row("Net Label", [field])
+            form.row("Net Label", field)
             form.onUpdate { field.refresh(current().label) }
         }
 
-        form.section("Electrical") {
+        form.section(viewModel.isSimulating ? "Telemetry" : "Electrical") {
             if viewModel.isSimulating {
-                form.readouts([
-                    ("Voltage", { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.voltage ?? 0, unit: "V") }),
-                    ("Current", { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.current ?? 0, unit: "A") }),
-                ])
+                form.value("Voltage") { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.voltage ?? 0, unit: "V") }
+                form.value("Current") { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.current ?? 0, unit: "A") }
             } else {
-                form.note("Enter Simulate mode (⌘P) for live readings")
+                form.note("Switch to Simulate (⌘P) for live readings.", size: 11)
             }
         }
 
@@ -484,14 +499,14 @@ final class InspectorPanelView: FlippedView {
             })
             grid.rowSpacing = 4
             grid.columnSpacing = 4
-            form.row("Color", [grid], top: true)
+            form.row("Color", grid, alignment: .top, fills: false)
 
             let routing = ChoicePopUp(WireRoutingStyle.allCases.map { $0 }, selected: initial.routingStyle, title: \.rawValue) {
                 viewModel.updateWire(id: id, routingStyle: $0)
                 viewModel.setSetting(\.wireRoutingStyle, $0)
             }
             routing.controlSize = .small
-            form.row("Routing", [routing])
+            form.row("Routing", routing)
             form.onUpdate { routing.select(current().routingStyle) }
         }
     }
@@ -515,20 +530,35 @@ final class InspectorPanelView: FlippedView {
 
         if viewModel.canAlignSelection {
             form.section("Align & Distribute") {
-                form.buttonRow(ComponentAlignment.allCases.map { alignment in
-                    let button = form.button("", symbol: alignment.systemImage) { viewModel.alignSelected(alignment) }
-                    button.toolTip = alignment.title
-                    button.setAccessibilityLabel(alignment.title)
-                    return button
-                })
+                let all = ComponentAlignment.allCases
+                for (title, alignments) in [("Horizontal", Array(all.prefix(3))), ("Vertical", Array(all.suffix(3)))] {
+                    let control = NSSegmentedControl()
+                    control.segmentCount = alignments.count
+                    control.trackingMode = .momentary
+                    control.segmentDistribution = .fillEqually
+                    control.controlSize = .small
+                    for (segment, alignment) in alignments.enumerated() {
+                        control.setImage(StudioTheme.symbol(alignment.systemImage, size: 11, description: alignment.title), forSegment: segment)
+                        control.setToolTip(alignment.title, forSegment: segment)
+                    }
+                    control.setAccessibilityLabel("Align \(title)")
+                    let target = SegmentTarget { viewModel.alignSelected(alignments[$0]) }
+                    control.target = target
+                    control.action = #selector(SegmentTarget.fire(_:))
+                    form.row(title, control, alignment: .center)
+                    form.onUpdate { _ = target }
+                }
                 let buttons = [
-                    form.button("Horizontally", symbol: "distribute.horizontal") { viewModel.distributeSelected(horizontally: true) },
-                    form.button("Vertically", symbol: "distribute.vertical") { viewModel.distributeSelected(horizontally: false) },
+                    form.button("Horizontal", symbol: "distribute.horizontal") { viewModel.distributeSelected(horizontally: true) },
+                    form.button("Vertical", symbol: "distribute.vertical") { viewModel.distributeSelected(horizontally: false) },
                 ]
                 buttons[0].toolTip = "Distribute Horizontally"
                 buttons[1].toolTip = "Distribute Vertically"
+                buttons[0].setAccessibilityLabel("Distribute Horizontally")
+                buttons[1].setAccessibilityLabel("Distribute Vertically")
                 buttons.forEach { $0.isEnabled = viewModel.canDistributeSelection }
-                form.buttonRow(buttons)
+                form.full(UI.label("Distribute", color: .secondaryLabelColor))
+                form.buttonGrid([buttons])
             }
         }
 
@@ -544,44 +574,155 @@ final class InspectorPanelView: FlippedView {
         form.section("Identity") {
             let title = CommitField(viewModel.document.title, placeholder: "Circuit Title")
             title.onEdit = { viewModel.updateDocumentMetadata(title: $0) }
-            form.row("Title", [title])
+            title.setAccessibilityLabel("Circuit Title")
+            form.row("Title", title)
             form.onUpdate { title.refresh(viewModel.document.title) }
 
             let notes = NotesView(text: viewModel.document.notes) { viewModel.updateDocumentMetadata(notes: $0) }
-            form.row("Notes", [notes.scroll], top: true)
+            form.row("Notes", notes.scroll, alignment: .top)
             form.onUpdate { notes.refresh(viewModel.document.notes) }
         }
 
         form.section("Statistics") {
-            form.readouts([
-                ("Parts", { "\(viewModel.document.components.count)" }),
-                ("Boards", { "\(viewModel.document.breadboards.count)" }),
-                ("Wires", { "\(viewModel.document.wires.count)" }),
-            ])
-            form.value("Total Power") { EngineeringFormatter.format(viewModel.snapshot.totalPowerWatts, unit: "W") }
+            form.value("Components") { "\(viewModel.document.components.count)" }
+            form.value("Breadboards") { "\(viewModel.document.breadboards.count)" }
+            form.value("Wires") { "\(viewModel.document.wires.count)" }
+            form.value("Power") { EngineeringFormatter.format(viewModel.snapshot.totalPowerWatts, unit: "W") }
             form.value("Custom ICs") { "\(viewModel.document.subcircuits.count)" }
             form.value("Solver") { viewModel.snapshot.isConverged ? "● Converged" : "○ Approximated" }
         }
 
-        form.section("Analysis") {
-            form.buttonRow([form.button("Circuit Analyzer…", symbol: "chart.xyaxis.line") { viewModel.showCircuitAnalyzer() }])
-        }
-
         form.section("Export") {
-            form.buttonRow([form.button("View BOM & SPICE Netlist…") { viewModel.showEngineering(.bom) }])
-            form.buttonRow([
-                form.button("PNG") { viewModel.exportPNG() },
-                form.button("PDF") { viewModel.exportPDF() },
+            form.buttonGrid([
+                [form.button("PNG") { viewModel.exportPNG() }, form.button("PDF") { viewModel.exportPDF() }],
+                [form.button("SVG") { viewModel.exportSVG() }, form.button("SPICE") { viewModel.exportSPICE() }],
+                [form.button("BOM MD") { viewModel.exportBOM(.markdown) }, form.button("BOM CSV") { viewModel.exportBOM(.csv) }],
             ])
-            form.buttonRow([
-                form.button("SVG") { viewModel.exportSVG() },
-                form.button("SPICE") { viewModel.exportSPICE() },
-            ])
-            form.buttonRow([
-                form.button("BOM MD") { viewModel.exportBOM(.markdown) },
-                form.button("BOM CSV") { viewModel.exportBOM(.csv) },
-            ])
+            form.full(form.button("BOM / SPICE Viewer…") { viewModel.showEngineering(.bom) })
+            let analyzer = form.button("Circuit Analyzer…", symbol: "chart.xyaxis.line") { viewModel.showCircuitAnalyzer() }
+            analyzer.bezelColor = StudioTheme.accent
+            form.full(analyzer)
         }
+    }
+}
+
+/// Accumulates one inspector: sections plus the closures that keep them current. The panel
+/// rebuilds only when the selection's shape changes, so typing and dragging are never
+/// interrupted by a refresh.
+@MainActor
+private final class InspectorGridForm {
+    private(set) var sections: [NSView] = []
+    private var updaters: [() -> Void] = []
+    private var grid = NSGridView()
+
+    private static let labelWidth: CGFloat = 86
+
+    func onUpdate(_ updater: @escaping () -> Void) {
+        updaters.append(updater)
+        updater()
+    }
+
+    func update() {
+        updaters.forEach { $0() }
+    }
+
+    /// An Xcode-style section: hairline above (except the first), bold title, then a form grid.
+    func section(_ title: String? = nil, detail: String? = nil, _ build: () -> Void) {
+        if !sections.isEmpty { sections.append(UI.divider()) }
+
+        grid = NSGridView(numberOfColumns: 2, rows: 0)
+        grid.columnSpacing = 8
+        grid.rowSpacing = 6
+        grid.rowAlignment = .firstBaseline
+        grid.column(at: 0).xPlacement = .trailing
+        grid.column(at: 0).width = Self.labelWidth
+        grid.column(at: 1).xPlacement = .fill
+        build()
+
+        var views: [NSView] = []
+        if let title {
+            let heading = UI.label(title, weight: .bold)
+            var items: [NSView] = [heading, UI.spacer()]
+            if let detail { items.append(UI.label(detail, color: .secondaryLabelColor, digits: true)) }
+            views.append(UI.stack(items))
+        }
+        if grid.numberOfRows > 0 { views.append(grid) }
+        sections.append(UI.column(views, spacing: 8, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)))
+    }
+
+    /// A trailing-aligned label beside its control. Views without a text baseline pass
+    /// `.center` or `.top`; `fills: false` keeps a control at its natural width.
+    @discardableResult
+    func row(_ label: String, _ control: NSView, alignment: NSGridCell.Placement? = nil, fills: Bool = true) -> NSGridRow {
+        let title = UI.label(label, color: .secondaryLabelColor)
+        title.alignment = .right
+        title.toolTip = label.isEmpty ? nil : label
+        // Long property names take a second line rather than truncating.
+        title.cell?.wraps = true
+        title.lineBreakMode = .byWordWrapping
+        title.maximumNumberOfLines = 2
+        title.preferredMaxLayoutWidth = Self.labelWidth
+        prepare(control)
+
+        let row = grid.addRow(with: [title, control])
+        if let alignment {
+            row.rowAlignment = .none
+            row.yPlacement = alignment
+        }
+        if !fills { row.cell(at: 1).xPlacement = .leading }
+        return row
+    }
+
+    /// A view spanning both columns.
+    @discardableResult
+    func full(_ view: NSView) -> NSGridRow {
+        prepare(view)
+        let row = grid.addRow(with: [view])
+        row.rowAlignment = .none
+        row.mergeCells(in: NSRange(location: 0, length: 2))
+        row.cell(at: 0).xPlacement = .fill
+        return row
+    }
+
+    func add(_ view: NSView) {
+        full(view)
+    }
+
+    func value(_ label: String, _ text: @escaping () -> String) {
+        let field = UI.label("", digits: true)
+        field.isSelectable = true
+        row(label, field)
+        onUpdate { field.stringValue = text() }
+    }
+
+    func note(_ text: String, size: CGFloat = 10.5) {
+        full(UI.wrapping(text, size: size))
+    }
+
+    func button(_ title: String, symbol: String? = nil, action: @escaping () -> Void) -> ActionButton {
+        let button = ActionButton(title, symbol: symbol, handler: action)
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        return button
+    }
+
+    /// Equal-width columns of push buttons.
+    func buttonGrid(_ rows: [[NSButton]]) {
+        let buttons = NSGridView(views: rows)
+        buttons.rowSpacing = 6
+        buttons.columnSpacing = 8
+        let all = rows.flatMap { $0 }
+        for column in 0..<buttons.numberOfColumns { buttons.column(at: column).xPlacement = .fill }
+        full(buttons)
+        if let first = all.first {
+            NSLayoutConstraint.activate(all.dropFirst().map { $0.widthAnchor.constraint(equalTo: first.widthAnchor) })
+        }
+    }
+
+    /// Lets the control column, not the content, decide each control's width.
+    private func prepare(_ view: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 }
 

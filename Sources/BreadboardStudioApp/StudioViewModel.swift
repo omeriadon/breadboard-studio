@@ -45,9 +45,19 @@ public final class StudioViewModel: ObservableObject {
     @Published public var simulationSpeed: Double = 1.0
     @Published public var currentFileURL: URL?
     @Published public var hasUnsavedChanges: Bool = false
-    @Published public var hoveredStatus: String?
+    // Not published: these change on every mouse move and only the status bar shows them.
+    public var hoveredStatus: String? {
+        didSet { if hoveredStatus != oldValue { onStatusTextChange?() } }
+    }
     /// Breadboard hole or grid cell under the cursor, e.g. "BB1 · E14".
-    @Published public var cursorLocationText: String?
+    public var cursorLocationText: String? {
+        didSet { if cursorLocationText != oldValue { onStatusTextChange?() } }
+    }
+    public var onStatusTextChange: (() -> Void)?
+    /// Set by the studio window; the simulation loop rests while nothing of it is on screen.
+    public var isWindowOccluded = false {
+        didSet { if isWindowOccluded != oldValue { updateSimulationTimer() } }
+    }
     @Published public var showOscilloscopeDrawer: Bool = false
     @Published public var drawerTab: DrawerTab = .oscilloscope
     @Published public var showTemplatesSheet: Bool = false
@@ -200,7 +210,7 @@ public final class StudioViewModel: ObservableObject {
     private func updateSimulationTimer() {
         simulationTimer?.invalidate()
         simulationTimer = nil
-        guard isSimulating, !isPaused else { return }
+        guard isSimulating, !isPaused, !isWindowOccluded else { return }
         tickInterval = 1.0 / Double(Self.simulationRate)
         let timer = Timer(timeInterval: tickInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {

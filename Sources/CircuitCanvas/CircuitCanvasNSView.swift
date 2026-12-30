@@ -21,7 +21,8 @@ public final class CircuitCanvasNSView: NSView {
 
     public var snapshot: SimulationSnapshot = .empty {
         didSet {
-            if isSimulationActive {
+            // A running animation timer already redraws; a second invalidation here doubles the frames.
+            if isSimulationActive && animationTimer == nil {
                 needsDisplay = true
             }
         }
@@ -132,6 +133,8 @@ public final class CircuitCanvasNSView: NSView {
     private var hoveredNetWires: Set<UUID> = []
     private var hoveredNetStrips: [UUID: Set<String>] = [:]
     private var hoverTooltip: String?
+    /// Where the pointer was when the hover target last changed; the tooltip stays put until then.
+    private var hoverTooltipAnchor: CGPoint = .zero
     private var lastReportedHoverStatus: String?
     private var lastReportedCursorGrid: String?
 
@@ -233,6 +236,20 @@ public final class CircuitCanvasNSView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            center.addObserver(
+                self,
+                selector: #selector(windowOcclusionDidChange),
+                name: NSWindow.didChangeOcclusionStateNotification,
+                object: window
+            )
+        }
+        updateAnimationTimer()
+    }
+
+    @objc private func windowOcclusionDidChange(_ notification: Notification) {
         updateAnimationTimer()
     }
 
@@ -302,7 +319,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func updateAnimationTimer() {
-        if window != nil && isSimulationActive {
+        if let window, window.occlusionState.contains(.visible), isSimulationActive {
             if animationTimer == nil {
                 lastTickTime = CACurrentMediaTime()
                 let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -1078,7 +1095,9 @@ public final class CircuitCanvasNSView: NSView {
         let nsColor = NSColor(cgColor: theme.textPrimary) ?? .labelColor
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: nsColor]
         let size = (text as NSString).size(withAttributes: attrs)
-        let cursorView = worldToView(hoverWorldPoint)
+        let anchor: CGPoint
+        if case .none = dragMode { anchor = hoverTooltipAnchor } else { anchor = hoverWorldPoint }
+        let cursorView = worldToView(anchor)
         var pillOrigin = CGPoint(x: cursorView.x + 16, y: cursorView.y - 28)
         let pillW = size.width + 18
         let pillH = size.height + 8
@@ -2073,7 +2092,44 @@ public final class CircuitCanvasNSView: NSView {
         needsDisplay = true
     }
 
+    private struct HoverSignature: Equatable {
+        let componentID: UUID?
+        let pinComponentID: UUID?
+        let pinID: String?
+        let breadboardID: UUID?
+        let holeID: String?
+        let wireID: UUID?
+        let netWires: Set<UUID>
+        let netStrips: [UUID: Set<String>]
+        let tooltip: String?
+    }
+
+    private var hoverSignature: HoverSignature {
+        HoverSignature(
+            componentID: hoveredComponentID,
+            pinComponentID: hoveredPin?.componentID,
+            pinID: hoveredPin?.pinID,
+            breadboardID: hoveredBreadboardHole?.breadboardID,
+            holeID: hoveredBreadboardHole?.holeID,
+            wireID: hoveredWireID,
+            netWires: hoveredNetWires,
+            netStrips: hoveredNetStrips,
+            tooltip: hoverTooltip
+        )
+    }
+
+    /// Re-hit-tests under the pointer, redrawing only if something visible changed.
+    /// Waypoint and segment handles are compared in `mouseMoved`.
     private func updateHoverState(at wp: CGPoint) {
+        let previous = hoverSignature
+        applyHoverState(at: wp)
+        if hoverSignature != previous {
+            hoverTooltipAnchor = wp
+            needsDisplay = true
+        }
+    }
+
+    private func applyHoverState(at wp: CGPoint) {
         let simActive = isSimulationActive
         if let pinHit = hitTestPin(worldPoint: wp) {
             hoveredPin = (pinHit.component.id, pinHit.pin.id)
@@ -2097,7 +2153,6 @@ public final class CircuitCanvasNSView: NSView {
             hoverTooltip = tip
             reportHover(tip)
             updateCursor()
-            needsDisplay = true
             return
         }
 
@@ -2117,7 +2172,6 @@ public final class CircuitCanvasNSView: NSView {
             hoverTooltip = tip
             reportHover(tip)
             updateCursor()
-            needsDisplay = true
             return
         }
 
@@ -2137,7 +2191,6 @@ public final class CircuitCanvasNSView: NSView {
                 reportHover(comp.label)
             }
             updateCursor()
-            needsDisplay = true
             return
         }
 
@@ -2156,7 +2209,6 @@ public final class CircuitCanvasNSView: NSView {
                 reportHover("Wire (\(wire.color.rawValue))")
             }
             updateCursor()
-            needsDisplay = true
             return
         }
 
@@ -2170,7 +2222,6 @@ public final class CircuitCanvasNSView: NSView {
             hoverTooltip = nil
             reportHover(nil)
             updateCursor()
-            needsDisplay = true
         }
     }
 
@@ -2347,9 +2398,17 @@ public final class CircuitCanvasNSView: NSView {
                 branchWireTJunction(targetWire: wireHit, from: startEP, atWorldPoint: wp)
                 return
             }
-            // Add waypoint on empty click while wiring
-            wiringWaypoints.append(snappedGridPoint(for: wp))
-            needsDisplay = true
+            // Empty click while wiring: double-click finishes the wire; single-click adds a waypoint.
+            let clickedGrid = snappedGridPoint(for: wp)
+            if event.clickCount >= 2 {
+                if wiringWaypoints.isEmpty && clickedGrid != document.worldPosition(for: startEP) {
+                    wiringWaypoints.append(clickedGrid)
+                }
+                commitWireAtLastWaypoint()
+            } else {
+                wiringWaypoints.append(clickedGrid)
+                needsDisplay = true
+            }
             return
         }
 
@@ -2864,6 +2923,16 @@ public final class CircuitCanvasNSView: NSView {
     public override func keyDown(with event: NSEvent) {
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
         switch event.keyCode {
+        case 36, 76: // Return / Enter
+            if wiringStart != nil {
+                if !wiringWaypoints.isEmpty {
+                    commitWireAtLastWaypoint()
+                } else {
+                    cancelWiring()
+                }
+            } else {
+                super.keyDown(with: event)
+            }
         case 53: // Escape
             if interactivePlacement != nil {
                 cancelInteractivePlacement()
@@ -2873,7 +2942,11 @@ public final class CircuitCanvasNSView: NSView {
                 updateCursor()
                 needsDisplay = true
             } else if wiringStart != nil {
-                cancelWiring()
+                if !wiringWaypoints.isEmpty {
+                    commitWireAtLastWaypoint()
+                } else {
+                    cancelWiring()
+                }
             } else if !selection.isEmpty {
                 setSelection(CanvasSelection())
             }
@@ -3849,6 +3922,35 @@ public final class CircuitCanvasNSView: NSView {
         updated.wires.append(newWire)
         document = updated
         callbacks.onDocumentChange(updated, true)
+        cancelWiring()
+    }
+
+    private func commitWireAtLastWaypoint() {
+        guard let startEP = wiringStart,
+              let lastWaypoint = wiringWaypoints.last else {
+            cancelWiring()
+            return
+        }
+        let priorWaypoints = Array(wiringWaypoints.dropLast())
+        let endEP = PinEndpoint.gridJunction(lastWaypoint)
+        if endEP == startEP || (priorWaypoints.isEmpty && document.worldPosition(for: startEP) == lastWaypoint) {
+            cancelWiring()
+            return
+        }
+
+        callbacks.onBeginUndoGroup?()
+        let wire = Wire(
+            start: startEP,
+            end: endEP,
+            color: displayOptions.wireColor,
+            routingStyle: displayOptions.wireRoutingStyle,
+            waypoints: priorWaypoints
+        )
+        var updated = document
+        updated.wires.append(wire)
+        document = updated
+        setSelection(CanvasSelection(wireIDs: [wire.id]))
+        callbacks.onDocumentChange(updated, false)
         cancelWiring()
     }
 

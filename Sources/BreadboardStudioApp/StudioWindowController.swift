@@ -13,6 +13,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let root = StudioRootView()
     private let canvas = CircuitCanvasNSView(frame: .zero)
     private let toolbarController: StudioToolbarController
+    private let toolRail: ToolRailView
 
     private let library: ComponentLibraryPanelView
     private let inspector: InspectorPanelView
@@ -51,6 +52,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     init(viewModel: StudioViewModel, showSettings: @escaping () -> Void) {
         self.viewModel = viewModel
         toolbarController = StudioToolbarController(viewModel: viewModel, showSettings: showSettings)
+        toolRail = ToolRailView(viewModel: viewModel)
         library = ComponentLibraryPanelView(viewModel: viewModel)
         inspector = InspectorPanelView(viewModel: viewModel)
         statusBar = StatusBarPanelView(viewModel: viewModel)
@@ -90,6 +92,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         viewModel.canvasController.attach(canvas)
         canvas.callbacks = viewModel.makeCanvasCallbacks()
+        viewModel.onStatusTextChange = { [weak self] in
+            self?.statusBar.updateStatusText()
+        }
 
         modelObserver = Coalescer([viewModel.objectWillChange, viewModel.canvasController.objectWillChange]) { [weak self] in
             self?.refresh()
@@ -128,7 +133,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         )
         inspector.prefersCompactControlSizeMetrics = true
 
-        for view in [canvas, toolbarHaze, statusGlass, drawerGlass, meterGlass, toastGlass,
+        for view in [canvas, toolbarHaze, statusGlass, drawerGlass, meterGlass, toolRail, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
@@ -137,6 +142,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         playbackPill.isHidden = true
         playbackPill.alphaValue = 0
         root.addSubview(playbackPill)
+        // The resize strips only take the pointer; alpha hides their grip without affecting hit-testing.
+        leftHandle.alphaValue = 0
+        rightHandle.alphaValue = 0
         playbackTop = playbackPill.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: -20)
         NSLayoutConstraint.activate([
             playbackTop,
@@ -165,8 +173,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         toolbarHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: toolbarHazeHeight)
         libraryGlass.frame = NSRect(x: edge, y: sidebarTop, width: leftWidth, height: height)
         inspectorGlass.frame = NSRect(x: bounds.width - edge - rightWidth, y: sidebarTop, width: rightWidth, height: height)
-        leftHandle.frame = NSRect(x: libraryGlass.frame.maxX - 2, y: sidebarTop, width: 10, height: height)
-        rightHandle.frame = NSRect(x: inspectorGlass.frame.minX - 8, y: sidebarTop, width: 10, height: height)
+        leftHandle.frame = NSRect(x: libraryGlass.frame.maxX - 2, y: sidebarTop, width: 8, height: height)
+        rightHandle.frame = NSRect(x: inspectorGlass.frame.minX - 6, y: sidebarTop, width: 8, height: height)
+
+        toolRail.frame = NSRect(origin: NSPoint(x: canvas.leftSidebarInset + 10, y: top + 2), size: ToolRailView.size)
 
         let minX = leftWidth > 0 ? edge + leftWidth + inset : inset
         let maxX = rightWidth > 0 ? bounds.width - edge - rightWidth - inset : bounds.width - inset
@@ -221,6 +231,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         toastIcon.contentTintColor = settings.accentColor
 
         toolbarController.update()
+        toolRail.update()
         if viewModel.showLeftSidebar { library.update() }
         if viewModel.showRightSidebar { inspector.update() }
         statusBar.update()
@@ -327,6 +338,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     }
 
     // MARK: - Window
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let window else { return }
+        viewModel.isWindowOccluded = !window.occlusionState.contains(.visible)
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         viewModel.confirmDiscardIfNeeded(actionTitle: "closing")

@@ -404,7 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let parts: [(String, String)] = [
             ("Resistor", "resistor"), ("Red LED", "led_red"), ("Capacitor", "capacitor_electrolytic"),
             ("9V Battery", "battery_9v"), ("Ground", "ground"), ("Toggle Switch", "switch_spst"),
-            ("NPN 2N2222", "transistor_npn"), ("Raspberry Pi 4", "raspberry_pi_4"),
+            ("NPN 2N2222", "npn_bjt"), ("Raspberry Pi 4", "raspberry_pi_4"),
             ("Raspberry Pi Pico", "raspberry_pi_pico"), ("Arduino Uno", "arduino_uno_r3"), ("ESP32", "esp32_devkit"),
         ]
         let partItems = parts.map { title, typeID in

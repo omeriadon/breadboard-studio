@@ -6,7 +6,6 @@ private extension NSToolbarItem.Identifier {
     static let library = Self("library")
     static let templates = Self("templates")
     static let mode = Self("mode")
-    static let tool = Self("tool")
     static let wire = Self("wire")
     static let multimeter = Self("multimeter")
     static let scope = Self("scope")
@@ -26,7 +25,6 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     private let modeControl = NSSegmentedControl()
-    private let toolControl = NSSegmentedControl()
     private let wireMenu = NSMenu()
     private let zoomMenu = NSMenu()
 
@@ -47,16 +45,6 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         modeControl.action = #selector(modeChanged)
         modeControl.toolTip = "Edit or Simulate (⌘P)"
 
-        toolControl.segmentCount = CanvasTool.allCases.count
-        toolControl.trackingMode = .selectOne
-        for (index, tool) in CanvasTool.allCases.enumerated() {
-            toolControl.setImage(StudioTheme.symbol(tool.systemImage, size: 13, description: tool.displayName), forSegment: index)
-            toolControl.setWidth(34, forSegment: index)
-        }
-        toolControl.target = self
-        toolControl.action = #selector(toolChanged)
-        toolControl.selectedSegmentBezelColor = viewModel.settings.accentColor
-
         wireMenu.delegate = self
         zoomMenu.delegate = self
         menuNeedsUpdate(zoomMenu)
@@ -64,7 +52,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
-        toolbar.centeredItemIdentifiers = [.mode, .tool]
+        toolbar.centeredItemIdentifiers = [.mode]
     }
 
     // MARK: - NSToolbarDelegate
@@ -73,7 +61,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         // The set never changes: playback controls float in their own pill. Spaces keep the
         // sidebar toggles in capsules of their own.
         [.library, .space, .templates, .flexibleSpace,
-         .mode, .space, .tool,
+         .mode,
          .flexibleSpace,
          .wire, .multimeter, .scope, .palette, .space, .zoom, .space, .settings, .space, .inspector]
     }
@@ -98,10 +86,6 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             item = NSToolbarItem(itemIdentifier: identifier)
             item.label = "Mode"
             item.view = modeControl
-        case .tool:
-            item = NSToolbarItem(itemIdentifier: identifier)
-            item.label = "Tool"
-            item.view = toolControl
         case .wire:
             let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
             menuItem.label = "Wire Style"
@@ -157,10 +141,6 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         let simulating = viewModel.isSimulating
         modeControl.selectedSegment = simulating ? 1 : 0
         modeControl.selectedSegmentBezelColor = settings.accentColor
-
-        toolControl.selectedSegment = CanvasTool.allCases.firstIndex(of: viewModel.tool) ?? 0
-        let select = settings.autoWireOnNodeClick ? "Select + Node Wiring (V)" : "Select (V)"
-        toolControl.toolTip = "\(select) · Wire (W) · Pan (H)"
 
         if let wire = items[.wire] {
             wire.image = StudioTheme.swatch(settings.wireColor)
@@ -219,10 +199,6 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     @objc private func toggleInspector() { viewModel.showRightSidebar.toggle() }
     @objc private func showTemplates() { viewModel.showTemplatesSheet = true }
     @objc private func modeChanged() { viewModel.setSimulating(modeControl.selectedSegment == 1) }
-    @objc private func toolChanged() {
-        let index = toolControl.selectedSegment
-        if CanvasTool.allCases.indices.contains(index) { viewModel.tool = CanvasTool.allCases[index] }
-    }
     @objc private func toggleMeter() { viewModel.setMultimeterVisible(!viewModel.showMultimeter) }
     @objc private func toggleScope() { viewModel.showOscilloscopeDrawer.toggle() }
     @objc private func togglePalette() { viewModel.toggleCommandPalette() }
@@ -245,4 +221,69 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     @objc private func toggleHeat() { viewModel.setSetting(\.showVoltageColors, !settings.showVoltageColors) }
     @objc private func toggleGrid() { viewModel.showsGrid.toggle() }
     @objc private func toggleSnap() { viewModel.setSetting(\.snapToGrid, !settings.snapToGrid) }
+}
+
+/// The vertical tool capsule floating along the canvas's left edge.
+@MainActor
+final class ToolRailView: NSView {
+    static let size = NSSize(width: 40, height: 112)
+
+    private let viewModel: StudioViewModel
+    private var buttons: [(tool: CanvasTool, button: NSButton)] = []
+
+    init(viewModel: StudioViewModel) {
+        self.viewModel = viewModel
+        super.init(frame: NSRect(origin: .zero, size: Self.size))
+
+        let content = NSView(frame: bounds)
+        let tools: [(CanvasTool, String)] = [(.select, "cursorarrow"), (.wire, "line.diagonal"), (.pan, "hand.raised")]
+        for (index, (tool, symbol)) in tools.enumerated() {
+            let button = NSButton(
+                image: StudioTheme.symbol(symbol, size: 15, description: tool.displayName),
+                target: self,
+                action: #selector(pickTool)
+            )
+            button.isBordered = false
+            button.imagePosition = .imageOnly
+            button.refusesFirstResponder = true // The canvas keeps the V / W / H keys.
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 7
+            button.tag = index
+            // Unflipped coordinates: the first tool sits on top.
+            button.frame = NSRect(x: 4, y: Self.size.height - 36 - CGFloat(index) * 36, width: 32, height: 32)
+            content.addSubview(button)
+            buttons.append((tool, button))
+        }
+
+        let glass = StudioTheme.glass(content, radius: 10)
+        glass.frame = bounds
+        glass.autoresizingMask = [.width, .height]
+        addSubview(glass)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.toolbar)
+        setAccessibilityLabel("Canvas tools")
+        update()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func update() {
+        let settings = viewModel.settings
+        for (tool, button) in buttons {
+            let active = tool == viewModel.tool
+            button.layer?.backgroundColor = active ? settings.accentColor.cgColor : nil
+            button.contentTintColor = active ? .white : .labelColor
+            button.setAccessibilityValue(active ? "Selected" : "")
+            switch tool {
+            case .select: button.toolTip = settings.autoWireOnNodeClick ? "Select / Auto-Wire (V)" : "Select (V)"
+            case .wire: button.toolTip = "Wire Only (W)"
+            case .pan: button.toolTip = "Pan (H)"
+            }
+        }
+    }
+
+    @objc private func pickTool(_ sender: NSButton) {
+        viewModel.tool = buttons[sender.tag].tool
+        update()
+    }
 }

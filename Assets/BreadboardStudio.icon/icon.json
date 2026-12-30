@@ -22,6 +22,7 @@
           "glass" : true,
           "image-name" : "circuit-glyph.svg",
           "name" : "circuit-glyph",
+          "opacity" : 1,
           "position" : {
             "scale" : 1.24,
             "translation-in-points" : [
@@ -39,7 +40,7 @@
       },
       "shadow" : {
         "kind" : "layer-color",
-        "opacity" : 1.16
+        "opacity" : 0.36
       },
       "specular" : true,
       "translucency" : {
@@ -51,28 +52,22 @@
       "blur-material" : null,
       "layers" : [
         {
-          "glass" : false,
-          "image-name" : "grid.png",
-          "name" : "grid",
-          "opacity" : 0.45,
-          "position" : {
-            "scale" : 1,
-            "translation-in-points" : [
-              0,
-              0
-            ]
-          }
+          "fill" : "none",
+          "glass" : true,
+          "image-name" : "image_unspecified_unspecified_template.svg",
+          "name" : "Grid"
         }
       ],
       "name" : "Grid",
+      "opacity" : 0.21,
       "shadow" : {
         "kind" : "neutral",
         "opacity" : 1.8
       },
-      "specular" : true,
+      "specular" : false,
       "translucency" : {
         "enabled" : true,
-        "value" : 1
+        "value" : 0.69
       }
     }
   ],

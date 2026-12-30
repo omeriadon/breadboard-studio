@@ -58,7 +58,8 @@ final class StatusBarPanelView: FlippedView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func update() {
+    /// The hover readout and cursor location alone, cheap enough for every mouse move.
+    func updateStatusText() {
         let name = viewModel.currentFileURL?.lastPathComponent ?? "Unsaved Circuit"
         message.stringValue = viewModel.hoveredStatus ?? (viewModel.hasUnsavedChanges ? "\(name) — Edited" : name)
         message.textColor = viewModel.hoveredStatus == nil ? .secondaryLabelColor : .labelColor
@@ -68,6 +69,10 @@ final class StatusBarPanelView: FlippedView {
         cursor.isHidden = viewModel.cursorLocationText.map { location in
             viewModel.hoveredStatus.map { plain($0) == plain(location) } ?? false
         } ?? true
+    }
+
+    func update() {
+        updateStatusText()
 
         let color: NSColor
         if !viewModel.isSimulating {

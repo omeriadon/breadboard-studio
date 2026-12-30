@@ -14,13 +14,20 @@ final class GuidedTourController: NSWindowController {
     private var index = 0
     private let hero = NSImageView()
     private let stepLabel = UI.label("", size: 11, weight: .semibold, color: .secondaryLabelColor, digits: true)
-    private let titleLabel = UI.label("", size: 15, weight: .bold)
+    private let titleLabel = UI.wrapping("", size: 15, color: .labelColor)
     private let bodyLabel = UI.wrapping("", size: 12)
     private var back: ActionButton!
     private var next: ActionButton!
     private var skip: ActionButton!
 
-    private static let size = NSSize(width: 440, height: 214)
+    private var column: NSStackView!
+
+    private static let width: CGFloat = 440
+    private static let margin: CGFloat = 20
+    private static let iconSize: CGFloat = 44
+    private static let iconSpacing: CGFloat = 14
+    private static let textWidth = width - 2 * margin - iconSize - iconSpacing
+    private static let xcodeBlue = NSColor(srgbRed: 0, green: 122 / 255, blue: 1, alpha: 1)
 
     private let steps: [TourStep] = [
         TourStep(
@@ -66,7 +73,7 @@ final class GuidedTourController: NSWindowController {
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
         let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: Self.size),
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 200),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -88,7 +95,7 @@ final class GuidedTourController: NSWindowController {
         end()
         index = 0
         show()
-        window.setFrameOrigin(NSPoint(x: (parent.frame.midX - Self.size.width / 2).rounded(),
+        window.setFrameOrigin(NSPoint(x: (parent.frame.midX - Self.width / 2).rounded(),
                                       y: parent.frame.minY + 70))
         parent.addChildWindow(window, ordered: .above)
     }
@@ -102,27 +109,58 @@ final class GuidedTourController: NSWindowController {
     private func build() {
         hero.contentTintColor = StudioTheme.accent
         hero.imageScaling = .scaleProportionallyUpOrDown
-        hero.translatesAutoresizingMaskIntoConstraints = false
-        hero.widthAnchor.constraint(equalToConstant: 46).isActive = true
-        hero.heightAnchor.constraint(equalToConstant: 46).isActive = true
-
         skip = ActionButton("Skip") { [weak self] in self?.end() }
         back = ActionButton("Back") { [weak self] in self?.move(-1) }
         next = ActionButton("Next") { [weak self] in self?.move(1) }
-        next.bezelColor = StudioTheme.accent
-        bodyLabel.preferredMaxLayoutWidth = 340
+        next.bezelColor = Self.xcodeBlue
+
+        titleLabel.font = .systemFont(ofSize: 15, weight: .bold)
+        for label in [titleLabel, bodyLabel] {
+            label.maximumNumberOfLines = 0
+            label.lineBreakMode = .byWordWrapping
+            label.preferredMaxLayoutWidth = Self.textWidth
+        }
 
         let text = UI.column([stepLabel, titleLabel, bodyLabel], spacing: 5)
-        let top = UI.stack([hero, text], spacing: 14, alignment: .top)
-        let filler = NSView()
-        filler.setContentHuggingPriority(.init(1), for: .vertical)
-        let content = FlippedView()
-        UI.pin(UI.column([top, filler, UI.stack([skip, UI.spacer(), back, next])], spacing: 10,
-                         insets: NSEdgeInsets(top: 16, left: 18, bottom: 14, right: 18)), to: content)
+        let header = NSView()
+        for view in [hero, text] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            header.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            hero.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            hero.topAnchor.constraint(equalTo: header.topAnchor),
+            hero.widthAnchor.constraint(equalToConstant: Self.iconSize),
+            hero.heightAnchor.constraint(equalToConstant: Self.iconSize),
+            hero.bottomAnchor.constraint(lessThanOrEqualTo: header.bottomAnchor),
+            text.leadingAnchor.constraint(equalTo: hero.trailingAnchor, constant: Self.iconSpacing),
+            text.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            text.topAnchor.constraint(equalTo: header.topAnchor),
+            text.bottomAnchor.constraint(lessThanOrEqualTo: header.bottomAnchor),
+        ])
 
-        let glass = StudioTheme.glass(content, radius: 12)
-        glass.frame = NSRect(origin: .zero, size: Self.size)
-        window?.contentView = glass
+        column = UI.column(
+            [header, UI.stack([skip, UI.spacer(), back, next])],
+            spacing: 14,
+            insets: NSEdgeInsets(top: 16, left: Self.margin, bottom: 16, right: Self.margin)
+        )
+        let content = FlippedView()
+        content.addSubview(column)
+        // No bottom pin: `fitHeight` sizes the panel to the column.
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: content.topAnchor),
+            column.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            column.widthAnchor.constraint(equalToConstant: Self.width),
+        ])
+
+        window?.contentView = StudioTheme.glass(content, radius: 12)
+    }
+
+    /// Resizes the panel to the current step's text, keeping its bottom edge in place.
+    private func fitHeight() {
+        guard let window else { return }
+        column.layoutSubtreeIfNeeded()
+        window.setContentSize(NSSize(width: Self.width, height: column.fittingSize.height.rounded(.up)))
     }
 
     private func move(_ delta: Int) {
@@ -133,13 +171,14 @@ final class GuidedTourController: NSWindowController {
 
     private func show() {
         let step = steps[index]
-        hero.image = StudioTheme.symbol(step.symbol, size: 34, description: step.title)
+        hero.image = StudioTheme.symbol(step.symbol, size: 32, description: step.title)
         stepLabel.stringValue = "\(index + 1) of \(steps.count)"
         titleLabel.stringValue = step.title
         bodyLabel.stringValue = step.body
         back.isEnabled = index > 0
         next.title = index == steps.count - 1 ? "Done" : "Next"
         skip.isHidden = index == steps.count - 1
+        fitHeight()
         step.reveal?(viewModel)
     }
 }
