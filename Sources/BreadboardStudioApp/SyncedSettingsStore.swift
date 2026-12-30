@@ -139,7 +139,7 @@ public final class SyncedSettingsStore: ObservableObject {
                 queue: .main
             ) { [weak self] notification in
                 let changed = notification.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String]
-                MainActor.assumeIsolated {
+                _ = MainActor.assumeIsolated {
                     self?.pullRemoteChanges(changedKeys: changed)
                 }
             }

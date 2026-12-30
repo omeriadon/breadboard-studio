@@ -235,6 +235,13 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
                 viewModel.showCircuitAnalyzer()
             },
             action("Add Label", "textformat", "T", keywords: "text annotation note") { viewModel.addLabel() },
+            action("Add Net Label", "tag", "L", keywords: "net name power port ground flag") { viewModel.addNetLabel() },
+            action("Flip Horizontal", "arrow.left.and.right", "X", keywords: "mirror") {
+                viewModel.flipSelected(horizontal: true)
+            },
+            action("Flip Vertical", "arrow.up.and.down", "Y", keywords: "mirror") {
+                viewModel.flipSelected(horizontal: false)
+            },
             action("Quick Add Component…", "plus.circle", "A", keywords: "place part insert") {
                 viewModel.openAddComponentPalette()
             },

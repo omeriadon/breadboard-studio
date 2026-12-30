@@ -497,6 +497,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Add Label", "t", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
                 viewModel.addLabel()
             },
+            studio("Add Net Label", "l", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
+                viewModel.addNetLabel()
+            },
             studio("Quick Edit Value…", "e", [], when: { [unowned self] in
                 focusedTextView == nil && viewModel.primaryEditableProperty != nil
             }) { [unowned self] in
@@ -508,6 +511,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             },
             studio("Rotate Counter-Clockwise", "r", .shift, when: rotatable) { [unowned self] in
                 viewModel.rotateSelected(clockwise: false)
+            },
+            studio("Flip Horizontal", "x", [], when: rotatable) { [unowned self] in
+                viewModel.flipSelected(horizontal: true)
+            },
+            studio("Flip Vertical", "y", [], when: rotatable) { [unowned self] in
+                viewModel.flipSelected(horizontal: false)
             },
             submenu("Align", align),
             submenu("Distribute", distribute),

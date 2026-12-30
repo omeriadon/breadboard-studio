@@ -325,6 +325,17 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         flippedVertical = try values.decodeIfPresent(Bool.self, forKey: .flippedVertical) ?? false
     }
 
+    /// Mirrors the part as seen on screen. The flip flags apply before rotation,
+    /// so a quarter-turned part swaps which flag a screen direction maps to.
+    public mutating func toggleMirror(screenHorizontal: Bool) {
+        let isQuarterTurned = rotation == .deg90 || rotation == .deg270
+        if screenHorizontal != isQuarterTurned {
+            flippedHorizontal.toggle()
+        } else {
+            flippedVertical.toggle()
+        }
+    }
+
     public func worldPosition(for pin: PinDefinition) -> GridPoint {
         position + localOffset(for: pin).rotated(by: rotation)
     }

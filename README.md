@@ -10,14 +10,14 @@
 ![Liquid Glass on macOS 26+](https://img.shields.io/badge/Liquid%20Glass-macOS%2026%2B-0A84FF)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![Pure AppKit](https://img.shields.io/badge/UI-Pure%20AppKit-5856D6)
-![285 tests](https://img.shields.io/badge/tests-285-34C759)
+![360 tests](https://img.shields.io/badge/tests-360-34C759)
 
 </div>
 
 ## Highlights
 
 - **Real breadboards:** full, half, mini, power rail and custom sizes, freely mixed with free-form wiring.
-- **100 built-in parts:** passives, logic and analog ICs, sensors, displays, motors and four dev boards.
+- **115 built-in parts:** passives, logic and analog ICs, sensors, displays, motors and four dev boards.
 - **Live simulation (SPICE Engine v2):** nonlinear and transient solving with pause, single step and speed control.
 - **Bench tools:** multimeter, oscilloscope, DC sweep, Bode plot, FFT, truth tables and rules checks.
 - **Scriptable boards:** blink LEDs from a Raspberry Pi, Pico, Arduino or ESP32.
@@ -48,7 +48,7 @@ Full documentation and support guides live on the [Breadboard Studio Wiki](https
 | --- | --- |
 | [Getting Started](https://github.com/omeriadon/breadboard-studio/wiki/Getting-Started) | Building (Xcode 27.3 / Swift 6.4), bundling `.app`, Quick Look, Welcome window, tabs, Guided Tour, Settings |
 | [Canvas & Workflows](https://github.com/omeriadon/breadboard-studio/wiki/Canvas-and-Workflows) | Select/Wire/Pan tools, detachable wire endpoints, T-junctions, custom breadboards (4–100 cols), labels, themes, haptics |
-| [Component Reference](https://github.com/omeriadon/breadboard-studio/wiki/Component-Reference) | Complete categorized reference of all **100 built-in parts** (IDs, pins, properties, simulation notes) |
+| [Component Reference](https://github.com/omeriadon/breadboard-studio/wiki/Component-Reference) | Complete categorized reference of all **115 built-in parts** (IDs, pins, properties, simulation notes) |
 | [Simulation Engine (SPICE v2)](https://github.com/omeriadon/breadboard-studio/wiki/Simulation-Engine) | MNA solver, Shockley diodes, Ebers-Moll BJTs, Level-1 MOSFETs, transformers, adaptive substepping, fault physics |
 | [Instruments & Analysis](https://github.com/omeriadon/breadboard-studio/wiki/Instruments-and-Analysis) | Multimeter (`⇧⌘M`), Oscilloscope (`⌘3`), DC Sweep, AC Bode Plot, Radix-2 FFT, Truth Tables, all ERC rules |
 | [Board Scripting Guide](https://github.com/omeriadon/breadboard-studio/wiki/Board-Scripting-Guide) | Scripting Raspberry Pi 4, Pico, Arduino Uno, and ESP32 — presets, 490 Hz PWM, syntax, and examples |
@@ -58,4 +58,4 @@ Full documentation and support guides live on the [Breadboard Studio Wiki](https
 | [Tutorials & Projects](https://github.com/omeriadon/breadboard-studio/wiki/Tutorials-and-Projects) | 5 hands-on projects: LED + Resistor, NPN Switch, RC Filter + Bode Plot, 555 Timer Blinker, Scripted Pico PWM |
 | [Keyboard Shortcuts](https://github.com/omeriadon/breadboard-studio/wiki/Keyboard-Shortcuts) | Complete macOS keyboard shortcut and trackpad/mouse gesture cheat sheet |
 | [Troubleshooting & Support](https://github.com/omeriadon/breadboard-studio/wiki/Troubleshooting-and-Support) | FAQ, fixing ERC/convergence errors, Quick Look cache reset, CLI auth renewal, macOS 14–27 notes |
-| [Architecture & Contributing](https://github.com/omeriadon/breadboard-studio/wiki/Architecture-and-Contributing) | SwiftPM package layout, Swift 6 concurrency, pure AppKit rules, 285-test suite, and adding custom components |
+| [Architecture & Contributing](https://github.com/omeriadon/breadboard-studio/wiki/Architecture-and-Contributing) | SwiftPM package layout, Swift 6 concurrency, pure AppKit rules, 360-test suite, and adding custom components |

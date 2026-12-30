@@ -561,11 +561,20 @@ public enum ComponentRenderer {
         let h = CGFloat(descriptor.bodySize.height) * pitch
         let localRect = CGRect(x: 0, y: 0, width: w, height: h)
 
+        let mirror = mirrorState(for: component)
+
         // Selection bounding box in world coordinates (rotated properly)
         if isSelected || isHovered {
             ctx.saveGState()
             applyTransform(origin: origin, rotation: component.rotation, to: ctx)
-            let box = localRect.insetBy(dx: -7, dy: -7)
+            // Mirroring about the pins can shift the body, so the box follows it.
+            let bodyRect = CGRect(
+                x: mirror.horizontal ? mirror.sumX - w : 0,
+                y: mirror.vertical ? mirror.sumY - h : 0,
+                width: localRect.width,
+                height: localRect.height
+            )
+            let box = bodyRect.insetBy(dx: -7, dy: -7)
             let selPath = CGPath(roundedRect: box, cornerWidth: renderStyle == .schematic ? 4 : 8, cornerHeight: renderStyle == .schematic ? 4 : 8, transform: nil)
             if isSelected {
                 ctx.addPath(selPath)
@@ -588,6 +597,9 @@ public enum ComponentRenderer {
         // Draw component artwork in local rotated coordinates
         ctx.saveGState()
         applyTransform(origin: origin, rotation: component.rotation, to: ctx)
+        applyMirror(mirror, to: ctx)
+        // Text drawn inside the artwork undoes the mirroring so it stays readable.
+        $textMirror.withValue(TextMirror(horizontal: mirror.horizontal, vertical: mirror.vertical)) {
         if renderStyle == .schematic {
             drawSchematicSymbol(
                 component: component,
@@ -608,6 +620,7 @@ public enum ComponentRenderer {
                 animationPhase: effectivePhase,
                 isSimulating: isSimulating
             )
+        }
         }
         ctx.restoreGState()
 
@@ -685,11 +698,16 @@ public enum ComponentRenderer {
     }
 
     public static func componentWorldBounds(component: ComponentInstance, descriptor: ComponentDescriptor) -> CGRect {
+        let mirror = mirrorState(for: component)
+        let minLocalX = mirror.horizontal ? mirror.gridSumX - descriptor.bodySize.width : 0
+        let minLocalY = mirror.vertical ? mirror.gridSumY - descriptor.bodySize.height : 0
+        let maxLocalX = minLocalX + descriptor.bodySize.width
+        let maxLocalY = minLocalY + descriptor.bodySize.height
         let corners = [
-            GridPoint(x: 0, y: 0),
-            GridPoint(x: descriptor.bodySize.width, y: 0),
-            GridPoint(x: descriptor.bodySize.width, y: descriptor.bodySize.height),
-            GridPoint(x: 0, y: descriptor.bodySize.height)
+            GridPoint(x: minLocalX, y: minLocalY),
+            GridPoint(x: maxLocalX, y: minLocalY),
+            GridPoint(x: maxLocalX, y: maxLocalY),
+            GridPoint(x: minLocalX, y: maxLocalY)
         ].map { (component.position + $0.rotated(by: component.rotation)).toCanvasPoint() }
 
         let minX = corners.map(\.x).min() ?? 0
@@ -819,6 +837,173 @@ public enum ComponentRenderer {
         drawText(label.text, at: label.position.toCanvasPoint(), font: canvasLabelFont(label), color: color, in: ctx)
     }
 
+    // MARK: - Mirroring
+
+    struct MirrorState {
+        var horizontal = false
+        var vertical = false
+        /// Lowest plus highest pin offset on each axis: twice the mirror axis, in grid units.
+        var gridSumX = 0
+        var gridSumY = 0
+        var sumX: CGFloat { CGFloat(gridSumX) * pitch }
+        var sumY: CGFloat { CGFloat(gridSumY) * pitch }
+    }
+
+    private struct TextMirror: Sendable {
+        var horizontal = false
+        var vertical = false
+    }
+
+    @TaskLocal private static var textMirror = TextMirror()
+
+    /// Matches `ComponentInstance.localOffset(for:)`: only catalog parts can be mirrored.
+    static func mirrorState(for component: ComponentInstance) -> MirrorState {
+        guard component.flippedHorizontal || component.flippedVertical,
+              let pins = ComponentCatalog.shared.descriptor(for: component.typeID)?.pins else {
+            return MirrorState()
+        }
+        let xs = pins.map(\.offset.x)
+        let ys = pins.map(\.offset.y)
+        return MirrorState(
+            horizontal: component.flippedHorizontal,
+            vertical: component.flippedVertical,
+            gridSumX: (xs.min() ?? 0) + (xs.max() ?? 0),
+            gridSumY: (ys.min() ?? 0) + (ys.max() ?? 0)
+        )
+    }
+
+    /// Converts between unmirrored artwork points and mirrored local points (its own inverse).
+    public static func mirroredLocalPoint(_ point: CGPoint, for component: ComponentInstance) -> CGPoint {
+        let mirror = mirrorState(for: component)
+        return CGPoint(
+            x: mirror.horizontal ? mirror.sumX - point.x : point.x,
+            y: mirror.vertical ? mirror.sumY - point.y : point.y
+        )
+    }
+
+    private static func applyMirror(_ mirror: MirrorState, to ctx: CGContext) {
+        if mirror.horizontal {
+            ctx.translateBy(x: mirror.sumX, y: 0)
+            ctx.scaleBy(x: -1, y: 1)
+        }
+        if mirror.vertical {
+            ctx.translateBy(x: 0, y: mirror.sumY)
+            ctx.scaleBy(x: 1, y: -1)
+        }
+    }
+
+    // MARK: - Net Labels
+
+    private enum NetLabelShape { case flag, power, ground }
+
+    private static var netLabelFont: NSFont { cachedMonospacedFont(size: 9.5, weight: .bold) }
+
+    private static func netLabelShape(_ label: NetLabel) -> NetLabelShape {
+        if label.isGround { return .ground }
+        return label.style == .globalPower || label.isGlobalPower ? .power : .flag
+    }
+
+    private static func netLabelText(_ label: NetLabel) -> String {
+        label.normalizedName.isEmpty ? "?" : label.normalizedName
+    }
+
+    /// The badge holding the name. The connection dot sits at the label's position.
+    private static func netLabelBadge(_ label: NetLabel) -> CGRect {
+        let size = (netLabelText(label) as NSString).size(withAttributes: [.font: retained(netLabelFont)])
+        let width = max(size.width + 12, 20)
+        let height: CGFloat = 16
+        let dot = label.position.toCanvasPoint()
+        switch netLabelShape(label) {
+        case .flag: return CGRect(x: dot.x + 6, y: dot.y - height / 2, width: width + 6, height: height)
+        case .power: return CGRect(x: dot.x - width / 2, y: dot.y - 12 - height, width: width, height: height)
+        case .ground: return CGRect(x: dot.x - width / 2, y: dot.y + 18, width: width, height: height)
+        }
+    }
+
+    /// World-space box of a net label, for selection, hit-testing and content bounds.
+    public static func netLabelWorldRect(_ label: NetLabel) -> CGRect {
+        let dot = label.position.toCanvasPoint()
+        return netLabelBadge(label)
+            .union(CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8))
+            .insetBy(dx: -2, dy: -2)
+    }
+
+    public static func drawNetLabel(
+        _ label: NetLabel,
+        isSelected: Bool = false,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        let shape = netLabelShape(label)
+        let dot = label.position.toCanvasPoint()
+        let badge = netLabelBadge(label)
+        let tint: CGColor
+        switch shape {
+        case .flag: tint = theme.accentBlue
+        case .power: tint = theme.dangerRed
+        case .ground: tint = theme.textPrimary
+        }
+
+        ctx.saveGState()
+        if isSelected {
+            let ring = CGPath(roundedRect: netLabelWorldRect(label), cornerWidth: 5, cornerHeight: 5, transform: nil)
+            ctx.addPath(ring)
+            ctx.setFillColor(theme.selectionFill)
+            ctx.fillPath()
+            ctx.addPath(ring)
+            ctx.setStrokeColor(theme.selectionRing)
+            ctx.setLineWidth(1.8)
+            ctx.strokePath()
+        }
+
+        ctx.setStrokeColor(tint)
+        ctx.setLineWidth(1.4)
+        ctx.setLineCap(.round)
+        ctx.beginPath()
+        let body = CGMutablePath()
+        switch shape {
+        case .flag:
+            ctx.move(to: dot)
+            ctx.addLine(to: CGPoint(x: badge.minX, y: dot.y))
+            body.addLines(between: [
+                CGPoint(x: badge.minX, y: badge.midY),
+                CGPoint(x: badge.minX + 6, y: badge.minY),
+                CGPoint(x: badge.maxX, y: badge.minY),
+                CGPoint(x: badge.maxX, y: badge.maxY),
+                CGPoint(x: badge.minX + 6, y: badge.maxY)
+            ])
+            body.closeSubpath()
+        case .power:
+            ctx.move(to: dot)
+            ctx.addLine(to: CGPoint(x: dot.x, y: badge.maxY + 3))
+            ctx.move(to: CGPoint(x: dot.x - 7, y: badge.maxY + 3))
+            ctx.addLine(to: CGPoint(x: dot.x + 7, y: badge.maxY + 3))
+            body.addRoundedRect(in: badge, cornerWidth: 4, cornerHeight: 4)
+        case .ground:
+            ctx.move(to: dot)
+            ctx.addLine(to: CGPoint(x: dot.x, y: dot.y + 7))
+            for (offset, half) in [(CGFloat(7), CGFloat(7)), (11, 4.5), (15, 2)] {
+                ctx.move(to: CGPoint(x: dot.x - half, y: dot.y + offset))
+                ctx.addLine(to: CGPoint(x: dot.x + half, y: dot.y + offset))
+            }
+            body.addRoundedRect(in: badge, cornerWidth: 4, cornerHeight: 4)
+        }
+        ctx.strokePath()
+
+        ctx.addPath(body)
+        ctx.setFillColor(theme.canvasBackground)
+        ctx.fillPath()
+        ctx.addPath(body)
+        ctx.strokePath()
+
+        ctx.setFillColor(tint)
+        ctx.fillEllipse(in: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6))
+        ctx.restoreGState()
+
+        let textCenter = CGPoint(x: shape == .flag ? badge.midX + 3 : badge.midX, y: badge.midY)
+        drawText(netLabelText(label), at: textCenter, font: netLabelFont, color: theme.textPrimary, in: ctx)
+    }
+
     private static func applyTransform(origin: CGPoint, rotation: Rotation, to ctx: CGContext) {
         ctx.translateBy(x: origin.x, y: origin.y)
         ctx.rotate(by: CGFloat(rotation.radians))
@@ -912,7 +1097,7 @@ public enum ComponentRenderer {
 
     private static func pinLabelOffset(for pin: PinDefinition, component: ComponentInstance, descriptor: ComponentDescriptor) -> CGPoint {
         let localCenter = CGPoint(x: Double(descriptor.bodySize.width) / 2.0, y: Double(descriptor.bodySize.height) / 2.0)
-        let rot = pin.offset.rotated(by: component.rotation)
+        let rot = component.localOffset(for: pin).rotated(by: component.rotation)
         let rotCenter = GridPoint(x: Int(localCenter.x.rounded()), y: Int(localCenter.y.rounded())).rotated(by: component.rotation)
         let dx = rot.x - rotCenter.x
         let dy = rot.y - rotCenter.y
@@ -2944,6 +3129,14 @@ public enum ComponentRenderer {
         ]
         let size = (text as NSString).size(withAttributes: attrs)
         let drawRect = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width + 2, height: size.height + 1)
+
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        if textMirror.horizontal || textMirror.vertical {
+            ctx.translateBy(x: center.x, y: center.y)
+            ctx.scaleBy(x: textMirror.horizontal ? -1 : 1, y: textMirror.vertical ? -1 : 1)
+            ctx.translateBy(x: -center.x, y: -center.y)
+        }
 
         NSGraphicsContext.saveGraphicsState()
         let gfx = NSGraphicsContext(cgContext: ctx, flipped: true)

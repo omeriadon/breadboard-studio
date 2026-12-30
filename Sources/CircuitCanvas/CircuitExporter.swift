@@ -34,6 +34,10 @@ public enum CircuitExporter {
             bounds = bounds.union(ComponentRenderer.canvasLabelWorldRect(label))
         }
 
+        for label in document.netLabels {
+            bounds = bounds.union(ComponentRenderer.netLabelWorldRect(label))
+        }
+
         for wire in document.wires {
             if let s = document.worldPosition(for: wire.start) {
                 let p = s.toCanvasPoint()
@@ -363,6 +367,16 @@ public enum CircuitExporter {
             }
         }
 
+        // Net labels
+        for label in document.netLabels {
+            let p = label.position.toCanvasPoint()
+            lines.append(String(format: #"  <circle cx="%.1f" cy="%.1f" r="3" fill="%@"/>"#, p.x, p.y, textCol))
+            lines.append(String(
+                format: #"  <text x="%.1f" y="%.1f" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" dominant-baseline="central" fill="%@">%@</text>"#,
+                p.x + 8, p.y, textCol, escapeXML(label.normalizedName)
+            ))
+        }
+
         lines.append(#"</svg>"#)
         return lines.joined(separator: "\n")
     }
@@ -475,6 +489,10 @@ public enum CircuitExporter {
 
         for label in document.labels {
             ComponentRenderer.drawCanvasLabel(label, theme: theme, in: ctx)
+        }
+
+        for label in document.netLabels {
+            ComponentRenderer.drawNetLabel(label, theme: theme, in: ctx)
         }
     }
 

@@ -341,14 +341,18 @@ private struct Pen {
     }
 
     private func mosfet() {
+        mosfetBody()
+        arrow(27, 16, 18.5, 16, head: 4.5)
+        text("N", 34, 16, size: 7)
+    }
+
+    private func mosfetBody() {
         // Gate, the insulating gap, then an enhancement (broken) channel.
         line([(4, 23), (13, 23), (13, 8)])
         for y in [CGFloat(7), 14, 21] { line([(17, y), (17, y + 4)], width: 2) }
         line([(17, 9), (27, 9), (27, 2)])
         line([(17, 23), (27, 23), (27, 30)])
         line([(27, 23), (27, 16)])
-        arrow(27, 16, 18.5, 16, head: 4.5)
-        text("N", 34, 16, size: 7)
     }
 
     // MARK: Subjects
@@ -406,7 +410,137 @@ private struct Pen {
         }
     }
 
+    /// Parts that share a `SymbolKind` with another part but need their own drawing.
+    private func distinctPart(_ typeID: String) -> Bool {
+        switch typeID {
+        case "jfet_n": jfet(pChannel: false)
+        case "jfet_p": jfet(pChannel: true)
+        case "p_mosfet":
+            mosfetBody()
+            arrow(18.5, 16, 27, 16, head: 4.5)
+            text("P", 34, 16, size: 7)
+        case "varactor_diode":
+            // A diode whose cathode doubles as a capacitor plate.
+            diode()
+            line([(28.5, 10), (28.5, 22)], width: 1.8)
+            arrow(10, 28, 30, 5, head: 3.5, width: 1.1)
+        case "tvs_diode":
+            // Back-to-back avalanche diodes with a surge arrow.
+            leads(8, 32, y: 19)
+            line([(8, 13), (20, 19), (8, 25)], closed: true)
+            line([(32, 13), (20, 19), (32, 25)], closed: true)
+            line([(17.5, 12), (20, 13.5), (20, 24.5), (22.5, 26)], width: 1.7)
+            line([(23, 2), (18, 7), (22, 7), (18, 11)], yellow, width: 1.3)
+        case "triac_bt136":
+            line([(20, 2), (20, 9)])
+            line([(20, 23), (20, 30)])
+            line([(10, 9), (30, 9)], width: 1.6)
+            line([(10, 23), (30, 23)], width: 1.6)
+            line([(10, 9), (20, 9), (15, 23)], closed: true)
+            line([(20, 23), (30, 23), (25, 9)], closed: true)
+            line([(3, 28), (9, 28), (15, 23)], width: 1.3)
+        case "scr_thyristor":
+            line([(20, 2), (20, 9)])
+            line([(20, 21), (20, 30)])
+            line([(13, 9), (27, 9), (20, 21)], closed: true)
+            line([(13, 21.5), (27, 21.5)], width: 1.9)
+            line([(3, 27), (11, 27), (18, 21.5)], width: 1.3)
+        case "darlington_npn":
+            circle(22, 16, 14, width: 1)
+            line([(2, 12), (11, 12)])
+            line([(11, 7), (11, 17)], width: 2)
+            line([(11, 9), (20, 4), (31, 4), (31, 1.5)], width: 1.2)
+            arrow(11, 15, 19, 19, head: 4)
+            line([(19, 19), (22, 19)], width: 1.2)
+            line([(22, 14), (22, 24)], width: 2)
+            line([(22, 16), (31, 10), (31, 4)], width: 1.2)
+            arrow(22, 22, 31, 28, head: 4)
+            line([(31, 28), (31, 31)])
+        case "ic_ina128":
+            line([(9, 3), (34, 16), (9, 29)], closed: true)
+            line([(3, 9), (9, 9)])
+            line([(3, 23), (9, 23)])
+            line([(34, 16), (38, 16)])
+            plus(13.5, 10)
+            minus(13.5, 22)
+            text("IA", 20, 16.3, size: 7.5)
+        case "buck_lm2596": converter("BUCK", stepsUp: false)
+        case "boost_mt3608": converter("BOOST", stepsUp: true)
+        case "current_source":
+            leads(9, 31)
+            circle(20, 16, 11)
+            arrow(13, 16, 27, 16, head: 5, width: 1.7)
+            text("I", 20, 9.5, size: 6.5)
+            plus(34, 9)
+        case "polyfuse_ptc":
+            leads(9, 31)
+            rect(9, 11, 22, 10, radius: 1)
+            line([(8, 27), (13, 27), (29, 5)], width: 1.3)
+            text("PTC", 31, 27, size: 6)
+        case "ic_74hc73":
+            rect(10, 3, 20, 26, radius: 1.5)
+            for y in [CGFloat(8), 24] { line([(3, y), (10, y)], width: 1.2) }
+            line([(3, 16), (7, 16)], width: 1.2)
+            circle(8.5, 16, 1.5, width: 1)
+            line([(10, 13), (14.5, 16), (10, 19)], width: 1.1)
+            for y in [CGFloat(8), 24] { line([(30, y), (37, y)], width: 1.2) }
+            text("J", 15, 8.5, size: 6.5)
+            text("K", 15, 24, size: 6.5)
+            text("Q", 25, 8.5, size: 6.5)
+            text("Q̄", 25, 24, size: 6.5)
+        case "ic_cd4051":
+            line([(13, 3), (27, 8), (27, 24), (13, 29)], closed: true)
+            for index in 0..<8 {
+                let y = 6 + CGFloat(index) * 2.85
+                line([(6, y), (13, y)], width: 0.9)
+            }
+            line([(27, 16), (37, 16)])
+            line([(20, 26.5), (20, 31)], width: 1.2)
+            text("8:1", 20.3, 16, size: 6.5)
+        case "ic_dac8":
+            line([(7, 5), (25, 5), (35, 16), (25, 27), (7, 27)], closed: true)
+            for y in [CGFloat(9), 13, 19, 23] { line([(2, y), (7, y)], width: 1) }
+            line([(35, 16), (38.5, 16)])
+            text("D/A", 19, 13, size: 7)
+            line([(10, 23), (13, 23), (13, 21), (16, 21), (16, 19), (19, 19)], width: 1)
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func jfet(pChannel: Bool) {
+        // Depletion mode: one unbroken channel, with the arrow on the gate.
+        line([(19, 6), (19, 26)], width: 2.4)
+        line([(19, 9), (28, 9), (28, 2)])
+        line([(19, 23), (28, 23), (28, 30)])
+        line([(4, 21), (19, 21)])
+        if pChannel {
+            arrow(17.5, 21, 9, 21, head: 5)
+        } else {
+            arrow(9, 21, 17.5, 21, head: 5)
+        }
+        text(pChannel ? "P" : "N", 34, 16, size: 7)
+    }
+
+    /// Switching regulator: an inductor over the part's name, with the direction of the voltage step.
+    private func converter(_ name: String, stepsUp: Bool) {
+        rect(7, 4, 26, 24, radius: 2)
+        line([(2, 11), (7, 11)])
+        line([(33, 11), (38, 11)])
+        line([(2, 23), (7, 23)], width: 1.1)
+        line([(33, 23), (38, 23)], width: 1.1)
+        for x in [CGFloat(15), 20, 25] { arc(x, 11, 2.5, 180, 360, width: 1.3) }
+        if stepsUp {
+            arrow(20, 19.5, 20, 13, head: 3.5)
+        } else {
+            arrow(20, 13, 20, 19.5, head: 3.5)
+        }
+        text(name, 20, 24, size: 5.5)
+    }
+
     private func component(typeID: String, kind: SymbolKind) {
+        if distinctPart(typeID) { return }
         switch kind {
         // MARK: Power
         case .voltageSource:

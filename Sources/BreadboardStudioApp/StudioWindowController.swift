@@ -427,6 +427,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if selectedNet == nil {
             let selection = viewModel.selection
             let ids = Array(selection.componentIDs) + Array(selection.breadboardIDs) + Array(selection.labelIDs)
+                + Array(selection.netLabelIDs)
             outline.setSelection(id: ids.count == 1 ? ids.first : nil)
         }
     }

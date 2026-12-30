@@ -18,6 +18,7 @@ private struct ClipboardPayload {
     var breadboards: [BreadboardInstance]
     var wires: [Wire]
     var labels: [CanvasLabel]
+    var netLabels: [NetLabel]
 }
 
 /// Live solver output, kept apart from `StudioViewModel` so the 30 Hz ticks
@@ -460,17 +461,19 @@ public final class StudioViewModel: ObservableObject {
         selection.breadboardIDs.formIntersection(validBoards)
         selection.wireIDs.formIntersection(validWires)
         selection.labelIDs.formIntersection(document.labels.map(\.id))
+        selection.netLabelIDs.formIntersection(document.netLabels.map(\.id))
     }
 
     public var hasSelection: Bool { !selection.isEmpty }
 
     public var hasClipboard: Bool {
         guard let clipboard = Self.clipboard else { return false }
-        return !clipboard.components.isEmpty || !clipboard.breadboards.isEmpty || !clipboard.labels.isEmpty
+        return !clipboard.components.isEmpty || !clipboard.breadboards.isEmpty || !clipboard.labels.isEmpty || !clipboard.netLabels.isEmpty
     }
 
     private var hasCopyableSelection: Bool {
         !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty || !selection.labelIDs.isEmpty
+            || !selection.netLabelIDs.isEmpty
     }
 
     // MARK: - Placement & Editing
@@ -611,6 +614,64 @@ public final class StudioViewModel: ObservableObject {
         updateLabel(id: id, text: field.stringValue)
     }
 
+    // MARK: - Net Labels
+
+    /// Adds a net label at `position`, or else in the middle of the visible canvas, and selects it.
+    public func addNetLabel(name: String? = nil, at position: GridPoint? = nil) {
+        var target = position
+            ?? canvasController.canvasView?.visibleCenterGridPoint
+            ?? freePlacementPoint(for: GridRect(minX: 0, minY: -1, maxX: 5, maxY: 1))
+        while position == nil, document.netLabels.contains(where: { $0.position == target }) {
+            target = target + GridPoint(x: 0, y: 2)
+        }
+        // A fresh name never merges nets by accident.
+        let used = Set(document.netLabels.map(\.normalizedName))
+        var number = 1
+        while used.contains("NET\(number)") { number += 1 }
+        let label = NetLabel(name: name ?? "NET\(number)", position: target)
+        var updated = document
+        updated.netLabels.append(label)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(netLabelIDs: [label.id])
+        showToast("Added net label \(label.name) — double-click to rename")
+    }
+
+    public func renameNetLabel(id: UUID, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = document.netLabels.firstIndex(where: { $0.id == id }) else { return }
+        var updated = document
+        updated.netLabels[index].name = trimmed
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    private func promptForNetLabelName(id: UUID) {
+        guard let label = document.netLabel(id: id) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Rename Net Label"
+        alert.informativeText = "Labels with the same name are one net."
+        let field = NSTextField(string: label.name)
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        field.setAccessibilityLabel("Net Name")
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        renameNetLabel(id: id, name: field.stringValue)
+    }
+
+    // MARK: - Mirroring
+
+    public func flipSelected(horizontal: Bool) {
+        var updated = document
+        for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
+            updated.components[index].toggleMirror(screenHorizontal: horizontal)
+        }
+        guard updated != document else { return }
+        applyDocumentChange(updated, recordUndo: true)
+        canvasController.canvasView?.performPlacementFeedback()
+    }
+
     /// Grid-unit rectangle with exclusive upper bounds.
     private struct GridRect {
         var minX, minY, maxX, maxY: Int
@@ -706,6 +767,9 @@ public final class StudioViewModel: ObservableObject {
         if !selection.labelIDs.isEmpty {
             updated.removeLabels(ids: selection.labelIDs)
         }
+        if !selection.netLabelIDs.isEmpty {
+            updated.removeNetLabels(ids: selection.netLabelIDs)
+        }
         selection.clear()
         applyDocumentChange(updated, recordUndo: true)
     }
@@ -749,7 +813,7 @@ public final class StudioViewModel: ObservableObject {
         Self.clipboard = buildPayloadFromSelection()
         Self.pasteCount = 0
         let count = (Self.clipboard?.components.count ?? 0) + (Self.clipboard?.breadboards.count ?? 0)
-            + (Self.clipboard?.labels.count ?? 0)
+            + (Self.clipboard?.labels.count ?? 0) + (Self.clipboard?.netLabels.count ?? 0)
         showToast("Copied \(count) item\(count == 1 ? "" : "s")")
     }
 
@@ -771,7 +835,8 @@ public final class StudioViewModel: ObservableObject {
             componentIDs: Set(document.components.map(\.id)),
             breadboardIDs: Set(document.breadboards.map(\.id)),
             wireIDs: Set(document.wires.map(\.id)),
-            labelIDs: Set(document.labels.map(\.id))
+            labelIDs: Set(document.labels.map(\.id)),
+            netLabelIDs: Set(document.netLabels.map(\.id))
         )
     }
 
@@ -838,7 +903,10 @@ public final class StudioViewModel: ObservableObject {
             && endpointIsContained(wire.end, compIDs: compIDs, boardIDs: boardIDs)
         }
         let labels = document.labels.filter { selection.labelIDs.contains($0.id) }
-        return ClipboardPayload(components: comps, breadboards: boards, wires: internalWires, labels: labels)
+        let netLabels = document.netLabels.filter { selection.netLabelIDs.contains($0.id) }
+        return ClipboardPayload(
+            components: comps, breadboards: boards, wires: internalWires, labels: labels, netLabels: netLabels
+        )
     }
 
     private func insertPayload(_ payload: ClipboardPayload, offset: GridPoint, toastPrefix: String) {
@@ -866,15 +934,11 @@ public final class StudioViewModel: ObservableObject {
             compMap[comp.id] = newID
             let prefix = updated.descriptor(for: comp.typeID)?.shortPrefix ?? "U"
             let label = updated.nextLabel(forPrefix: prefix)
-            updated.components.append(ComponentInstance(
-                id: newID,
-                typeID: comp.typeID,
-                label: label,
-                position: comp.position + offset,
-                rotation: comp.rotation,
-                properties: comp.properties,
-                labelOffset: comp.labelOffset
-            ))
+            var copy = comp
+            copy.id = newID
+            copy.label = label
+            copy.position = comp.position + offset
+            updated.components.append(copy)
             newCompIDs.insert(newID)
         }
 
@@ -903,11 +967,21 @@ public final class StudioViewModel: ObservableObject {
             newLabelIDs.insert(copy.id)
         }
 
+        var newNetLabelIDs: Set<UUID> = []
+        for label in payload.netLabels {
+            var copy = label
+            copy.id = UUID()
+            copy.position = label.position + offset
+            updated.netLabels.append(copy)
+            newNetLabelIDs.insert(copy.id)
+        }
+
         applyDocumentChange(updated, recordUndo: true)
         selection = CanvasSelection(
-            componentIDs: newCompIDs, breadboardIDs: newBoardIDs, wireIDs: newWireIDs, labelIDs: newLabelIDs
+            componentIDs: newCompIDs, breadboardIDs: newBoardIDs, wireIDs: newWireIDs, labelIDs: newLabelIDs,
+            netLabelIDs: newNetLabelIDs
         )
-        let total = newCompIDs.count + newBoardIDs.count + newLabelIDs.count
+        let total = newCompIDs.count + newBoardIDs.count + newLabelIDs.count + newNetLabelIDs.count
         showToast("\(toastPrefix) \(total) item\(total == 1 ? "" : "s")")
     }
 
@@ -1320,7 +1394,7 @@ public final class StudioViewModel: ObservableObject {
     var isUntouched: Bool {
         currentFileURL == nil && !hasUnsavedChanges && !history.canUndo
             && document.components.isEmpty && document.breadboards.isEmpty
-            && document.wires.isEmpty && document.labels.isEmpty
+            && document.wires.isEmpty && document.labels.isEmpty && document.netLabels.isEmpty
     }
 
     /// Offers to save unsaved work. Returns `false` if the pending action should be abandoned.
@@ -1641,6 +1715,9 @@ public final class StudioViewModel: ObservableObject {
             // A turn later, so the modal prompt does not run inside the canvas's mouse handling.
             DispatchQueue.main.async { self?.promptForLabelText(id: id) }
         }
+        callbacks.onEditNetLabel = { [weak self] id in
+            DispatchQueue.main.async { self?.promptForNetLabelName(id: id) }
+        }
         return callbacks
     }
 
@@ -1651,6 +1728,7 @@ public final class StudioViewModel: ObservableObject {
               selection.breadboardIDs.isEmpty,
               selection.wireIDs.isEmpty,
               selection.labelIDs.isEmpty,
+              selection.netLabelIDs.isEmpty,
               let id = selection.componentIDs.first else { return nil }
         return document.component(id: id)
     }
@@ -1660,6 +1738,7 @@ public final class StudioViewModel: ObservableObject {
               selection.componentIDs.isEmpty,
               selection.wireIDs.isEmpty,
               selection.labelIDs.isEmpty,
+              selection.netLabelIDs.isEmpty,
               let id = selection.breadboardIDs.first else { return nil }
         return document.breadboard(id: id)
     }
@@ -1669,6 +1748,7 @@ public final class StudioViewModel: ObservableObject {
               selection.componentIDs.isEmpty,
               selection.breadboardIDs.isEmpty,
               selection.labelIDs.isEmpty,
+              selection.netLabelIDs.isEmpty,
               let id = selection.wireIDs.first else { return nil }
         return document.wires.first { $0.id == id }
     }
@@ -1678,6 +1758,7 @@ public final class StudioViewModel: ObservableObject {
               selection.componentIDs.isEmpty,
               selection.breadboardIDs.isEmpty,
               selection.wireIDs.isEmpty,
+              selection.netLabelIDs.isEmpty,
               let id = selection.labelIDs.first else { return nil }
         return document.label(id: id)
     }

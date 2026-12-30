@@ -34,25 +34,28 @@ public struct CanvasSelection: Equatable, Hashable, Sendable {
     public var breadboardIDs: Set<UUID>
     public var wireIDs: Set<UUID>
     public var labelIDs: Set<UUID>
+    public var netLabelIDs: Set<UUID>
 
     public init(
         componentIDs: Set<UUID> = [],
         breadboardIDs: Set<UUID> = [],
         wireIDs: Set<UUID> = [],
-        labelIDs: Set<UUID> = []
+        labelIDs: Set<UUID> = [],
+        netLabelIDs: Set<UUID> = []
     ) {
         self.componentIDs = componentIDs
         self.breadboardIDs = breadboardIDs
         self.wireIDs = wireIDs
         self.labelIDs = labelIDs
+        self.netLabelIDs = netLabelIDs
     }
 
     public var isEmpty: Bool {
-        componentIDs.isEmpty && breadboardIDs.isEmpty && wireIDs.isEmpty && labelIDs.isEmpty
+        componentIDs.isEmpty && breadboardIDs.isEmpty && wireIDs.isEmpty && labelIDs.isEmpty && netLabelIDs.isEmpty
     }
 
     public var totalCount: Int {
-        componentIDs.count + breadboardIDs.count + wireIDs.count + labelIDs.count
+        componentIDs.count + breadboardIDs.count + wireIDs.count + labelIDs.count + netLabelIDs.count
     }
 
     public mutating func clear() {
@@ -60,6 +63,7 @@ public struct CanvasSelection: Equatable, Hashable, Sendable {
         breadboardIDs.removeAll()
         wireIDs.removeAll()
         labelIDs.removeAll()
+        netLabelIDs.removeAll()
     }
 }
 
@@ -333,6 +337,9 @@ public struct CanvasInteractionCallbacks {
     /// Fired when the user double-clicks a standalone canvas label to edit its text.
     public var onEditLabel: ((UUID) -> Void)?
 
+    /// Fired when the user double-clicks a net label to rename it.
+    public var onEditNetLabel: ((UUID) -> Void)?
+
     public init(
         onDocumentChange: @escaping (_ document: CircuitDocument, _ recordUndo: Bool) -> Void = { _, _ in },
         onSelectionChange: @escaping (_ selection: CanvasSelection) -> Void = { _ in },
@@ -346,7 +353,8 @@ public struct CanvasInteractionCallbacks {
         onProbePlaced: ((_ isRed: Bool, _ endpoint: PinEndpoint) -> Void)? = nil,
         onCursorGridChange: ((_ label: String?) -> Void)? = nil,
         onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)? = nil,
-        onEditLabel: ((UUID) -> Void)? = nil
+        onEditLabel: ((UUID) -> Void)? = nil,
+        onEditNetLabel: ((UUID) -> Void)? = nil
     ) {
         self.onDocumentChange = onDocumentChange
         self.onSelectionChange = onSelectionChange
@@ -361,6 +369,7 @@ public struct CanvasInteractionCallbacks {
         self.onCursorGridChange = onCursorGridChange
         self.onPlaceComponent = onPlaceComponent
         self.onEditLabel = onEditLabel
+        self.onEditNetLabel = onEditNetLabel
     }
 }
 

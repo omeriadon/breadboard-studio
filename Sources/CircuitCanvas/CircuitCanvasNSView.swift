@@ -184,6 +184,7 @@ public final class CircuitCanvasNSView: NSView {
         let originalComponents: [UUID: GridPoint]
         let originalBreadboards: [UUID: GridPoint]
         let originalLabels: [UUID: GridPoint]
+        let originalNetLabels: [UUID: GridPoint]
         let originalWireWaypoints: [UUID: [GridPoint]]
         let originalWireEndpoints: [UUID: (start: GridPoint, end: GridPoint)]
         var freeOffset: CGPoint
@@ -770,6 +771,31 @@ public final class CircuitCanvasNSView: NSView {
             ComponentRenderer.drawCanvasLabel(
                 label,
                 isSelected: effectiveSelection.labelIDs.contains(label.id),
+                theme: theme,
+                in: ctx
+            )
+            ctx.restoreGState()
+        }
+
+        // 3c. Net labels
+        let movingNetLabelIDs: Set<UUID>
+        if case .moving(let state) = dragMode {
+            movingNetLabelIDs = Set(state.originalNetLabels.keys)
+        } else {
+            movingNetLabelIDs = []
+        }
+        for label in document.netLabels {
+            let isMoving = movingNetLabelIDs.contains(label.id)
+            ctx.saveGState()
+            if isMoving && freeDragOffset != .zero {
+                ctx.translateBy(x: freeDragOffset.x, y: freeDragOffset.y)
+            }
+            if isMoving && isDragOverSidebar {
+                ctx.setAlpha(0.55)
+            }
+            ComponentRenderer.drawNetLabel(
+                label,
+                isSelected: effectiveSelection.netLabelIDs.contains(label.id),
                 theme: theme,
                 in: ctx
             )
@@ -1952,7 +1978,7 @@ public final class CircuitCanvasNSView: NSView {
 
     private func shouldShowMiniMap() -> Bool {
         displayOptions.showMiniMap && (!document.breadboards.isEmpty || !document.components.isEmpty
-            || !document.pcbBoards.isEmpty || !document.labels.isEmpty)
+            || !document.pcbBoards.isEmpty || !document.labels.isEmpty || !document.netLabels.isEmpty)
     }
 
     private func miniMapRect() -> CGRect? {
@@ -2218,7 +2244,11 @@ public final class CircuitCanvasNSView: NSView {
         default:
             return nil
         }
-        return localToWorld(localPt, origin: comp.position.toCanvasPoint(), rotation: comp.rotation)
+        return localToWorld(
+            ComponentRenderer.mirroredLocalPoint(localPt, for: comp),
+            origin: comp.position.toCanvasPoint(),
+            rotation: comp.rotation
+        )
     }
 
     private func hitTestGPIODot(worldPoint: CGPoint, tolerance: CGFloat = 7.0) -> (component: ComponentInstance, pin: PinDefinition)? {
@@ -2312,6 +2342,10 @@ public final class CircuitCanvasNSView: NSView {
 
     private func hitTestCanvasLabel(worldPoint: CGPoint) -> CanvasLabel? {
         document.labels.reversed().first { ComponentRenderer.canvasLabelWorldRect($0).contains(worldPoint) }
+    }
+
+    private func hitTestNetLabel(worldPoint: CGPoint) -> NetLabel? {
+        document.netLabels.reversed().first { ComponentRenderer.netLabelWorldRect($0).contains(worldPoint) }
     }
 
     private func labelLayout(for comp: ComponentInstance) -> ComponentRenderer.ComponentLabelLayout? {
@@ -2421,6 +2455,9 @@ public final class CircuitCanvasNSView: NSView {
         }
         for label in document.labels where rect.intersects(ComponentRenderer.canvasLabelWorldRect(label)) {
             result.labelIDs.insert(label.id)
+        }
+        for label in document.netLabels where rect.intersects(ComponentRenderer.netLabelWorldRect(label)) {
+            result.netLabelIDs.insert(label.id)
         }
         return result
     }
@@ -2965,6 +3002,10 @@ public final class CircuitCanvasNSView: NSView {
         // 4b. Text is drawn on top, so standalone labels and component text win over what is beneath.
         // Pins and GPIO dots keep priority.
         if tool == .select, hitTestPin(worldPoint: wp) == nil, hitTestGPIODot(worldPoint: wp) == nil {
+            if let label = hitTestNetLabel(worldPoint: wp) {
+                mouseDownOnNetLabel(label, at: wp, shift: shift, clickCount: event.clickCount)
+                return
+            }
             if let label = hitTestCanvasLabel(worldPoint: wp) {
                 mouseDownOnCanvasLabel(label, at: wp, shift: shift, clickCount: event.clickCount)
                 return
@@ -3031,7 +3072,8 @@ public final class CircuitCanvasNSView: NSView {
                 startGrid: snappedGridPoint(for: wp),
                 componentIDs: selection.componentIDs,
                 breadboardIDs: selection.breadboardIDs,
-                labelIDs: selection.labelIDs
+                labelIDs: selection.labelIDs,
+                netLabelIDs: selection.netLabelIDs
             )
             dragMode = .moving(moveState)
             return
@@ -3095,7 +3137,8 @@ public final class CircuitCanvasNSView: NSView {
                 startGrid: snappedGridPoint(for: wp),
                 componentIDs: selection.componentIDs,
                 breadboardIDs: selection.breadboardIDs,
-                labelIDs: selection.labelIDs
+                labelIDs: selection.labelIDs,
+                netLabelIDs: selection.netLabelIDs
             )
             dragMode = .moving(moveState)
             return
@@ -3132,7 +3175,36 @@ public final class CircuitCanvasNSView: NSView {
             startGrid: snappedGridPoint(for: wp),
             componentIDs: selection.componentIDs,
             breadboardIDs: selection.breadboardIDs,
-            labelIDs: selection.labelIDs
+            labelIDs: selection.labelIDs,
+            netLabelIDs: selection.netLabelIDs
+        ))
+    }
+
+    private func mouseDownOnNetLabel(_ label: NetLabel, at wp: CGPoint, shift: Bool, clickCount: Int) {
+        if shift {
+            var newSel = selection
+            if newSel.netLabelIDs.remove(label.id) != nil {
+                setSelection(newSel)
+                return
+            }
+            newSel.netLabelIDs.insert(label.id)
+            setSelection(newSel)
+        } else if !selection.netLabelIDs.contains(label.id) {
+            setSelection(CanvasSelection(netLabelIDs: [label.id]))
+        }
+
+        if clickCount >= 2 {
+            callbacks.onEditNetLabel?(label.id)
+            return
+        }
+
+        dragMode = .moving(collectMoveDragState(
+            startWorld: wp,
+            startGrid: snappedGridPoint(for: wp),
+            componentIDs: selection.componentIDs,
+            breadboardIDs: selection.breadboardIDs,
+            labelIDs: selection.labelIDs,
+            netLabelIDs: selection.netLabelIDs
         ))
     }
 
@@ -3443,7 +3515,7 @@ public final class CircuitCanvasNSView: NSView {
                         callbacks.onDocumentChange(document, false)
                         triggerHaptic()
                     }
-                } else if hitTestCanvasLabel(worldPoint: wp) == nil, let comp = hitTestComponent(worldPoint: wp) {
+                } else if hitTestCanvasLabel(worldPoint: wp) == nil, hitTestNetLabel(worldPoint: wp) == nil, let comp = hitTestComponent(worldPoint: wp) {
                     handleInteractiveClick(on: comp, worldPoint: wp)
                 }
             }
@@ -3518,7 +3590,11 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
-        if let label = hitTestCanvasLabel(worldPoint: wp) {
+        if let label = hitTestNetLabel(worldPoint: wp) {
+            if !selection.netLabelIDs.contains(label.id) {
+                setSelection(CanvasSelection(netLabelIDs: [label.id]))
+            }
+        } else if let label = hitTestCanvasLabel(worldPoint: wp) {
             if !selection.labelIDs.contains(label.id) {
                 setSelection(CanvasSelection(labelIDs: [label.id]))
             }
@@ -3629,6 +3705,12 @@ public final class CircuitCanvasNSView: NSView {
                     return
                 case "h":
                     callbacks.onToolChange?(.pan)
+                    return
+                case "x" where !selection.componentIDs.isEmpty:
+                    flipSelectedComponents(horizontal: true)
+                    return
+                case "y" where !selection.componentIDs.isEmpty:
+                    flipSelectedComponents(horizontal: false)
                     return
                 case "r":
                     if case .component(let typeID, let rotation) = interactivePlacement {
@@ -4157,7 +4239,8 @@ public final class CircuitCanvasNSView: NSView {
         startGrid: GridPoint,
         componentIDs: Set<UUID>,
         breadboardIDs: Set<UUID>,
-        labelIDs: Set<UUID> = []
+        labelIDs: Set<UUID> = [],
+        netLabelIDs: Set<UUID> = []
     ) -> MoveDragState {
         let orig = collectDragOriginals(componentIDs: componentIDs, breadboardIDs: breadboardIDs)
         let movingComps = Set(orig.components.keys)
@@ -4183,6 +4266,9 @@ public final class CircuitCanvasNSView: NSView {
             originalBreadboards: orig.breadboards,
             originalLabels: Dictionary(
                 uniqueKeysWithValues: document.labels.filter { labelIDs.contains($0.id) }.map { ($0.id, $0.position) }
+            ),
+            originalNetLabels: Dictionary(
+                uniqueKeysWithValues: document.netLabels.filter { netLabelIDs.contains($0.id) }.map { ($0.id, $0.position) }
             ),
             originalWireWaypoints: origWireWPs,
             originalWireEndpoints: origWireEndpoints,
@@ -4289,6 +4375,11 @@ public final class CircuitCanvasNSView: NSView {
                 restored.labels[i].position = orig
             }
         }
+        for i in restored.netLabels.indices {
+            if let orig = state.originalNetLabels[restored.netLabels[i].id] {
+                restored.netLabels[i].position = orig
+            }
+        }
         for i in restored.wires.indices {
             if let origWPs = state.originalWireWaypoints[restored.wires[i].id] {
                 restored.wires[i].waypoints = origWPs
@@ -4312,6 +4403,11 @@ public final class CircuitCanvasNSView: NSView {
         for i in updated.labels.indices {
             if let orig = state.originalLabels[updated.labels[i].id] {
                 updated.labels[i].position = orig + GridPoint(x: dx, y: dy)
+            }
+        }
+        for i in updated.netLabels.indices {
+            if let orig = state.originalNetLabels[updated.netLabels[i].id] {
+                updated.netLabels[i].position = orig + GridPoint(x: dx, y: dy)
             }
         }
         let movingComps = Set(state.originalComponents.keys)
@@ -4692,7 +4788,10 @@ public final class CircuitCanvasNSView: NSView {
             }
 
         case .dipSwitch4:
-            let localPt = worldToLocal(worldPoint, origin: comp.position.toCanvasPoint(), rotation: comp.rotation)
+            let localPt = ComponentRenderer.mirroredLocalPoint(
+                worldToLocal(worldPoint, origin: comp.position.toCanvasPoint(), rotation: comp.rotation),
+                for: comp
+            )
             let localX = localPt.x / ComponentRenderer.pitch
             let swIndex = max(1, min(4, Int(localX.rounded())))
             let key = "sw\(swIndex)"
@@ -4738,6 +4837,7 @@ public final class CircuitCanvasNSView: NSView {
         updated.removeComponents(ids: selection.componentIDs)
         updated.removeBreadboards(ids: selection.breadboardIDs)
         updated.removeLabels(ids: selection.labelIDs)
+        updated.removeNetLabels(ids: selection.netLabelIDs)
         document = updated
         setSelection(CanvasSelection())
         callbacks.onDocumentChange(updated, true)
@@ -4755,9 +4855,28 @@ public final class CircuitCanvasNSView: NSView {
         triggerHaptic()
     }
 
-    private func duplicateSelection() {
-        guard !selection.componentIDs.isEmpty || !selection.labelIDs.isEmpty else { return }
+    private func flipSelectedComponents(horizontal: Bool) {
         var updated = document
+        for i in updated.components.indices where selection.componentIDs.contains(updated.components[i].id) {
+            updated.components[i].toggleMirror(screenHorizontal: horizontal)
+        }
+        guard updated != document else { return }
+        document = updated
+        callbacks.onDocumentChange(updated, true)
+        triggerHaptic()
+    }
+
+    private func duplicateSelection() {
+        guard !selection.componentIDs.isEmpty || !selection.labelIDs.isEmpty || !selection.netLabelIDs.isEmpty else { return }
+        var updated = document
+        var newNetLabelIDs = Set<UUID>()
+        for label in document.netLabels where selection.netLabelIDs.contains(label.id) {
+            var copy = label
+            copy.id = UUID()
+            copy.position = label.position + GridPoint(x: 2, y: 2)
+            updated.netLabels.append(copy)
+            newNetLabelIDs.insert(copy.id)
+        }
         var newLabelIDs = Set<UUID>()
         for label in document.labels where selection.labelIDs.contains(label.id) {
             var copy = label
@@ -4770,19 +4889,15 @@ public final class CircuitCanvasNSView: NSView {
         for comp in document.components where selection.componentIDs.contains(comp.id) {
             let desc = document.descriptor(for: comp.typeID)
             let newLabel = updated.nextLabel(forPrefix: desc?.shortPrefix ?? "C")
-            let copy = ComponentInstance(
-                typeID: comp.typeID,
-                label: newLabel,
-                position: GridPoint(x: comp.position.x + 2, y: comp.position.y + 2),
-                rotation: comp.rotation,
-                properties: comp.properties,
-                labelOffset: comp.labelOffset
-            )
+            var copy = comp
+            copy.id = UUID()
+            copy.label = newLabel
+            copy.position = GridPoint(x: comp.position.x + 2, y: comp.position.y + 2)
             updated.components.append(copy)
             newSelected.insert(copy.id)
         }
         document = updated
-        setSelection(CanvasSelection(componentIDs: newSelected, labelIDs: newLabelIDs))
+        setSelection(CanvasSelection(componentIDs: newSelected, labelIDs: newLabelIDs, netLabelIDs: newNetLabelIDs))
         callbacks.onDocumentChange(updated, true)
     }
 
@@ -4793,6 +4908,8 @@ public final class CircuitCanvasNSView: NSView {
         if !selection.componentIDs.isEmpty {
             menu.addItem(withTitle: "Rotate Clockwise (R)", action: #selector(ctxRotateCW), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Rotate Counter-Clockwise (⇧R)", action: #selector(ctxRotateCCW), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Flip Horizontal (X)", action: #selector(ctxFlipHorizontal), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Flip Vertical (Y)", action: #selector(ctxFlipVertical), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Duplicate", action: #selector(ctxDuplicate), keyEquivalent: "").target = self
             if document.components.contains(where: { selection.componentIDs.contains($0.id) && $0.labelOffset != nil }) {
                 menu.addItem(withTitle: "Reset Label Position", action: #selector(ctxResetLabelPosition), keyEquivalent: "").target = self
@@ -4801,6 +4918,10 @@ public final class CircuitCanvasNSView: NSView {
         }
         if selection.totalCount == 1, !selection.labelIDs.isEmpty, callbacks.onEditLabel != nil {
             menu.addItem(withTitle: "Edit Label…", action: #selector(ctxEditLabel), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+        }
+        if selection.totalCount == 1, !selection.netLabelIDs.isEmpty, callbacks.onEditNetLabel != nil {
+            menu.addItem(withTitle: "Rename Net Label…", action: #selector(ctxEditNetLabel), keyEquivalent: "").target = self
             menu.addItem(.separator())
         }
         if !selection.wireIDs.isEmpty {
@@ -4835,7 +4956,7 @@ public final class CircuitCanvasNSView: NSView {
             delWireItem.target = self
             menu.addItem(.separator())
         }
-        if !selection.isEmpty && (selection.wireIDs.isEmpty || !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty || !selection.labelIDs.isEmpty) {
+        if !selection.isEmpty && (selection.wireIDs.isEmpty || !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty || !selection.labelIDs.isEmpty || !selection.netLabelIDs.isEmpty) {
             menu.addItem(withTitle: "Delete Selection", action: #selector(ctxDelete), keyEquivalent: "").target = self
             menu.addItem(.separator())
         }
@@ -4846,6 +4967,12 @@ public final class CircuitCanvasNSView: NSView {
 
     @objc private func ctxRotateCW() { rotateSelectedComponents(clockwise: true) }
     @objc private func ctxRotateCCW() { rotateSelectedComponents(clockwise: false) }
+    @objc private func ctxFlipHorizontal() { flipSelectedComponents(horizontal: true) }
+    @objc private func ctxFlipVertical() { flipSelectedComponents(horizontal: false) }
+    @objc private func ctxEditNetLabel() {
+        guard let id = selection.netLabelIDs.first else { return }
+        callbacks.onEditNetLabel?(id)
+    }
     @objc private func ctxDuplicate() { duplicateSelection() }
     @objc private func ctxDelete() { deleteSelection() }
     @objc private func ctxResetLabelPosition() { resetLabelOffsets(componentIDs: selection.componentIDs) }

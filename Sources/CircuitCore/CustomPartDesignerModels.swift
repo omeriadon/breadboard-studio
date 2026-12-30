@@ -67,10 +67,14 @@ public enum SIValue {
         var scale = 1.0
         if unit?.usesPrefixes ?? true {
             let prefixes: [(String, Double)] = [
-                ("meg", 1e6), ("p", 1e-12), ("n", 1e-9), ("u", 1e-6), ("µ", 1e-6), ("μ", 1e-6),
+                ("p", 1e-12), ("n", 1e-9), ("u", 1e-6), ("µ", 1e-6), ("μ", 1e-6),
                 ("m", 1e-3), ("k", 1e3), ("K", 1e3), ("M", 1e6), ("G", 1e9)
             ]
-            if let prefix = prefixes.first(where: { body.hasSuffix($0.0) }) {
+            // `meg` in any case is mega, so it must be matched before the single-letter `M`, `m` and `G`.
+            if body.lowercased().hasSuffix("meg") {
+                body.removeLast(3)
+                scale = 1e6
+            } else if let prefix = prefixes.first(where: { body.hasSuffix($0.0) }) {
                 body.removeLast(prefix.0.count)
                 scale = prefix.1
             }
