@@ -200,7 +200,7 @@ struct FeedbackRegulatorModel: ComponentSimulationModel {
     let modelID: String
     let isBoost: Bool
     let currentLimit: Double
-    private static let gain = 200.0
+    private static let gain = 10_000.0
     private static let outputResistance = 0.1
     private static let maximumBoost = 28.0
 
@@ -276,17 +276,25 @@ struct TP4056Model: ComponentSimulationModel {
         let limit = c.state["limit"] ?? 0
         let voltage = c.voltage("bat", "gnd")
         var region = c.state["region"] ?? 0
+        // Region 0 is constant current, 1 constant voltage and 2 off because the cell sits above 4.2 V.
         let regulated = (Self.target - voltage) / Self.outputResistance
         if region == 0 && voltage > Self.target {
             region = 1
         } else if region == 1 && regulated > limit {
             region = 0
+        } else if region == 1 && regulated < -1e-3 {
+            region = 2
+        } else if region == 2 && voltage < Self.target {
+            region = 1
         }
         setState("region", region, &c)
-        if region == 0 {
+        switch region {
+        case 0:
             c.current(from: "in", to: "bat", limit)
-        } else if voltage <= Self.target + 0.05 {
+        case 1:
             c.outputStage("bat", rail: "in", volts: Self.target, terms: [("gnd", nil, 1)], ohms: Self.outputResistance)
+        default:
+            break
         }
         let isFull = c.state["full"] == 1
         c.resistor("chrg", "gnd", isFull || limit == 0 ? openResistance : 100)
@@ -296,7 +304,7 @@ struct TP4056Model: ComponentSimulationModel {
     func postSolve(_ c: inout StampContext) -> Bool {
         let limit = min(max(-c.pinCurrent("prog") * 1200, 0), 1)
         let delivered = -c.pinCurrent("bat")
-        let isFull = c.state["region"] == 1 && limit > 0 && delivered < limit / 10
+        let isFull = (c.state["region"] ?? 0) >= 1 && limit > 0 && delivered < limit / 10
         var changed = false
         if abs(limit - (c.state["limit"] ?? 0)) > 1e-4 {
             c.state["limit"] = limit
