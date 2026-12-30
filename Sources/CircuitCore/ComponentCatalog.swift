@@ -556,7 +556,8 @@ public struct BuiltInSemiconductorsPack: ComponentPack {
                     PinDefinition(id: "emitter", label: "E", offset: GridPoint(x: 2, y: 3), role: .emitter)
                 ],
                 properties: [
-                    PropertySpec(key: "beta", label: "Gain (hFE)", defaultValue: .double(100.0), control: .numeric(min: 10.0, max: 500.0, step: 10.0, unit: ""))
+                    PropertySpec(key: "beta", label: "Gain (hFE)", defaultValue: .double(100.0), control: .numeric(min: 10.0, max: 500.0, step: 10.0, unit: "")),
+                    PropertySpec(key: "betaReverse", label: "Reverse gain", defaultValue: .double(2.0), control: .numeric(min: 0.1, max: 20.0, step: 0.1, unit: ""))
                 ],
                 symbolKind: .npnTransistor,
                 simulationModelID: "npn_bjt"
@@ -574,7 +575,8 @@ public struct BuiltInSemiconductorsPack: ComponentPack {
                     PinDefinition(id: "collector", label: "C", offset: GridPoint(x: 2, y: 3), role: .collector)
                 ],
                 properties: [
-                    PropertySpec(key: "beta", label: "Gain (hFE)", defaultValue: .double(100.0), control: .numeric(min: 10.0, max: 500.0, step: 10.0, unit: ""))
+                    PropertySpec(key: "beta", label: "Gain (hFE)", defaultValue: .double(100.0), control: .numeric(min: 10.0, max: 500.0, step: 10.0, unit: "")),
+                    PropertySpec(key: "betaReverse", label: "Reverse gain", defaultValue: .double(2.0), control: .numeric(min: 0.1, max: 20.0, step: 0.1, unit: ""))
                 ],
                 symbolKind: .pnpTransistor,
                 simulationModelID: "pnp_bjt"
@@ -593,10 +595,34 @@ public struct BuiltInSemiconductorsPack: ComponentPack {
                 ],
                 properties: [
                     PropertySpec(key: "vThreshold", label: "Vth", defaultValue: .double(2.0), control: .numeric(min: 0.5, max: 5.0, step: 0.1, unit: "V")),
-                    PropertySpec(key: "rdsOn", label: "Rds(on)", defaultValue: .double(0.2), control: .numeric(min: 0.01, max: 10.0, step: 0.05, unit: "Ω"))
+                    PropertySpec(key: "rdsOn", label: "Rds(on)", defaultValue: .double(0.2), control: .numeric(min: 0.01, max: 10.0, step: 0.05, unit: "Ω")),
+                    PropertySpec(key: "kp", label: "Kp (0 = from Rds)", defaultValue: .double(0.0), control: .numeric(min: 0.0, max: 100.0, step: 0.1, unit: "A/V²")),
+                    PropertySpec(key: "lambda", label: "Lambda", defaultValue: .double(0.01), control: .numeric(min: 0.0, max: 0.2, step: 0.005, unit: "1/V"))
                 ],
                 symbolKind: .nMosfet,
                 simulationModelID: "n_mosfet"
+            ),
+            ComponentDescriptor(
+                typeID: "p_mosfet",
+                displayName: "P-Channel MOSFET",
+                shortPrefix: "M",
+                category: .semiconductors,
+                summary: "Enhancement-mode P-MOSFET. Pull the gate below the source to switch it on.",
+                bodySize: GridSize(width: 3, height: 3),
+                pins: [
+                    PinDefinition(id: "source", label: "S", offset: GridPoint(x: 2, y: 0), role: .source),
+                    PinDefinition(id: "gate", label: "G", offset: GridPoint(x: 0, y: 1), role: .gate),
+                    PinDefinition(id: "drain", label: "D", offset: GridPoint(x: 2, y: 3), role: .drain)
+                ],
+                properties: [
+                    PropertySpec(key: "vThreshold", label: "|Vth|", defaultValue: .double(2.0), control: .numeric(min: 0.5, max: 5.0, step: 0.1, unit: "V")),
+                    PropertySpec(key: "rdsOn", label: "Rds(on)", defaultValue: .double(0.2), control: .numeric(min: 0.01, max: 10.0, step: 0.05, unit: "Ω")),
+                    PropertySpec(key: "kp", label: "Kp (0 = from Rds)", defaultValue: .double(0.0), control: .numeric(min: 0.0, max: 100.0, step: 0.1, unit: "A/V²")),
+                    PropertySpec(key: "lambda", label: "Lambda", defaultValue: .double(0.01), control: .numeric(min: 0.0, max: 0.2, step: 0.005, unit: "1/V"))
+                ],
+                // There is no P-channel symbol yet, so the canvas draws the N-channel one.
+                symbolKind: .nMosfet,
+                simulationModelID: "p_mosfet"
             ),
             ComponentDescriptor(
                 typeID: "op_amp",

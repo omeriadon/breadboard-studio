@@ -385,18 +385,15 @@ private struct SPICEParser {
         // The body node is optional; the model is the last name on the line.
         let name = tokens.count >= 6 ? tokens[5] : tokens[4]
         let model = models[name.lowercased()]
-        if model?.type == "pmos" {
-            warn(line, "P-channel MOSFETs are not supported")
-            return
-        }
+        let isPChannel = model?.type == "pmos"
         var properties: [String: PropertyValue] = [:]
         if let threshold = model?.parameters["vto"] {
-            properties["vThreshold"] = .double(threshold)
+            properties["vThreshold"] = .double(abs(threshold))
         }
         if let resistance = model?.parameters["rd"] {
             properties["rdsOn"] = .double(resistance)
         }
-        add("n_mosfet", tokens[0], properties, [("drain", tokens[1]), ("gate", tokens[2]), ("source", tokens[3])])
+        add(isPChannel ? "p_mosfet" : "n_mosfet", tokens[0], properties, [("drain", tokens[1]), ("gate", tokens[2]), ("source", tokens[3])])
     }
 
     // MARK: - Layout

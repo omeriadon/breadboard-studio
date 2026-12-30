@@ -122,7 +122,7 @@ private func npnStage(input: Double, baseOhms: Double) throws -> (snapshot: Simu
         let stage = try npnStage(input: 5, baseOhms: 10_000)
         let collector = try #require(stage.q.pinVoltages["collector"])
         #expect(stage.snapshot.isConverged)
-        #expect(collector >= 0.2 && collector < 0.3, "VCE(sat) = \(collector)")
+        #expect(collector > 0.02 && collector < 0.3, "VCE(sat) = \(collector)")
         #expect(abs(stage.q.current - (5 - collector) / 1_000) < 1e-5)
     }
 
@@ -150,8 +150,12 @@ private func npnStage(input: Double, baseOhms: Double) throws -> (snapshot: Simu
         let drain = try #require(q.pinVoltages["drain"])
         #expect(snapshot.isConverged)
         if conducts {
-            #expect(abs(q.current - 5 / 100.2) < 1e-5)
-            #expect(abs(drain - q.current * 0.2) < 1e-5)
+            // Level 1 triode region. Kp follows from Rds(on) at a 10 V drive: 1 / (0.2 × 8).
+            let overdrive = gate - 2
+            let expected = 0.625 * (overdrive * drain - drain * drain / 2) * (1 + 0.01 * drain)
+            #expect(drain < overdrive)
+            #expect(abs(q.current - expected) < 1e-6)
+            #expect(abs(q.current - (5 - drain) / 100) < 1e-6)
         } else {
             #expect(q.current < 1e-6)
             #expect(drain > 4.999)
@@ -224,14 +228,18 @@ private func npnStage(input: Double, baseOhms: Double) throws -> (snapshot: Simu
     }
 
     /// 5 V into 1 kΩ and 100 µF (τ = 0.1 s).
-    private func charge(dt: Double, duration: Double) throws -> Charge {
+    private func charge(
+        dt: Double,
+        duration: Double,
+        options: SimulationOptions = SimulationOptions()
+    ) throws -> Charge {
         let v = dc("V1", 5, 0)
         let r = resistor("R1", 1_000, 1)
         let c = part("capacitor_ceramic", "C1", 2, ["capacitance": .double(100e-6)])
         let document = CircuitDocument(components: [v, r, c, ground], wires: [
             wire(v, "pos", r, "a"), wire(r, "b", c, "a"), wire(c, "b", v, "neg"), wire(v, "neg", ground, "gnd")
         ])
-        let simulator = CircuitSimulator()
+        let simulator = CircuitSimulator(options: options)
         var result = Charge()
         for _ in 0..<Int((duration / dt).rounded()) {
             let snapshot = simulator.step(document: document, dt: dt)
@@ -256,7 +264,8 @@ private func npnStage(input: Double, baseOhms: Double) throws -> (snapshot: Simu
     /// Backward Euler is first order: a tenth of the step gives about a tenth of the error.
     @Test func integrationErrorShrinksWithTheTimeStep() throws {
         func error(_ dt: Double) throws -> Double {
-            let run = try charge(dt: dt, duration: 0.1)
+            let options = SimulationOptions(integration: .backwardEuler, isAdaptive: false)
+            let run = try charge(dt: dt, duration: 0.1, options: options)
             return abs(try #require(run.voltage.last) - 5 * (1 - exp(-1)))
         }
         let ratio = try error(0.005) / error(0.000_5)

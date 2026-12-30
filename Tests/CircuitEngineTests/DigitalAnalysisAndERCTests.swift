@@ -283,8 +283,15 @@ private struct Bench {
     }
 
     @Test func pwmScalesTheOutput() {
-        let samples = run(["script": .string("PWM 17 25")], seconds: 0.1)
-        #expect(abs((samples.last?["gpio17"] ?? 0) - 0.825) < 0.01)
+        let board = part("raspberry_pi_4", "RPI1", x: 0, ["script": .string("PWM 17 25")])
+        let document = CircuitDocument(components: [board, ground], wires: [wire(board, "pin6", ground, "gnd")])
+        let simulator = CircuitSimulator()
+        // Twenty samples in each 490 Hz period.
+        let samples = (0..<400).map { _ in
+            simulator.step(document: document, dt: 1.0 / 9_800).componentTelemetry[board.id]?.pinVoltages["gpio17"] ?? 0
+        }
+        #expect(samples.allSatisfy { abs($0) < 0.01 || abs($0 - 3.3) < 0.01 })
+        #expect(abs(samples.reduce(0, +) / 400 - 0.825) < 0.1)
     }
 
     @Test func unknownPinsAreReported() {

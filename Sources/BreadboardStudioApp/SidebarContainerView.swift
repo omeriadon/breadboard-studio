@@ -96,7 +96,13 @@ private final class SidebarTabStrip: NSSegmentedControl {
         segmentStyle = .automatic
         segmentDistribution = .fillEqually
         controlSize = .regular
-        selectedSegmentBezelColor = StudioTheme.accent
+        selectedSegmentBezelColor = nil
+        if #available(macOS 26.0, *) {
+            borderShape = .capsule
+        }
+        if #available(macOS 27.0, *) {
+            role = .tabs
+        }
         let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
         for (index, tab) in tabs.enumerated() {
             let image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)?

@@ -1,40 +1,54 @@
 import Foundation
 import CircuitCore
 
-/// Modified Nodal Analysis simulator with Newton-Raphson iteration and backward-Euler transients.
+/// Modified Nodal Analysis simulator with Newton-Raphson iteration.
 ///
 /// Every source is stamped as a Norton equivalent, so the unknowns are just the net voltages.
+/// Transients are integrated with the trapezoidal rule over adaptive substeps, logic changes go
+/// through an event queue, and a solution is accepted only when both the voltage step and the
+/// Kirchhoff current residual are small.
 public final class CircuitSimulator {
-    private static let gmin = 1e-11
-    private static let maxIterations = 25
+    private static let gmin = 1e-12
+    private static let maxIterations = 100
+    private static let maxDeltaCycles = 256
     private static let historyLimit = 400
+    /// Distance from a source edge to the substeps either side of it.
+    private static let edgeGuard = 1e-7
+
+    public var options: SimulationOptions
 
     private var time = 0.0
     private var states: [UUID: ComponentState] = [:]
     private var lastVoltages: [NodeKey: Double] = [:]
     private var history: [OscilloscopeSample] = []
+    /// The properties of the last step, to notice switches and edits.
+    private var lastProperties: [UUID: [String: PropertyValue]] = [:]
+    /// The next step must not rely on the previous current through capacitors and inductors.
+    private var isDiscontinuous = true
     /// The stamps of the last solution, kept for small-signal analysis.
     private(set) var linearization: Linearization?
 
-    public init() {}
+    public init(options: SimulationOptions = SimulationOptions()) {
+        self.options = options
+    }
 
     public func reset() {
         time = 0
         states = [:]
         lastVoltages = [:]
         history = []
+        lastProperties = [:]
+        isDiscontinuous = true
     }
 
     /// Advances the transient simulation by `dt` seconds.
     public func step(document: CircuitDocument, dt: Double = 1.0 / 60.0, catalog: ComponentCatalog = .shared) -> SimulationSnapshot {
-        let step = max(dt, 1e-9)
-        time += step
-        return solve(document: document, catalog: catalog, dt: step, isDC: false)
+        solve(document: document, catalog: catalog, dt: max(dt, 1e-9), isDC: false)
     }
 
     /// DC operating point at t = 0. Does not disturb the transient state.
     public func solveDC(document: CircuitDocument, catalog: ComponentCatalog = .shared) -> SimulationSnapshot {
-        let scratch = CircuitSimulator()
+        let scratch = CircuitSimulator(options: options)
         return scratch.solve(document: document, catalog: catalog, dt: 1, isDC: true)
     }
 
@@ -58,6 +72,45 @@ public final class CircuitSimulator {
         var flat: FlatComponent
         var model: ComponentSimulationModel
         var context: StampContext
+    }
+
+    private struct IterationResult {
+        var converged: Bool
+        var singular: [Int]
+    }
+
+    /// Brightness-like readings averaged over the substeps, so switching faster than a frame reads as dimming.
+    private struct Averages {
+        var duration = 0.0
+        var brightness = 0.0
+        var rgb = (0.0, 0.0, 0.0)
+        var segments: [String: Double] = [:]
+        var motorRPM = 0.0
+        var isActive = false
+
+        mutating func add(_ reading: ComponentTelemetry, weight: Double) {
+            duration += weight
+            brightness += reading.brightness * weight
+            rgb.0 += reading.rgbBrightness.r * weight
+            rgb.1 += reading.rgbBrightness.g * weight
+            rgb.2 += reading.rgbBrightness.b * weight
+            for (key, value) in reading.segmentBrightness {
+                segments[key, default: 0] += value * weight
+            }
+            motorRPM += reading.motorRPM * weight
+            isActive = isActive || reading.isActive
+        }
+
+        func apply(to reading: inout ComponentTelemetry) {
+            guard duration > 0 else {
+                return
+            }
+            reading.brightness = brightness / duration
+            reading.rgbBrightness = (rgb.0 / duration, rgb.1 / duration, rgb.2 / duration)
+            reading.segmentBrightness = segments.mapValues { $0 / duration }
+            reading.motorRPM = motorRPM / duration
+            reading.isActive = isActive
+        }
     }
 
     private func solve(document: CircuitDocument, catalog: ComponentCatalog, dt: Double, isDC: Bool) -> SimulationSnapshot {
@@ -107,7 +160,7 @@ public final class CircuitSimulator {
                 component: flat.instance,
                 descriptor: flat.descriptor,
                 dt: dt,
-                time: time,
+                time: time + dt,
                 isDC: isDC,
                 state: states[flat.instance.id] ?? [:],
                 nodes: nodes,
@@ -116,22 +169,36 @@ public final class CircuitSimulator {
             elements.append(Element(flat: flat, model: model, context: context))
         }
 
-        var converged = false
-        // A second pass runs only when something (e.g. a fuse) changes state after solving.
-        for _ in 0..<4 {
-            converged = iterate(&elements, &voltages)
-            var changed = false
-            for i in elements.indices where elements[i].model.postSolve(&elements[i].context) {
-                changed = true
-            }
-            if InfraredLink.couple(&elements) {
-                changed = true
-            }
-            if !changed { break }
+        for i in elements.indices {
+            elements[i].context.isInitialising = states[elements[i].flat.instance.id] == nil
         }
+
+        let properties = Dictionary(document.components.map { ($0.id, $0.properties) }, uniquingKeysWith: { first, _ in first })
+        if properties != lastProperties {
+            isDiscontinuous = true
+        }
+        lastProperties = properties
+
+        var problemsFound = SolveProblems()
+        var averages = [Averages](repeating: Averages(), count: elements.count)
+        var probeSamples: [OscilloscopeSample] = []
+        if isDC {
+            let result = settle(&elements, &voltages, &problemsFound)
+            problemsFound.note(result)
+        } else {
+            run(&elements, &voltages, dt: dt, problems: &problemsFound, averages: &averages, samples: &probeSamples)
+        }
+        let converged = !problemsFound.failed
         if !converged {
             diagnostics.append(.make(.warning, "The solver did not fully converge; readings are approximate."))
         }
+        if problemsFound.oscillating {
+            diagnostics.append(.make(.warning, "Logic outputs keep toggling without settling. Check for a feedback loop."))
+        }
+        for node in problemsFound.singular.sorted() {
+            diagnostics.append(.make(.error, "Singular matrix at \(name(ofNode: node, netlist, nodeOfNet)): its voltage cannot be determined."))
+        }
+        diagnostics += floatingDiagnostics(elements, netlist, nodeOfNet, nodeCount, usersPerNet)
 
         linearization = Linearization(netlist: netlist, nodeOfNet: nodeOfNet, nodeCount: nodeCount, elements: elements)
 
@@ -139,7 +206,6 @@ public final class CircuitSimulator {
         var telemetry: [UUID: ComponentTelemetry] = [:]
         var pinInjections: [NodeKey: Double] = [:]
         var totalPower = 0.0
-        var probes: [UUID: Double] = [:]
         for i in elements.indices {
             let flat = elements[i].flat
             let model = elements[i].model
@@ -149,13 +215,16 @@ public final class CircuitSimulator {
                 pinInjections[.pin(flat.instance.id, pin.id), default: 0] -= elements[i].context.pinCurrent(pin.id)
             }
 
-            var reading = model.telemetry(&elements[i].context)
+            // `run` already advanced each part's state once per substep.
+            var copy = elements[i].context
+            var reading = isDC ? model.telemetry(&elements[i].context) : model.telemetry(&copy)
+            if !isDC {
+                averages[i].apply(to: &reading)
+            }
             for pin in flat.descriptor.pins {
                 reading.pinVoltages[pin.id] = elements[i].context.voltage(pin.id)
             }
-            states[flat.instance.id] = elements[i].context.state
             if model.isPowerSource { totalPower += max(reading.power, 0) }
-            if model.modelID == "oscilloscope_probe" { probes[flat.ownerID] = reading.voltageDrop }
             report(reading, for: flat, model: model, into: &diagnostics)
             for problem in model.problems(elements[i].context) {
                 diagnostics.append(.make(.warning, "\(flat.instance.label): \(problem).", flat.ownerID))
@@ -215,9 +284,9 @@ public final class CircuitSimulator {
 
         lastVoltages = netlist.netOfKey.mapValues { voltage(ofNet: $0) }
 
-        if !probes.isEmpty && !isDC {
-            history.append(OscilloscopeSample(time: time, values: probes))
-            if history.count > Self.historyLimit { history.removeFirst(history.count - Self.historyLimit) }
+        history += probeSamples
+        if history.count > Self.historyLimit {
+            history.removeFirst(history.count - Self.historyLimit)
         }
 
         return SimulationSnapshot(
@@ -232,66 +301,476 @@ public final class CircuitSimulator {
         )
     }
 
-    /// Newton-Raphson loop. Returns whether it converged.
-    private func iterate(_ elements: inout [Element], _ voltages: inout [Double]) -> Bool {
+    // MARK: - Transient
+
+    private struct SolveProblems {
+        var failed = false
+        var oscillating = false
+        /// A part changed state, such as a gate, relay or fuse.
+        var switched = false
+        var singular: Set<Int> = []
+
+        mutating func note(_ result: IterationResult) {
+            if !result.converged {
+                failed = true
+            }
+            singular.formUnion(result.singular)
+        }
+    }
+
+    /// Advances the parts by `dt`, rolling a substep back and halving it when it fails to converge,
+    /// changes too fast to be accurate, or skips over an event.
+    private func run(
+        _ elements: inout [Element],
+        _ voltages: inout [Double],
+        dt: Double,
+        problems: inout SolveProblems,
+        averages: inout [Averages],
+        samples: inout [OscilloscopeSample]
+    ) {
+        let start = time
+        let end = start + dt
+        let budget = options.isAdaptive ? max(options.maximumSubsteps, 1) : 1
+        let minimum = max(dt / Double(budget), 1e-9)
+
+        // The longest step that resolves the waveforms and resonances present.
+        var longest = dt
+        var inductors: [(value: Double, nodes: Set<Int>)] = []
+        var capacitors: [(value: Double, nodes: Set<Int>)] = []
+        for element in elements {
+            if let limit = element.model.maximumStep(element.context) {
+                longest = min(longest, limit)
+            }
+            let nodes = Set(element.context.nodes.values.compactMap { $0 })
+            if element.model.modelID == "inductor" {
+                inductors.append((element.context.double("inductance", 0.01), nodes))
+            } else if element.model.modelID == "capacitor" {
+                capacitors.append((element.context.double("capacitance", 1e-4), nodes))
+            }
+        }
+        for inductor in inductors {
+            for capacitor in capacitors where !inductor.nodes.isDisjoint(with: capacitor.nodes) {
+                longest = min(longest, 2 * .pi * (inductor.value * capacitor.value).squareRoot() / 40)
+            }
+        }
+        longest = options.isAdaptive ? max(longest, minimum) : dt
+
+        // Sample probes every frame, or every substep when a waveform is much faster than a frame.
+        let samplesEverySubstep = longest < dt / 8
+
+        var now = start
+        var h = longest
+        var previousRates: [String: Double] = [:]
+        var substeps = 0
+        var isFrameStart = true
+
+        while end - now > 1e-12 {
+            var target = min(now + min(h, longest), end)
+            // Do not leave a sliver of a step behind.
+            if end - target < min(h, longest) * 1e-3 {
+                target = end
+            }
+            var crossesEdge = false
+            // Scripts and latches start in the first solution, so it is kept very short.
+            if options.isAdaptive && substeps == 0 && elements.contains(where: { $0.context.isInitialising }) && dt > Self.edgeGuard * 4 {
+                target = now + Self.edgeGuard * 2
+                crossesEdge = true
+            } else if options.isAdaptive && substeps < budget {
+                if let edge = nextEvent(elements, after: now + Self.edgeGuard * 1.5), edge < end - 1e-6, edge - Self.edgeGuard <= target {
+                    if edge - Self.edgeGuard > now + 1e-12 {
+                        target = edge - Self.edgeGuard
+                    } else {
+                        target = edge + Self.edgeGuard
+                        crossesEdge = true
+                    }
+                } else if let edge = nextEvent(elements, after: now - Self.edgeGuard), edge > now, edge < now + Self.edgeGuard * 1.5 {
+                    target = edge + Self.edgeGuard
+                    crossesEdge = true
+                }
+            } else if substeps >= budget {
+                target = end
+            }
+            let step = target - now
+            let trapezoidal = options.integration == .trapezoidal && !isDiscontinuous && !crossesEdge
+
+            let saved = elements
+            let savedVoltages = voltages
+            for i in elements.indices {
+                elements[i].context.dt = step
+                elements[i].context.time = target
+                elements[i].context.isTrapezoidal = trapezoidal
+                elements[i].context.isFrameStart = isFrameStart
+            }
+            let canRefine = options.isAdaptive && !crossesEdge && step > minimum * 2 && substeps < budget
+            var attempt = SolveProblems()
+            // A substep that can still be halved skips the slow gmin and source stepping.
+            let result = settle(&elements, &voltages, &attempt, allowsStepping: !canRefine)
+            attempt.note(result)
+
+            var error = 0.0
+            var rates: [String: Double] = [:]
+            var hasEvent = false
+            if options.isAdaptive {
+                for i in elements.indices {
+                    let element = elements[i]
+                    if element.model.localisesEvents && element.context.state["q"] != saved[i].context.state["q"] {
+                        hasEvent = true
+                    }
+                }
+            }
+
+            // Telemetry commits each part's state (capacitor voltage, winding current, ...).
+            var readings: [ComponentTelemetry] = []
+            readings.reserveCapacity(elements.count)
+            for i in elements.indices {
+                let reading = elements[i].model.telemetry(&elements[i].context)
+                for key in elements[i].model.integratedStates(elements[i].context) {
+                    let new = elements[i].context.state[key] ?? 0
+                    let old = saved[i].context.state[key] ?? 0
+                    let name = "\(i).\(key)"
+                    rates[name] = (new - old) / step
+                    // How far the value landed from where the last slope pointed.
+                    if let rate = previousRates[name] {
+                        let scale = 0.02 * max(abs(new), key.hasPrefix("v") ? 0.5 : 0.005)
+                        error = max(error, abs(new - (old + rate * step)) / scale)
+                    }
+                }
+                readings.append(reading)
+            }
+
+            let localise = hasEvent && step > max(minimum, dt / 4_096) * 2
+            // Accuracy alone never shrinks a step far below what the waveforms need.
+            let isInaccurate = error > 1 && step > longest / 16
+            if canRefine && (!result.converged || isInaccurate || localise) {
+                elements = saved
+                voltages = savedVoltages
+                h = step / 2
+                substeps += 1
+                continue
+            }
+
+            substeps += 1
+            problems.failed = problems.failed || attempt.failed
+            problems.oscillating = problems.oscillating || attempt.oscillating
+            problems.singular.formUnion(attempt.singular)
+            now = target
+            time = target
+            isFrameStart = false
+            isDiscontinuous = crossesEdge || hasEvent || attempt.switched
+            previousRates = isDiscontinuous ? [:] : rates
+            for i in elements.indices {
+                states[elements[i].flat.instance.id] = elements[i].context.state
+                elements[i].context.isInitialising = false
+                averages[i].add(readings[i], weight: step)
+            }
+            if samplesEverySubstep || end - now <= 1e-12 {
+                var values: [UUID: Double] = [:]
+                for i in elements.indices where elements[i].model.modelID == "oscilloscope_probe" {
+                    values[elements[i].flat.ownerID] = readings[i].voltageDrop
+                }
+                if !values.isEmpty {
+                    samples.append(OscilloscopeSample(time: now, values: values))
+                }
+            }
+            if !crossesEdge && error < 0.25 {
+                h = min(max(h, step) * 2, longest)
+            } else if crossesEdge {
+                h = longest
+            }
+        }
+        time = end
+    }
+
+    private func nextEvent(_ elements: [Element], after time: Double) -> Double? {
+        elements.compactMap { $0.model.nextEvent($0.context, after: time) }.min()
+    }
+
+    // MARK: - Events
+
+    /// Solves the circuit, then runs delta cycles until no part wants to change state.
+    ///
+    /// Parts with a propagation delay only schedule their change: the earliest changes are applied,
+    /// the circuit is solved again and the rest are re-evaluated against the new voltages.
+    private func settle(
+        _ elements: inout [Element],
+        _ voltages: inout [Double],
+        _ problems: inout SolveProblems,
+        allowsStepping: Bool = true
+    ) -> IterationResult {
+        var result = solveNonlinear(&elements, &voltages, allowsStepping: allowsStepping)
+        for cycle in 0..<Self.maxDeltaCycles {
+            var changed = false
+            var pending: [(index: Int, delay: Double, state: ComponentState)] = []
+            for i in elements.indices {
+                if let delay = elements[i].model.propagationDelay {
+                    let old = elements[i].context.state
+                    if elements[i].model.postSolve(&elements[i].context) {
+                        pending.append((i, delay, elements[i].context.state))
+                        elements[i].context.state = old
+                    }
+                } else if elements[i].model.postSolve(&elements[i].context) {
+                    changed = true
+                }
+            }
+            if InfraredLink.couple(&elements) {
+                changed = true
+            }
+            if let earliest = pending.map(\.delay).min() {
+                for event in pending where event.delay == earliest {
+                    elements[event.index].context.state = event.state
+                    changed = true
+                    // A loop that will not settle is broken by moving one part at a time.
+                    if cycle > 16 {
+                        break
+                    }
+                }
+            }
+            if !changed {
+                return result
+            }
+            problems.switched = true
+            result = solveNonlinear(&elements, &voltages, allowsStepping: allowsStepping)
+        }
+        problems.oscillating = true
+        return result
+    }
+
+    // MARK: - Newton
+
+    /// Newton-Raphson, falling back to gmin stepping and then source stepping.
+    private func solveNonlinear(_ elements: inout [Element], _ voltages: inout [Double], allowsStepping: Bool) -> IterationResult {
+        let start = voltages
+        let states = elements.map(\.context.state)
+        let direct = iterate(&elements, &voltages)
+        if direct.converged || !allowsStepping {
+            return direct
+        }
+
+        func restart() {
+            voltages = start
+            for i in elements.indices {
+                elements[i].context.state = states[i]
+            }
+        }
+
+        restart()
+        var shunt = 1e-2
+        var result = direct
+        while shunt > 1e-12 {
+            result = iterate(&elements, &voltages, shunt: shunt)
+            if !result.converged {
+                break
+            }
+            shunt /= 10
+        }
+        if result.converged {
+            result = iterate(&elements, &voltages)
+            if result.converged {
+                return result
+            }
+        }
+
+        restart()
+        voltages = [Double](repeating: 0, count: voltages.count)
+        for level in 1...20 {
+            result = iterate(&elements, &voltages, sourceScale: Double(level) / 20)
+            if !result.converged {
+                break
+            }
+        }
+        if !result.converged {
+            restart()
+            result = iterate(&elements, &voltages)
+        }
+        return result
+    }
+
+    private func iterate(
+        _ elements: inout [Element],
+        _ voltages: inout [Double],
+        shunt: Double = 0,
+        sourceScale: Double = 1
+    ) -> IterationResult {
         let n = voltages.count
+        var isSettled = false
+        var isNearlySettled = false
+        var singular: [Int] = []
         for _ in 0..<Self.maxIterations {
             var a = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
             var b = [Double](repeating: 0, count: n)
             // Index n stands for ground while looking for floating islands.
             var islands = UnionFind()
-            for _ in 0...n { _ = islands.makeSet() }
+            for _ in 0...n {
+                _ = islands.makeSet()
+            }
             var needsIteration = false
 
             for i in elements.indices {
                 elements[i].context.voltages = voltages
+                elements[i].context.sourceScale = sourceScale
                 elements[i].context.stamps.removeAll(keepingCapacity: true)
                 elements[i].context.needsIteration = false
                 elements[i].model.stamp(&elements[i].context)
                 needsIteration = needsIteration || elements[i].context.needsIteration
 
                 for entry in elements[i].context.stamps {
-                    switch entry.stamp {
-                    case let .conductance(p, q, g):
-                        if let p { a[p][p] += g }
-                        if let q { a[q][q] += g }
-                        if let p, let q { a[p][q] -= g; a[q][p] -= g }
-                        if g > 0 { islands.union(p ?? n, q ?? n) }
-                    case let .current(p, q, amps):
-                        if let p { b[p] -= amps }
-                        if let q { b[q] += amps }
-                    case let .transconductance(p, q, cp, cn, gm):
-                        for (row, sign) in [(p, 1.0), (q, -1.0)] {
-                            guard let row else { continue }
-                            if let cp { a[row][cp] += sign * gm }
-                            if let cn { a[row][cn] -= sign * gm }
-                        }
-                        // A controlled source referenced to ground drives its node.
-                        if p == nil && gm != 0 { islands.union(q ?? n, n) }
-                    }
+                    Self.assemble(entry.stamp, &a, &b, &islands, ground: n)
                 }
             }
 
             // Tie each floating island to 0 V at one node; no current can flow through a single tie.
             for node in 0..<n {
-                a[node][node] += Self.gmin
+                a[node][node] += Self.gmin + shunt
                 if islands.find(node) != islands.find(n) {
                     a[node][node] += 1e-3
                     islands.union(node, n)
                 }
             }
 
-            let next = LinearSolver.solve(&a, &b).map { $0.isFinite ? $0 : 0 }
-            var settled = true
+            // The stamps are exact at `voltages`, so `A v - b` is the current Kirchhoff says is missing.
+            // Nodes held only by leakage jitter by rounding error alone, so a current balance that is
+            // exact to a picoamp is accepted while the voltage is still moving by a millivolt or less.
+            if (isSettled || (isNearlySettled && Self.residualIsSmall(a, b, voltages, absolute: 1e-12, relative: 0)))
+                && !needsIteration && Self.residualIsSmall(a, b, voltages) {
+                return IterationResult(converged: true, singular: singular)
+            }
+
+            var matrix = a
+            var rhs = b
+            let solution = LinearSolver.solve(&matrix, &rhs)
+            singular = solution.singular
+            let next = solution.values
+            isSettled = true
+            isNearlySettled = (0..<n).allSatisfy { abs(next[$0] - voltages[$0]) <= 1e-3 }
             for i in 0..<n where abs(next[i] - voltages[i]) > 1e-6 + 1e-6 * abs(next[i]) {
-                settled = false
+                isSettled = false
                 break
             }
             voltages = next
-            for i in elements.indices { elements[i].context.voltages = voltages }
-            if settled && !needsIteration { return true }
+            for i in elements.indices {
+                elements[i].context.voltages = voltages
+            }
         }
-        return false
+        return IterationResult(converged: false, singular: singular)
+    }
+
+    private static func assemble(_ stamp: Stamp, _ a: inout [[Double]], _ b: inout [Double], _ islands: inout UnionFind, ground n: Int) {
+        switch stamp {
+        case let .conductance(p, q, g):
+            if let p {
+                a[p][p] += g
+            }
+            if let q {
+                a[q][q] += g
+            }
+            if let p, let q {
+                a[p][q] -= g
+                a[q][p] -= g
+            }
+            if g > 0 {
+                islands.union(p ?? n, q ?? n)
+            }
+        case let .current(p, q, amps):
+            if let p {
+                b[p] -= amps
+            }
+            if let q {
+                b[q] += amps
+            }
+        case let .transconductance(p, q, cp, cn, gm):
+            for (row, sign) in [(p, 1.0), (q, -1.0)] {
+                guard let row else {
+                    continue
+                }
+                if let cp {
+                    a[row][cp] += sign * gm
+                }
+                if let cn {
+                    a[row][cn] -= sign * gm
+                }
+            }
+            // A controlled source that senses its own output, or is referenced to ground, drives its node.
+            if let q, cp == q, gm != 0 {
+                islands.union(q, p ?? n)
+            } else if p == nil && gm != 0 {
+                islands.union(q ?? n, n)
+            }
+        }
+    }
+
+    private static func residualIsSmall(
+        _ a: [[Double]],
+        _ b: [Double],
+        _ v: [Double],
+        absolute: Double = 1e-9,
+        relative: Double = 1e-6
+    ) -> Bool {
+        for row in b.indices {
+            var sum = -b[row]
+            var scale = abs(b[row])
+            for column in v.indices where a[row][column] != 0 {
+                let term = a[row][column] * v[column]
+                sum += term
+                scale += abs(term)
+            }
+            if !(abs(sum) <= absolute + relative * scale) {
+                return false
+            }
+        }
+        return true
+    }
+
+    // MARK: - Diagnostics
+
+    private func name(ofNode node: Int, _ netlist: Netlist, _ nodeOfNet: [Int?]) -> String {
+        var pins: [String] = []
+        for flat in netlist.components {
+            for pin in flat.descriptor.pins {
+                if let net = netlist.net(flat.instance.id, pin.id), nodeOfNet[net] == node {
+                    pins.append("\(flat.instance.label).\(pin.label)")
+                }
+            }
+        }
+        return pins.isEmpty ? "node \(node + 1)" : "node " + pins.sorted().prefix(4).joined(separator: ", ")
+    }
+
+    /// Nodes wired together with no DC path to ground, whose voltage is therefore arbitrary.
+    private func floatingDiagnostics(
+        _ elements: [Element],
+        _ netlist: Netlist,
+        _ nodeOfNet: [Int?],
+        _ n: Int,
+        _ usersPerNet: [Int]
+    ) -> [SimulationDiagnostic] {
+        var a = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
+        var b = [Double](repeating: 0, count: n)
+        var islands = UnionFind()
+        for _ in 0...n {
+            _ = islands.makeSet()
+        }
+        for element in elements {
+            for entry in element.context.stamps {
+                Self.assemble(entry.stamp, &a, &b, &islands, ground: n)
+            }
+        }
+        var wired: Set<Int> = []
+        for (net, node) in nodeOfNet.enumerated() {
+            if let node, usersPerNet[net] > 1 {
+                wired.insert(node)
+            }
+        }
+        var groups: [Int: [Int]] = [:]
+        for node in 0..<n where islands.find(node) != islands.find(n) && wired.contains(node) {
+            groups[islands.find(node), default: []].append(node)
+        }
+        return groups.values.sorted { $0[0] < $1[0] }.map { nodes in
+            let forced = abs(nodes.reduce(0) { $0 + b[$1] }) > 1e-9
+            let label = name(ofNode: nodes[0], netlist, nodeOfNet)
+            return .make(
+                forced ? .warning : .info,
+                "Floating \(label): no DC path to ground, so it is held at 0 V for reference."
+            )
+        }
     }
 
     private func fallbackGround(

@@ -41,11 +41,10 @@ private func control(_ c: StampContext, _ pin: String, idle: Bool) -> Bool {
 }
 
 private func drive(_ c: inout StampContext, _ pin: String, _ isOn: Bool) {
-    let supply = c.voltage("vcc", "gnd")
-    guard supply >= minimumSupply else {
+    guard isPowered(c) else {
         return
     }
-    c.source(pin, "gnd", volts: isOn ? supply : 0, ohms: outputResistance)
+    c.resistor(pin, isOn ? "vcc" : "gnd", outputResistance)
 }
 
 private func chipTelemetry(_ c: StampContext, outputs: [String]) -> ComponentTelemetry {
@@ -67,7 +66,7 @@ private func risingEdge(_ c: inout StampContext, _ pin: String, key: String) -> 
     let level: Double = isHigh(c, pin) ? 1 : 0
     let previous = c.state[key] ?? level
     c.state[key] = level
-    return previous == 0 && level == 1
+    return !c.isInitialising && previous == 0 && level == 1
 }
 
 /// Stores a new register value and reports whether it changed.
@@ -88,6 +87,7 @@ private func register(_ c: StampContext, _ key: String) -> Int {
 
 /// 74HC74: two D flip-flops with active-low SET and RST.
 struct DualFlipFlopModel: ComponentSimulationModel {
+    var propagationDelay: Double? { 15e-9 }
     let modelID = "ic_74hc74"
 
     private func outputs(_ c: StampContext, _ n: Int) -> (q: Bool, nq: Bool) {
@@ -136,6 +136,7 @@ struct DualFlipFlopModel: ComponentSimulationModel {
 
 /// 74HC595: SRCLK shifts SER in, RCLK copies the shift register to the outputs.
 struct ShiftRegisterModel: ComponentSimulationModel {
+    var propagationDelay: Double? { 15e-9 }
     let modelID = "ic_74hc595"
     private static let outputs = (0...7).map { "q\($0)" }
 
@@ -178,6 +179,7 @@ struct ShiftRegisterModel: ComponentSimulationModel {
 
 /// 74HC161: synchronous count and load, asynchronous clear.
 struct BinaryCounterModel: ComponentSimulationModel {
+    var propagationDelay: Double? { 15e-9 }
     let modelID = "ic_74hc161"
     private static let outputs = ["q0", "q1", "q2", "q3"]
 
@@ -358,6 +360,19 @@ struct ClockGeneratorModel: ComponentSimulationModel {
         let phase = (cycles + 1e-9) - floor(cycles + 1e-9)
         let high = c.string("voltage", "5V") == "3.3V" ? 3.3 : 5.0
         return phase < min(max(c.double("dutyCycle", 0.5), 0), 1) ? high : 0
+    }
+
+    func maximumStep(_ c: StampContext) -> Double? {
+        let frequency = c.double("frequencyHz", 1)
+        return frequency > 0 ? 1 / (frequency * 4) : nil
+    }
+
+    func nextEvent(_ c: StampContext, after time: Double) -> Double? {
+        let frequency = c.double("frequencyHz", 1)
+        guard frequency > 0 else {
+            return nil
+        }
+        return PeriodicEdges.next(after: time, frequency: frequency, duty: min(max(c.double("dutyCycle", 0.5), 0), 1))
     }
 
     func stamp(_ c: inout StampContext) {

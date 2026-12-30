@@ -339,12 +339,14 @@ private struct SPICEWriter {
             let beta = number("beta", 100)
             let name = model("\(kind)_\(Int(beta.rounded()))", "\(kind)(BF=\(format(beta)))")
             add("Q", label, [net(part, "collector"), net(part, "base"), net(part, "emitter")], name)
-        case "n_mosfet":
+        case "n_mosfet", "p_mosfet":
+            let isPChannel = descriptor.simulationModelID == "p_mosfet"
+            let kind = isPChannel ? "PMOS" : "NMOS"
             let threshold = number("vThreshold", 2)
             let resistance = number("rdsOn", 0.2)
             let name = model(
-                "NMOS_\(Int((threshold * 100).rounded()))_\(Int((resistance * 1000).rounded()))",
-                "NMOS(VTO=\(format(threshold)) KP=1 RD=\(format(resistance)))"
+                "\(kind)_\(Int((threshold * 100).rounded()))_\(Int((resistance * 1000).rounded()))",
+                "\(kind)(VTO=\(format(isPChannel ? -threshold : threshold)) KP=1 RD=\(format(resistance)))"
             )
             let sourceNet = net(part, "source")
             add("M", label, [net(part, "drain"), net(part, "gate"), sourceNet, sourceNet], name)

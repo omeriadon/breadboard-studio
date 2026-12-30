@@ -142,7 +142,7 @@ public struct AnalogCommPack: ComponentPack {
             displayName: "Step-Down Transformer",
             shortPrefix: "T",
             category: .passives,
-            summary: "Ideal transformer set by its primary to secondary turns ratio. Feed it AC.",
+            summary: "Coupled windings set by their turns ratio. Passes AC and blocks DC.",
             bodySize: GridSize(width: 6, height: 4),
             pins: [
                 PinDefinition(id: "p1", label: "P1", offset: GridPoint(x: 0, y: 1), role: .passive),
@@ -153,6 +153,8 @@ public struct AnalogCommPack: ComponentPack {
             properties: [
                 PropertySpec(key: "primaryTurns", label: "Primary N1", defaultValue: .double(1000), control: .numeric(min: 1, max: 10_000, step: 10, unit: "turns")),
                 PropertySpec(key: "secondaryTurns", label: "Secondary N2", defaultValue: .double(100), control: .numeric(min: 1, max: 10_000, step: 10, unit: "turns")),
+                PropertySpec(key: "primaryInductance", label: "Primary L1", defaultValue: .double(10), control: .numeric(min: 0.001, max: 100, step: 0.5, unit: "H")),
+                PropertySpec(key: "coupling", label: "Coupling k", defaultValue: .double(0.999), control: .numeric(min: 0, max: 0.999999, step: 0.001, unit: "")),
                 PropertySpec(key: "windingResistance", label: "Winding R", defaultValue: .double(0.5), control: .numeric(min: 0.01, max: 100, step: 0.1, unit: "Ω"))
             ],
             symbolKind: .transformer,
