@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CircuitCore
 import CircuitEngine
@@ -642,3 +643,4 @@ public final class PCBCanvasNSView: NSView {
         callbacks.onDocumentChange(updated, true)
     }
 }
+#endif
