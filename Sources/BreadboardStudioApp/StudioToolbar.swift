@@ -58,8 +58,9 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The set never changes: playback controls float in their own pill. Anything that can turn
         // prominent sits between spaces, so AppKit never merges it into a neighbour's glass capsule.
-        // The document chevron is the first item after the title, which follows the navigational ones.
-        [.library, .documentMenu, .space,
+        // The document chevron is the first item after the title, which follows the navigational ones;
+        // the flexible space after it keeps it there instead of beside the add button.
+        [.library, .documentMenu, .flexibleSpace,
          .addBoard, .renderStyle,
          .flexibleSpace, .simulate, .flexibleSpace,
          .multimeter, .space, .scope, .space, .analyzer, .space,
@@ -81,9 +82,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             item = button(identifier, "Library", "sidebar.left", "Toggle Component Library (⌘1)", #selector(toggleLibrary))
             item.isNavigational = true
         case .documentMenu:
-            item = button(identifier, "Document", "chevron.down", "Rename or Move Document", #selector(showDocumentPopover))
-            item.image = StudioTheme.symbol("chevron.down", size: StudioMetrics.compactIconSize, description: "Rename or Move Document")
-            item.isBordered = false
+            item = documentChevron(identifier)
         case .addBoard:
             let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
             menuItem.label = "Add Breadboard"
@@ -121,6 +120,35 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         }
         if flag { items[identifier] = item }
         update()
+        return item
+    }
+
+    /// A small titlebar chevron. A custom view keeps the toolbar from scaling the glyph up.
+    private func documentChevron(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
+        let title = "Rename or Move Document"
+        let button = NSButton(
+            image: StudioTheme.symbol("chevron.down", size: 10, weight: .semibold, description: title),
+            target: self,
+            action: #selector(showDocumentPopover)
+        )
+        button.bezelStyle = .accessoryBarAction
+        button.showsBorderOnlyWhileMouseInside = true
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
+        button.contentTintColor = .secondaryLabelColor
+        button.setAccessibilityLabel(title)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 20).isActive = true
+
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = "Document"
+        item.toolTip = title
+        item.view = button
+        item.isBordered = false
+        let overflow = NSMenuItem(title: title, action: #selector(showDocumentPopover), keyEquivalent: "")
+        overflow.target = self
+        item.menuFormRepresentation = overflow
         return item
     }
 
