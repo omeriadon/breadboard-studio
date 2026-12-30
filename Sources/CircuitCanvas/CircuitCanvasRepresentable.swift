@@ -47,6 +47,10 @@ public final class CanvasController: ObservableObject {
         canvasView?.centerContent()
     }
 
+    public func reveal(componentID: UUID) {
+        canvasView?.reveal(componentID: componentID)
+    }
+
     public func beginInteractivePlacement(typeID: String) {
         canvasView?.beginInteractivePlacement(typeID: typeID)
     }

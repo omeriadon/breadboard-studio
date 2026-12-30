@@ -99,7 +99,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         case .multimeter:
             item = button(identifier, "Multimeter", StudioTheme.multimeterSymbol, "Benchtop Multimeter (⇧⌘M)", #selector(toggleMeter))
         case .scope:
-            item = button(identifier, "Oscilloscope", StudioTheme.oscilloscopeSymbol, "Oscilloscope & Diagnostics (⌘3)", #selector(toggleScope))
+            item = button(identifier, "Instruments", StudioTheme.oscilloscopeSymbol, "Oscilloscope & Logic Analyzer (⌘3)", #selector(toggleScope))
         case .analyzer:
             item = button(identifier, "Circuit Analyzer", "chart.xyaxis.line", "Circuit Analyzer (⌥⌘A)", #selector(showAnalyzer))
         case .zoomFit:
