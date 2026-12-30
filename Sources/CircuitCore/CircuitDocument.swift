@@ -52,6 +52,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var pcbBoards: [PCBBoardInstance] = []
     public var pcbTraces: [PCBTrace] = []
     public var pcbVias: [PCBVia] = []
+    public var pcbFootprints: [PCBFootprintPlacement] = []
     public var labels: [CanvasLabel]
 
     public init(
@@ -65,7 +66,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbBoards: [PCBBoardInstance] = [],
         pcbTraces: [PCBTrace] = [],
         pcbVias: [PCBVia] = [],
-        labels: [CanvasLabel] = []
+        labels: [CanvasLabel] = [],
+        pcbFootprints: [PCBFootprintPlacement] = []
     ) {
         self.schemaVersion = schemaVersion
         self.title = title
@@ -78,11 +80,12 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         self.pcbTraces = pcbTraces
         self.pcbVias = pcbVias
         self.labels = labels
+        self.pcbFootprints = pcbFootprints
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
-        case pcbBoards, pcbTraces, pcbVias
+        case pcbBoards, pcbTraces, pcbVias, pcbFootprints
     }
 
     /// Files saved before labels or PCB layout existed lack those keys; they decode as empty.
@@ -99,6 +102,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbBoards = try values.decodeIfPresent([PCBBoardInstance].self, forKey: .pcbBoards) ?? []
         pcbTraces = try values.decodeIfPresent([PCBTrace].self, forKey: .pcbTraces) ?? []
         pcbVias = try values.decodeIfPresent([PCBVia].self, forKey: .pcbVias) ?? []
+        pcbFootprints = try values.decodeIfPresent([PCBFootprintPlacement].self, forKey: .pcbFootprints) ?? []
     }
 
     public func encodeJSON() throws -> Data {

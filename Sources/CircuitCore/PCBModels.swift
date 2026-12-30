@@ -98,20 +98,60 @@ public struct PCBVia: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// A point on the board in millimetres, in canvas orientation (Y grows downward).
+public struct PCBPointMM: Codable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+
+    public init(x: Double, y: Double) {
+        self.x = x
+        self.y = y
+    }
+
+    public init(_ point: GridPoint) {
+        x = Double(point.x) * PCBGeometry.millimetresPerGridUnit
+        y = Double(point.y) * PCBGeometry.millimetresPerGridUnit
+    }
+
+    public func distance(to other: PCBPointMM) -> Double {
+        hypot(x - other.x, y - other.y)
+    }
+}
+
 /// A copper track: a polyline through grid points on one layer.
+///
+/// `leadInMM` and `leadOutMM` optionally extend the ends to exact millimetre positions, for pads
+/// that do not sit on the grid.
 public struct PCBTrace: Codable, Hashable, Sendable, Identifiable {
     public var id: UUID
     public var layer: PCBCopperLayer
     public var widthMM: Double
     public var points: [GridPoint]
     public var netName: String
+    public var leadInMM: PCBPointMM?
+    public var leadOutMM: PCBPointMM?
 
-    public init(id: UUID = UUID(), layer: PCBCopperLayer, widthMM: Double = 0.4, points: [GridPoint], netName: String = "") {
+    public init(
+        id: UUID = UUID(),
+        layer: PCBCopperLayer,
+        widthMM: Double = 0.4,
+        points: [GridPoint],
+        netName: String = "",
+        leadInMM: PCBPointMM? = nil,
+        leadOutMM: PCBPointMM? = nil
+    ) {
         self.id = id
         self.layer = layer
         self.widthMM = widthMM
         self.points = points
         self.netName = netName
+        self.leadInMM = leadInMM
+        self.leadOutMM = leadOutMM
+    }
+
+    /// The centre line in millimetres, lead-in and lead-out included.
+    public var pointsMM: [PCBPointMM] {
+        (leadInMM.map { [$0] } ?? []) + points.map(PCBPointMM.init) + (leadOutMM.map { [$0] } ?? [])
     }
 
     /// Consecutive point pairs. A single-point trace is one zero-length segment.
