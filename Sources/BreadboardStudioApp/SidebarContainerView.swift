@@ -22,8 +22,15 @@ final class SidebarContainerView: NSView {
         strip.onSelect = { [weak self] index in self?.showPage(index) }
         strip.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(strip)
-        // Centred at its natural size, so a sidebar collapsed to zero width stays satisfiable.
-        NSLayoutConstraint.activate([
+        // Spans the sidebar at low priority, so one collapsed to zero width stays satisfiable.
+        strip.setContentHuggingPriority(.init(1), for: .horizontal)
+        strip.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let fill = [
+            strip.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
+            strip.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
+        ]
+        fill.forEach { $0.priority = .defaultLow }
+        NSLayoutConstraint.activate(fill + [
             strip.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
             strip.centerXAnchor.constraint(equalTo: content.centerXAnchor),
         ])
@@ -76,81 +83,37 @@ final class SidebarContainerView: NSView {
     }
 }
 
-/// A compact, centred strip of symbol-only tabs, in the manner of Xcode's inspector selector.
-private final class SidebarTabStrip: NSStackView {
-    private(set) var selectedIndex = 0
+/// The native segmented control, symbol-only, which draws as Liquid Glass on macOS 26 and later.
+private final class SidebarTabStrip: NSSegmentedControl {
+    var selectedIndex: Int { max(selectedSegment, 0) }
     var onSelect: ((Int) -> Void)?
-    private var buttons: [SidebarTabButton] = []
+    private var shownIndex = 0
 
     init(_ tabs: [(symbol: String, title: String)]) {
         super.init(frame: .zero)
-        orientation = .horizontal
-        spacing = 4
-        buttons = tabs.enumerated().map { index, tab in
-            let button = SidebarTabButton(symbol: tab.symbol, title: tab.title)
-            button.tag = index
-            button.target = self
-            button.action = #selector(choose(_:))
-            button.isSelected = index == 0
-            addArrangedSubview(button)
-            return button
+        segmentCount = tabs.count
+        trackingMode = .selectOne
+        segmentStyle = .automatic
+        segmentDistribution = .fillEqually
+        controlSize = .regular
+        selectedSegmentBezelColor = StudioTheme.accent
+        let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        for (index, tab) in tabs.enumerated() {
+            let image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)?
+                .withSymbolConfiguration(configuration)
+            setImage(image, forSegment: index)
+            setToolTip(tab.title, forSegment: index)
         }
-        setAccessibilityElement(true)
-        setAccessibilityRole(.tabGroup)
+        selectedSegment = 0
+        target = self
+        action = #selector(choose)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    @objc private func choose(_ sender: NSButton) {
-        guard sender.tag != selectedIndex else { return }
-        selectedIndex = sender.tag
-        for button in buttons { button.isSelected = button.tag == selectedIndex }
-        onSelect?(selectedIndex)
+    @objc private func choose() {
+        guard selectedIndex != shownIndex else { return }
+        shownIndex = selectedIndex
+        onSelect?(shownIndex)
     }
-}
-
-private final class SidebarTabButton: NSButton {
-    var isSelected = false { didSet { refresh() } }
-    private var isHovered = false { didSet { refresh() } }
-
-    init(symbol: String, title: String) {
-        super.init(frame: .zero)
-        image = StudioTheme.symbol(symbol, size: 13, description: title)
-        imagePosition = .imageOnly
-        isBordered = false
-        focusRingType = .none
-        toolTip = title
-        setAccessibilityLabel(title)
-        setAccessibilityRole(.radioButton)
-        translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 34).isActive = true
-        heightAnchor.constraint(equalToConstant: 24).isActive = true
-        refresh()
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    private func refresh() {
-        contentTintColor = isSelected ? StudioTheme.accent : .secondaryLabelColor
-        setAccessibilityValue(isSelected)
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if isSelected || isHovered {
-            NSColor.labelColor.withAlphaComponent(isSelected ? 0.1 : 0.05).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
-        }
-        super.draw(dirtyRect)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
-    override var mouseDownCanMoveWindow: Bool { false }
 }

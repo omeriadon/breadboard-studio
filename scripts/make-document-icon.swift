@@ -4,9 +4,9 @@
 //
 // Layers, bottom to top:
 //   1. the `doc.fill` SF Symbol outline as real Liquid Glass,
-//   2. the app icon's two grid SVGs,
-//   3. the app icon's circuit-glyph.svg as blue Liquid Glass, with a clear glass layer for specular,
-//   4. "BREADBOARD" in SF Mono.
+//   2. the app icon's square grid at half size,
+//   3. a gentle progressive blur rising from the bottom edge (`CAFilter` variableBlur),
+//   4. the app icon's circuit-glyph.svg as one blue Liquid Glass shape, and "BREADBOARD" in SF Mono.
 //
 // Liquid Glass is composited by the window server, so `ImageRenderer` and `cacheDisplay` can't see
 // it. Each pass is shown in a window far off screen (never activated) and that window is captured.
@@ -120,29 +120,87 @@ struct Outline: Shape {
 
 // MARK: - Layers
 
-struct DocumentGlass: View {
+/// The app icon's square grid at half size: its two SVGs together rule a line every 128 units,
+/// alternating 9.4 and 4.7 wide. Tiling the SVGs would repeat their rounded frame, so draw the lines.
+struct Grid: View {
     var body: some View {
+        Canvas { context, size in
+            let pitch = 64 * unitsToPoints
+            for index in -8...8 {
+                let width = (index.isMultiple(of: 2) ? 4.7 : 2.6) * unitsToPoints
+                let offset = size.width / 2 + CGFloat(index) * pitch - width / 2
+                var lines = Path()
+                lines.addRect(CGRect(x: offset, y: 0, width: width, height: size.height))
+                lines.addRect(CGRect(x: 0, y: offset, width: size.width, height: width))
+                context.fill(lines, with: .color(Color(.sRGB, red: 0.1, green: 0.32, blue: 0.62)))
+            }
+        }
+        .opacity(0.2)
+    }
+}
+
+struct Page: View {
+    let small: Bool
+
+    var body: some View {
+        let outline = Outline(path: documentPath(yUp: false))
         ZStack {
             // Glass needs something behind it; a flat light grey, later cut away by the outline.
             Color(white: 0.9)
-            Color.clear.glassEffect(.regular, in: Outline(path: documentPath(yUp: false)))
+            Color.clear.glassEffect(.regular, in: outline)
+            if !small {
+                Grid().clipShape(outline)
+            }
         }
     }
 }
 
+/// An image with a blur that grows from nothing at `start` (0 = top, 1 = bottom) to `radius` points
+/// at the bottom edge. `CAFilter` is private, and only the window server applies it.
+struct ProgressiveBlur: NSViewRepresentable {
+    let image: CGImage
+    let start: CGFloat
+    let radius: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let mask = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let gradient = CGGradient(colorsSpace: nil, colors: [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 0)] as CFArray,
+                                  locations: [0, 1])!
+        // Bitmap contexts are y-up: opaque (full blur) at the bottom, clear at `start`.
+        mask.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: CGFloat(image.height) * (1 - start)),
+                                options: .drawsBeforeStartLocation)
+
+        let type = NSClassFromString("CAFilter") as! NSObject.Type
+        let filter = type.perform(NSSelectorFromString("filterWithType:"), with: "variableBlur")!
+            .takeUnretainedValue() as! NSObject
+        filter.setValue(radius, forKey: "inputRadius")
+        filter.setValue(mask.makeImage()!, forKey: "inputMaskImage")
+        filter.setValue(true, forKey: "inputNormalizeEdges")
+
+        let content = CALayer()
+        content.frame = CGRect(x: 0, y: 0, width: canvas, height: canvas)
+        content.contents = image
+        content.filters = [filter]
+        let view = NSView(frame: content.frame)
+        view.wantsLayer = true
+        view.layer!.addSublayer(content)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+/// The single blue glass emblem and the label, over the finished page.
 struct Decorations: View {
     let base: CGImage
     let small: Bool
-    var emblem: Outline { Outline(path: emblemPath(small: small)) }
 
     var body: some View {
         ZStack {
             Image(decorative: base, scale: CGFloat(base.width) / canvas)
-            if !small {
-                grid("image_unspecified_unspecified_template.svg", opacity: 0.18)
-                grid("grid-sub.svg", opacity: 0.1)
-            }
-            Color.clear.glassEffect(.regular.tint(blue), in: emblem)
+            Color.clear.glassEffect(.regular.tint(blue), in: Outline(path: emblemPath(small: small)))
             if !small {
                 Text("BREADBOARD")
                     .font(.system(size: 70 * unitsToPoints, weight: .medium, design: .monospaced))
@@ -150,28 +208,6 @@ struct Decorations: View {
                     .foregroundStyle(Color(.sRGB, red: 0.23, green: 0.29, blue: 0.39))
                     .position(x: 516 * unitsToPoints, y: 852 * unitsToPoints)
             }
-        }
-    }
-
-    /// The SVGs are white for the blue app icon, so they're drawn as templates here.
-    func grid(_ name: String, opacity: Double) -> some View {
-        Image(nsImage: NSImage(contentsOf: iconAssets.appendingPathComponent(name))!)
-            .renderingMode(.template)
-            .resizable()
-            .foregroundStyle(Color(.sRGB, red: 0.1, green: 0.32, blue: 0.62))
-            .opacity(opacity)
-    }
-}
-
-/// A second, clear pane over the tinted emblem, which adds the bright specular rim.
-struct Specular: View {
-    let base: CGImage
-    let small: Bool
-
-    var body: some View {
-        ZStack {
-            Image(decorative: base, scale: CGFloat(base.width) / canvas)
-            Color.clear.glassEffect(.clear.tint(blue.opacity(0.3)), in: Outline(path: emblemPath(small: small)))
         }
     }
 }
@@ -213,7 +249,11 @@ func capture(_ view: some View) -> CGImage {
 }
 
 func render(small: Bool) -> CGImage {
-    capture(Specular(base: capture(Decorations(base: capture(DocumentGlass()), small: small)), small: small))
+    var base = capture(Page(small: small))
+    if !small {
+        base = capture(ProgressiveBlur(image: base, start: 0.64, radius: 5))
+    }
+    return capture(Decorations(base: base, small: small))
 }
 
 let large = render(small: false)

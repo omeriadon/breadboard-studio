@@ -126,8 +126,8 @@ struct LuminareSettingsView: View {
                     }
                 }
 
-            HStack(spacing: 7) {
-                SettingsTabIcon(symbol: tab.symbolName, side: 16)
+            HStack(alignment: .center, spacing: 9) {
+                SettingsTabIcon(symbol: tab.symbolName, side: 24)
                 Text(tab.title)
                     .font(.system(size: 16, weight: .bold))
                     .accessibilityAddTraits(.isHeader)

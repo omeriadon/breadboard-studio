@@ -7,6 +7,19 @@ ROOT="$PWD"
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode 27.3 rc.app/Contents/Developer}"
 ACTOOL="$DEVELOPER_DIR/usr/bin/actool"
+SDK_VER="$(xcrun --sdk macosx --show-sdk-version)"
+
+# SwiftPM stamps the deployment target as the SDK version too, which makes macOS run
+# the binary in compatibility mode (no Liquid Glass). Restamp it; do this before signing.
+stamp_sdk() {
+    xcrun vtool -set-build-version macos 14.0 "$SDK_VER" -replace -output "$1" "$1"
+}
+
+# Usage: add_sdk_keys <Info.plist>
+add_sdk_keys() {
+    plutil -replace DTSDKName -string "macosx$SDK_VER" "$1"
+    plutil -replace DTPlatformVersion -string "$SDK_VER" "$1"
+}
 
 # Absolute: actool may resolve relative paths against another process's directory.
 APP="$ROOT/build/Breadboard Studio.app"
@@ -28,6 +41,8 @@ cp "$BIN/BreadboardStudioMCP" "$CONTENTS/MacOS/BreadboardStudioMCP"
 mkdir -p "$CONTENTS/Frameworks"
 ditto "$BIN/SFGiant.framework" "$CONTENTS/Frameworks/SFGiant.framework"
 install_name_tool -add_rpath @executable_path/../Frameworks "$CONTENTS/MacOS/BreadboardStudio"
+stamp_sdk "$CONTENTS/MacOS/BreadboardStudio"
+stamp_sdk "$CONTENTS/MacOS/BreadboardStudioMCP"
 ditto "$BIN/BreadboardStudio_BreadboardStudioApp.bundle" "$RESOURCES/BreadboardStudio_BreadboardStudioApp.bundle"
 
 mkdir -p "$RESOURCES/Symbols"
@@ -122,6 +137,7 @@ for key in CFBundleIconName CFBundleIconFile; do
     /usr/libexec/PlistBuddy -c "Print :$key" "$PLIST" >/dev/null 2>&1 ||
         /usr/libexec/PlistBuddy -c "Add :$key string BreadboardStudio" "$PLIST"
 done
+add_sdk_keys "$PLIST"
 plutil -lint "$PLIST"
 
 # Quick Look extensions. Usage: make_appex <SwiftPM product> <extension point> <class> <display name> <id suffix> [extra attribute XML]
@@ -129,6 +145,7 @@ make_appex() {
     local name="$1" appex="$CONTENTS/PlugIns/$1.appex"
     mkdir -p "$appex/Contents/MacOS"
     cp "$BIN/$name" "$appex/Contents/MacOS/$name"
+    stamp_sdk "$appex/Contents/MacOS/$name"
     cat > "$appex/Contents/Info.plist" <<APPEX
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -158,6 +175,7 @@ make_appex() {
 </dict>
 </plist>
 APPEX
+    add_sdk_keys "$appex/Contents/Info.plist"
     plutil -lint -s "$appex/Contents/Info.plist"
     codesign --force --sign - --entitlements "$ROOT/QuickLookExtension/QuickLook.entitlements" "$appex"
 }
