@@ -35,6 +35,15 @@ extension CircuitSimulator {
                 labels[net].append("\(component.label).\(pin.label)")
             }
         }
+        var netNames = [String?](repeating: nil, count: netlist.netCount)
+        for label in document.netLabels {
+            guard let name = label.netName,
+                  let net = netlist.netOfKey[.point(scope: NetlistBuilder.rootScope, label.position)] else {
+                continue
+            }
+            // Two different names on one net show the first in alphabetical order.
+            netNames[net] = min(netNames[net] ?? name, name)
+        }
         var wires = [Set<UUID>](repeating: [], count: netlist.netCount)
         for wire in netlist.wires {
             if let net = netlist.netOfKey[wire.start] { wires[net].insert(wire.id) }
@@ -50,10 +59,12 @@ extension CircuitSimulator {
         var number = 0
         for net in 0..<netlist.netCount {
             let isGround = net == netlist.groundNet
-            guard isGround || !wires[net].isEmpty || pins[net].count > 1 else { continue }
+            guard isGround || !wires[net].isEmpty || pins[net].count > 1 || netNames[net] != nil else { continue }
             let name: String
             if isGround {
                 name = "GND"
+            } else if let netName = netNames[net] {
+                name = netName
             } else {
                 number += 1
                 name = labels[net].first.map { "N\(number) · \($0)" } ?? "N\(number)"

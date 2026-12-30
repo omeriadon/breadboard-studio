@@ -130,16 +130,15 @@ public final class CircuitSimulator {
         var wiredPins: Set<String>
     }
 
-    private struct WireSpanningTree {
-        struct Step {
-            var node: Int
-            var parent: Int
-            var key: NodeKey
-            var wire: UUID?
-            var forward: Bool
+    private struct WireNetwork {
+        struct Group {
+            var unknowns: [Int]
+            /// Row-major Laplacian of the wires between the unknown nodes.
+            var matrix: [Double]
         }
-        var nodeCount: Int
-        var reversedSteps: [Step]
+        var nodeOfKey: [NodeKey: Int]
+        var groups: [Group]
+        var ends: [(id: UUID, start: Int, end: Int)]
     }
 
     private struct PreparedNetlist {
@@ -148,6 +147,7 @@ public final class CircuitSimulator {
         var wires: [Wire]
         var breadboards: [BreadboardInstance]
         var subcircuits: [SubcircuitDefinition]
+        var netLabels: [NetLabel]
 
         var netlist: Netlist
         var baseDiagnostics: [SimulationDiagnostic]
@@ -157,7 +157,7 @@ public final class CircuitSimulator {
         var elementTemplates: [ElementTemplate]
         var breadboardHoleNets: [(point: GridPoint, net: Int)]
         var componentPinNets: [(point: GridPoint, net: Int)]
-        var wireTree: WireSpanningTree
+        var wireNetwork: WireNetwork
 
         func matches(_ document: CircuitDocument, catalog: ComponentCatalog) -> Bool {
             catalogID == ObjectIdentifier(catalog)
@@ -165,6 +165,7 @@ public final class CircuitSimulator {
                 && wires == document.wires
                 && breadboards == document.breadboards
                 && subcircuits == document.subcircuits
+                && netLabels == document.netLabels
         }
     }
 
@@ -242,7 +243,7 @@ public final class CircuitSimulator {
             }
         }
 
-        let wireTree = buildWireSpanningTree(netlist)
+        let wireNetwork = buildWireNetwork(netlist)
 
         let prepared = PreparedNetlist(
             catalogID: ObjectIdentifier(catalog),
@@ -250,6 +251,7 @@ public final class CircuitSimulator {
             wires: document.wires,
             breadboards: document.breadboards,
             subcircuits: document.subcircuits,
+            netLabels: document.netLabels,
             netlist: netlist,
             baseDiagnostics: baseDiagnostics,
             nodeOfNet: nodeOfNet,
@@ -258,7 +260,7 @@ public final class CircuitSimulator {
             elementTemplates: elementTemplates,
             breadboardHoleNets: breadboardHoleNets,
             componentPinNets: componentPinNets,
-            wireTree: wireTree
+            wireNetwork: wireNetwork
         )
         preparedNetlist = prepared
         return (prepared, false)
@@ -332,14 +334,19 @@ public final class CircuitSimulator {
         var telemetry: [UUID: ComponentTelemetry] = [:]
         var pinInjections: [NodeKey: Double] = [:]
         var totalPower = 0.0
+        var componentPowers: [UUID: Double] = [:]
         for i in elements.indices {
             let flat = elements[i].flat
             let model = elements[i].model
 
-            // Current each pin pushes into its net.
+            // Current each pin pushes into its net, and the power the part takes from its nets.
+            var absorbed = 0.0
             for pin in flat.descriptor.pins {
-                pinInjections[.pin(flat.instance.id, pin.id), default: 0] -= elements[i].context.pinCurrent(pin.id)
+                let current = elements[i].context.pinCurrent(pin.id)
+                pinInjections[.pin(flat.instance.id, pin.id), default: 0] -= current
+                absorbed += current * elements[i].context.voltage(pin.id)
             }
+            componentPowers[flat.ownerID, default: 0] += absorbed
 
             // `run` already advanced each part's state once per substep.
             var copy = elements[i].context
@@ -389,7 +396,13 @@ public final class CircuitSimulator {
             nodeVoltages[entry.point] = voltage(ofNet: entry.net)
         }
 
-        let wireCurrents = wireCurrents(prepared.wireTree, pinInjections)
+        for label in document.netLabels {
+            if let net = netlist.netOfKey[.point(scope: NetlistBuilder.rootScope, label.position)] {
+                nodeVoltages[label.position] = voltage(ofNet: net)
+            }
+        }
+
+        let wireCurrents = wireCurrents(prepared.wireNetwork, pinInjections)
         var wireTelemetry: [UUID: WireTelemetry] = [:]
         wireTelemetry.reserveCapacity(netlist.wires.count)
         for wire in netlist.wires {
@@ -412,7 +425,9 @@ public final class CircuitSimulator {
             oscilloscopeHistory: history,
             diagnostics: diagnostics,
             totalPowerWatts: totalPower,
-            isConverged: converged
+            isConverged: converged,
+            wireCurrents: wireCurrents,
+            componentPowers: componentPowers
         )
     }
 
@@ -971,70 +986,104 @@ public final class CircuitSimulator {
         }
     }
 
-    /// Builds a spanning tree of each net once per topology; copper links are preferred.
-    private func buildWireSpanningTree(_ netlist: Netlist) -> WireSpanningTree {
+    /// Works out, once per topology, which points each net's copper joins and how its wires connect them.
+    ///
+    /// Copper (strips, overlaps, net labels, internal links) has no resistance, so points it joins are
+    /// one node and a wire across them carries nothing. Each wire is then an equal small resistance,
+    /// which shares the current between parallel wires and around loops.
+    private func buildWireNetwork(_ netlist: Netlist) -> WireNetwork {
         var index: [NodeKey: Int] = [:]
-        var keys: [NodeKey] = []
-        var sets = UnionFind()
-        var adjacency: [[(to: Int, wire: UUID?, forward: Bool)]] = []
+        var copper = UnionFind()
 
         func id(_ key: NodeKey) -> Int {
-            if let i = index[key] { return i }
-            let i = sets.makeSet()
+            if let i = index[key] {
+                return i
+            }
+            let i = copper.makeSet()
             index[key] = i
-            keys.append(key)
-            adjacency.append([])
             return i
         }
-        func add(_ a: NodeKey, _ b: NodeKey, _ wire: UUID?) {
-            let i = id(a), j = id(b)
-            guard sets.union(i, j) else { return }
-            adjacency[i].append((j, wire, true))
-            adjacency[j].append((i, wire, false))
+        for (a, b) in netlist.links {
+            copper.union(id(a), id(b))
         }
-        for (a, b) in netlist.links { add(a, b, nil) }
-        for wire in netlist.wires { add(wire.start, wire.end, wire.id) }
+        var neighbours: [Int: [Int]] = [:]
+        var ends: [(id: UUID, start: Int, end: Int)] = []
+        for wire in netlist.wires {
+            let first = id(wire.start)
+            let second = id(wire.end)
+            let start = copper.find(first)
+            let end = copper.find(second)
+            ends.append((wire.id, start, end))
+            if start != end {
+                neighbours[start, default: []].append(end)
+                neighbours[end, default: []].append(start)
+            }
+        }
 
-        var reversedSteps: [WireSpanningTree.Step] = []
-        var visited = [Bool](repeating: false, count: keys.count)
-        // Root at ground first, so any return current drains there.
-        let roots = (index[.ground].map { [$0] } ?? []) + Array(keys.indices)
-        for root in roots where !visited[root] {
-            var order: [(node: Int, parent: Int, wire: UUID?, forward: Bool)] = [(root, -1, nil, true)]
-            visited[root] = true
+        var groups: [WireNetwork.Group] = []
+        var visited: Set<Int> = []
+        let ground = index[.ground].map { copper.find($0) }
+        // Ground is the first reference, so any return current drains there.
+        let roots = (ground.map { [$0] } ?? []) + neighbours.keys.sorted()
+        for root in roots where !visited.contains(root) {
+            var members = [root]
+            visited.insert(root)
             var head = 0
-            while head < order.count {
-                let node = order[head].node
+            while head < members.count {
+                for next in neighbours[members[head]] ?? [] where !visited.contains(next) {
+                    visited.insert(next)
+                    members.append(next)
+                }
                 head += 1
-                for edge in adjacency[node] where !visited[edge.to] {
-                    visited[edge.to] = true
-                    order.append((edge.to, node, edge.wire, edge.forward))
+            }
+            // The first node is the 0 V reference; the others are unknowns in the Laplacian.
+            let unknowns = Array(members.dropFirst())
+            guard !unknowns.isEmpty else {
+                continue
+            }
+            let position = Dictionary(uniqueKeysWithValues: unknowns.enumerated().map { ($0.element, $0.offset) })
+            let size = unknowns.count
+            var matrix = [Double](repeating: 0, count: size * size)
+            for (row, node) in unknowns.enumerated() {
+                for next in neighbours[node] ?? [] {
+                    matrix[row * size + row] += 1
+                    if let column = position[next] {
+                        matrix[row * size + column] -= 1
+                    }
                 }
             }
-            for entry in order.reversed() where entry.parent >= 0 {
-                reversedSteps.append(WireSpanningTree.Step(
-                    node: entry.node,
-                    parent: entry.parent,
-                    key: keys[entry.node],
-                    wire: entry.wire,
-                    forward: entry.forward
-                ))
-            }
+            groups.append(WireNetwork.Group(unknowns: unknowns, matrix: matrix))
         }
-        return WireSpanningTree(nodeCount: keys.count, reversedSteps: reversedSteps)
+
+        let nodeOfKey = index.mapValues { copper.find($0) }
+        return WireNetwork(nodeOfKey: nodeOfKey, groups: groups, ends: ends)
     }
 
-    /// Estimates wire currents from the cached spanning tree of each net: the current in a tree edge
-    /// equals the sum of pin currents beyond it. Redundant wires carry 0.
-    private func wireCurrents(_ tree: WireSpanningTree, _ injections: [NodeKey: Double]) -> [UUID: Double] {
-        guard tree.nodeCount > 0 else { return [:] }
-        var subtree = [Double](repeating: 0, count: tree.nodeCount)
+    /// Wire currents from Kirchhoff's current law on each net.
+    private func wireCurrents(_ network: WireNetwork, _ injections: [NodeKey: Double]) -> [UUID: Double] {
+        guard !network.ends.isEmpty else {
+            return [:]
+        }
+        var injected: [Int: Double] = [:]
+        for (key, amps) in injections {
+            if let node = network.nodeOfKey[key] {
+                injected[node, default: 0] += amps
+            }
+        }
+
+        var potential: [Int: Double] = [:]
+        for group in network.groups {
+            var matrix = group.matrix
+            var rhs = group.unknowns.map { injected[$0] ?? 0 }
+            let solution = LinearSolver.solve(&matrix, &rhs, size: group.unknowns.count).values
+            for (row, node) in group.unknowns.enumerated() {
+                potential[node] = solution[row]
+            }
+        }
+
         var result: [UUID: Double] = [:]
-        for step in tree.reversedSteps {
-            let total = subtree[step.node] + (injections[step.key] ?? 0)
-            subtree[step.parent] += total
-            // `total` flows from the child toward the parent; `forward` means start = parent.
-            if let wire = step.wire { result[wire] = step.forward ? -total : total }
+        for wire in network.ends {
+            result[wire.id] = wire.start == wire.end ? 0 : (potential[wire.start] ?? 0) - (potential[wire.end] ?? 0)
         }
         return result
     }

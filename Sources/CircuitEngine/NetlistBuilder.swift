@@ -6,6 +6,7 @@ enum NodeKey: Hashable {
     case pin(UUID, String)
     case strip(scope: UUID, breadboard: UUID, stripID: String)
     case point(scope: UUID, GridPoint)
+    case netName(String)
     case ground
 }
 
@@ -102,6 +103,8 @@ struct NetlistBuilder {
             typeStack: []
         )
 
+        joinNetLabels()
+
         var netOfRoot: [Int: Int] = [:]
         for (index, key) in keys.enumerated() {
             let root = sets.find(index)
@@ -112,6 +115,17 @@ struct NetlistBuilder {
         netlist.netCount = netOfRoot.count
         netlist.groundNet = netlist.netOfKey[.ground]
         return netlist
+    }
+
+    /// Net labels join whatever sits at their position to every other label of the same name.
+    private mutating func joinNetLabels() {
+        for label in document.netLabels {
+            guard let name = label.netName else {
+                continue
+            }
+            let point = pointKey(label.position, scope: Self.rootScope, breadboards: document.breadboards)
+            link(point, label.isGround ? .ground : .netName(name))
+        }
     }
 
     private mutating func index(of key: NodeKey) -> Int {

@@ -218,6 +218,7 @@ public final class SimulationStampRegistry: @unchecked Sendable {
             DigitalLogicSimulationModels.all.forEach(register)
             AnalogCommSimulationModels.all.forEach(register)
             PowerInterfaceSimulationModels.all.forEach(register)
+            ProElectronicsSimulationModels.all.forEach(register)
         }
     }
 
