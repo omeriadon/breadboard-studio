@@ -1,6 +1,7 @@
 import AppKit
 import CircuitCanvas
 import CircuitCore
+import CircuitSync
 import CircuitEngine
 import Combine
 
@@ -119,6 +120,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let liveSync: LiveSyncManager
     private var liveSyncPopover: LiveSyncPopoverController?
     private var liveSyncSetting: AnyCancellable?
+    /// Join prompts on screen, by request.
+    private var joinAlerts: [UUID: NSAlert] = [:]
     private var quitObserver: AnyCancellable?
     private let inlineValuePopover = InlineValuePopoverController()
     private let powerPortPicker = PowerPortPickerController()
@@ -305,9 +308,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Live Sync
 
-    private func startLiveSync(for tab: DocumentTab) {
+    private func startLiveSync(for tab: DocumentTab, joined: DocumentSyncSession? = nil) {
         if liveSync.onStatusChange == nil {
             liveSync.onStatusChange = { [weak self] in self?.refreshLiveSync() }
+            liveSync.onJoinRequest = { [weak self] viewModel, info, respond in
+                guard let self else { return respond(false) }
+                presentJoinRequest(info, for: viewModel, respond: respond)
+            }
+            liveSync.onJoinRequestWithdrawn = { [weak self] info in self?.dismissJoinRequest(info) }
+            liveSync.onJoinedSession = { [weak self] session in self?.openJoined(session) }
             liveSyncSetting = settings.$liveLANSync.dropFirst().sink { [weak self] enabled in
                 self?.liveSync.setEnabled(enabled)
             }
@@ -315,9 +324,52 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             quitObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
                 .sink { [weak self] _ in MainActor.assumeIsolated { self?.liveSync.stopAll() } }
         }
-        liveSync.attach(tab.viewModel) { [weak canvas = tab.canvas, weak viewModel = tab.viewModel] document in
+        let apply: (CircuitDocument) -> Void = { [weak canvas = tab.canvas, weak viewModel = tab.viewModel] document in
             canvas?.document = document.projected(for: viewModel?.circuitViewMode ?? .breadboard)
         }
+        if let joined {
+            liveSync.attach(tab.viewModel, joined: joined, onRemoteDocument: apply)
+        } else {
+            liveSync.attach(tab.viewModel, onRemoteDocument: apply)
+        }
+    }
+
+    /// The host's circuit opens in a tab of its own.
+    private func openJoined(_ session: DocumentSyncSession) {
+        let viewModel = StudioViewModel()
+        viewModel.replaceDocument(session.document, url: nil, isSaved: false)
+        connect(viewModel)
+        let new = DocumentTab(viewModel: viewModel)
+        startLiveSync(for: new, joined: session)
+        tabs.append(new)
+        activate(new)
+        window?.makeKeyAndOrderFront(nil)
+        viewModel.scheduleZoomToFit()
+    }
+
+    private func presentJoinRequest(
+        _ info: JoinRequestInfo, for viewModel: StudioViewModel, respond: @escaping @Sendable (Bool) -> Void
+    ) {
+        guard let window else { return respond(false) }
+        let title = info.documentTitle.isEmpty ? viewModel.document.title : info.documentTitle
+        let alert = NSAlert()
+        alert.messageText = "“\(info.peerName)” wants to join live editing"
+        alert.informativeText = "Allow “\(info.peerName)” on your local network to view and edit “\(title)” with you?"
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Deny").keyEquivalent = "\u{1b}"
+        joinAlerts[info.id] = alert
+        // A closed or minimised window would hide the question until it timed out.
+        window.makeKeyAndOrderFront(nil)
+        NSApp.requestUserAttention(.informationalRequest)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            self?.joinAlerts[info.id] = nil
+            respond(response == .alertFirstButtonReturn)
+        }
+    }
+
+    private func dismissJoinRequest(_ info: JoinRequestInfo) {
+        guard let alert = joinAlerts.removeValue(forKey: info.id) else { return }
+        window?.endSheet(alert.window, returnCode: .abort)
     }
 
     private func refreshLiveSync() {

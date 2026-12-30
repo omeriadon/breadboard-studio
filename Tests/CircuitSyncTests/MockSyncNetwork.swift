@@ -42,8 +42,17 @@ final class MockTransport: SyncTransport {
 
     func stop() {
         network.closeLinks(of: self, notifySelf: false)
+        network.forget(self)
         advertisement = nil
     }
+
+    func update(advertising advertisement: SyncAdvertisement) {
+        if self.advertisement != nil { self.advertisement = advertisement }
+    }
+
+    func connect(to peer: UUID) -> SyncConnectionID? { network.connect(self, to: peer) }
+
+    func abandon(_ peer: UUID) { network.abandon(self, peer) }
 
     func send(_ frame: Data, to connection: SyncConnectionID) { network.route(frame, from: self, on: connection) }
 
@@ -66,6 +75,15 @@ final class MockSyncNetwork {
         var aID = SyncConnectionID()
         var b: MockTransport
         var bID = SyncConnectionID()
+        /// Opened by `connect(to:)`; `a` is the side that asked.
+        var explicit = false
+    }
+
+    private struct Wanted {
+        var from: MockTransport
+        var peer: UUID
+        /// The identifier promised to the caller for the next connection.
+        var nextID: SyncConnectionID?
     }
 
     private struct Pair: Hashable {
@@ -79,6 +97,10 @@ final class MockSyncNetwork {
     }
 
     var chaos: Chaos
+    /// Rewrites frames in flight, to play an attacker.
+    var tamper: ((Frame) -> Data)?
+    private var wanted: [Wanted] = []
+    private var announced: [ObjectIdentifier: [SyncAdvertisement]] = [:]
     var ignoresDocumentHash = false
     private(set) var time: TimeInterval = 0
     private(set) var log: [Frame] = []
@@ -110,6 +132,7 @@ final class MockSyncNetwork {
         let end = time + duration
         while time < end - 1e-9 {
             time += step
+            announce()
             connectPeers()
             deliver()
             sessions.forEach { $0.tick() }
@@ -155,7 +178,57 @@ final class MockSyncNetwork {
         transport.onEvent?(.received(id, data))
     }
 
+    func connect(_ from: MockTransport, to peer: UUID) -> SyncConnectionID? {
+        guard transports.contains(where: { $0.advertisement?.instanceID == peer }) else { return nil }
+        let id = SyncConnectionID()
+        wanted.removeAll { $0.from === from && $0.peer == peer }
+        wanted.append(Wanted(from: from, peer: peer, nextID: id))
+        return id
+    }
+
+    func abandon(_ from: MockTransport, _ peer: UUID) {
+        wanted.removeAll { $0.from === from && $0.peer == peer }
+        for link in links where link.explicit && link.a === from && link.b.advertisement?.instanceID == peer {
+            close(link.aID, by: from)
+        }
+    }
+
+    func forget(_ transport: MockTransport) {
+        wanted.removeAll { $0.from === transport }
+        announced[ObjectIdentifier(transport)] = nil
+    }
+
+    private func announce() {
+        for transport in transports where transport.advertisement != nil {
+            let seen = transports.compactMap { other -> SyncAdvertisement? in
+                guard other !== transport, !partitioned.contains(Pair(transport, other)) else { return nil }
+                return other.advertisement
+            }
+            guard announced[ObjectIdentifier(transport)] != seen else { continue }
+            announced[ObjectIdentifier(transport)] = seen
+            transport.onEvent?(.nearbyChanged(seen))
+        }
+    }
+
+    private func connectExplicit() {
+        for index in wanted.indices {
+            guard index < wanted.count else { return }
+            let entry = wanted[index]
+            guard let target = transports.first(where: { $0.advertisement?.instanceID == entry.peer }),
+                  !partitioned.contains(Pair(entry.from, target)),
+                  !links.contains(where: { $0.explicit && $0.a === entry.from && $0.b === target }) else { continue }
+            if let wait = backoffs[Pair(entry.from, target)], time < wait.notBefore { continue }
+            let link = Link(a: entry.from, aID: entry.nextID ?? SyncConnectionID(), b: target, explicit: true)
+            wanted[index].nextID = nil
+            links.append(link)
+            connectionsOpened += 1
+            link.b.onEvent?(.connected(link.bID))
+            link.a.onEvent?(.connected(link.aID))
+        }
+    }
+
     private func connectPeers() {
+        connectExplicit()
         for (i, a) in transports.enumerated() {
             for b in transports[(i + 1)...] {
                 guard let adA = a.advertisement, let adB = b.advertisement,
@@ -198,6 +271,7 @@ final class MockSyncNetwork {
         let target = link.a === sender ? link.b : link.a
         let targetID = link.a === sender ? link.bID : link.aID
         var frame = Frame(data: data, from: sender, to: target, toConnection: targetID)
+        if let tamper { frame.data = tamper(frame) }
         log.append(frame)
         if partitioned.contains(Pair(sender, target)) || chance(chaos.drop) { return }
         if chance(chaos.disconnect) { return close(id, by: nil) }

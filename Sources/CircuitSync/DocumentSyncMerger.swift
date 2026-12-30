@@ -33,6 +33,13 @@ public struct DocumentSyncMerger: Sendable {
         }
     }
 
+    /// Holds nothing at all, for a guest about to receive someone else's document.
+    init(emptyDocumentID: UUID, peerID: UUID) {
+        self.peerID = peerID
+        state = DocumentSyncState()
+        document = CircuitDocument(title: "", id: emptyDocumentID)
+    }
+
     // MARK: Local edits
 
     /// Stamps everything that differs from the last known document and returns the keys.

@@ -161,6 +161,31 @@ public enum SyncAuth {
         )
     }
 
+    /// The secret a host and an approved guest share: ephemeral Curve25519 agreement through
+    /// HKDF-SHA256. It takes the account token's place between those two devices, so each
+    /// connection still proves possession and derives its own AES-GCM key.
+    ///
+    /// This protects against eavesdroppers. It does not authenticate who is asking: a name is
+    /// whatever the other device says it is.
+    public static func joinSecret(
+        privateKey: Curve25519.KeyAgreement.PrivateKey, remotePublicKey: Data,
+        documentID: UUID, guestID: UUID, hostID: UUID
+    ) throws -> Data {
+        guard remotePublicKey.count == 32,
+              let remote = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: remotePublicKey),
+              let shared = try? privateKey.sharedSecretFromKeyAgreement(with: remote),
+              // A low-order point would make the "secret" public knowledge.
+              shared.withUnsafeBytes({ $0.contains { $0 != 0 } })
+        else { throw SyncError.invalidPublicKey }
+        let own = privateKey.publicKey.rawRepresentation
+        let salt = own.lexicographicallyPrecedes(remotePublicKey) ? own + remotePublicKey : remotePublicKey + own
+        let key = shared.hkdfDerivedSymmetricKey(
+            using: SHA256.self, salt: salt,
+            sharedInfo: Data("circuitsync.join.v1|\(documentID.uuidString)|\(guestID.uuidString)|\(hostID.uuidString)".utf8),
+            outputByteCount: tokenLength)
+        return key.withUnsafeBytes { Data($0) }
+    }
+
     private static func transcript(_ documentID: UUID, _ a: Data, _ b: Data, _ prover: UUID, _ verifier: UUID) -> Data {
         var data = Data("circuitsync.proof.v1|\(documentID.uuidString)|\(prover.uuidString)|\(verifier.uuidString)|".utf8)
         data.append(a)

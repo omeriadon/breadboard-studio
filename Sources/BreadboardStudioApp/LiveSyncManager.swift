@@ -14,6 +14,9 @@ struct LiveSyncStatus: Equatable {
     var diagnostics = SyncDiagnostics()
     var roundTrip: TimeInterval?
     var lastReceived: Date?
+    var allowsRequests = true
+    /// This circuit was shared by someone else, so it can't be re-shared from here.
+    var isGuest = false
 
     /// Empty unless a peer is connected.
     var indicatorTitle: String {
@@ -36,6 +39,9 @@ extension SyncError {
             "A nearby device could not be verified. Check that both use the same iCloud account."
         case .documentMismatch: "A nearby device offered a different circuit."
         case .stalePeer: "A device stopped responding."
+        case .joinDenied: "The request to join was declined."
+        case .joinTimedOut: "The other device didn't answer in time."
+        case .invalidPublicKey: "The secure connection couldn't be set up."
         case .transport(let detail): "Network problem: \(detail). Check Local Network access in System Settings."
         default: "Sync problem: \(String(describing: self))"
         }
@@ -58,6 +64,7 @@ final class LiveSyncManager {
         /// Set while a local edit is being handed to the session.
         var isPushing = false
         var isStarting = false
+        var allowsRequests = true
 
         init(viewModel: StudioViewModel, onRemoteDocument: @escaping (CircuitDocument) -> Void) {
             self.viewModel = viewModel
@@ -72,6 +79,15 @@ final class LiveSyncManager {
     private(set) var isEnabled: Bool
     /// Fired when a status may have changed.
     var onStatusChange: (() -> Void)?
+    /// Asks the user whether someone may join. Set before attaching documents; without it
+    /// no document is open to requests.
+    var onJoinRequest: ((StudioViewModel, JoinRequestInfo, @escaping @Sendable (Bool) -> Void) -> Void)?
+    var onJoinRequestWithdrawn: ((JoinRequestInfo) -> Void)?
+    /// A host accepted. Open its circuit and hand the session to `attach(_:joined:)`.
+    var onJoinedSession: ((DocumentSyncSession) -> Void)?
+    /// Looks for devices and carries this Mac's own request. It has its own blank document,
+    /// so asking to join never touches an open circuit.
+    private var joiner: DocumentSyncSession?
 
     static let liveSession: SessionFactory = { document in
         DocumentSyncSession(
@@ -90,7 +106,10 @@ final class LiveSyncManager {
 
     /// - Parameter onRemoteDocument: called right after another device's edits reach the view
     ///   model, so a canvas mid-gesture never works from the older copy.
-    func attach(_ viewModel: StudioViewModel, onRemoteDocument: @escaping (CircuitDocument) -> Void = { _ in }) {
+    func attach(
+        _ viewModel: StudioViewModel, onRemoteDocument: @escaping (CircuitDocument) -> Void = { _ in },
+        joined: DocumentSyncSession? = nil
+    ) {
         let key = ObjectIdentifier(viewModel)
         guard links[key] == nil else { return }
         let link = Link(viewModel: viewModel, onRemoteDocument: onRemoteDocument)
@@ -106,7 +125,21 @@ final class LiveSyncManager {
             start(link)
             onStatusChange?()
         }
-        start(link)
+        if let joined {
+            wire(joined, to: link)
+            onStatusChange?()
+        } else {
+            start(link)
+        }
+    }
+
+    /// Takes over a session that has already joined a host, with `viewModel` showing its
+    /// document.
+    func attach(
+        _ viewModel: StudioViewModel, joined session: DocumentSyncSession,
+        onRemoteDocument: @escaping (CircuitDocument) -> Void = { _ in }
+    ) {
+        attach(viewModel, onRemoteDocument: onRemoteDocument, joined: session)
     }
 
     func detach(_ viewModel: StudioViewModel) {
@@ -117,6 +150,7 @@ final class LiveSyncManager {
     }
 
     func stopAll() {
+        stopBrowsing()
         links.values.forEach(stop)
     }
 
@@ -126,6 +160,7 @@ final class LiveSyncManager {
         for link in links.values {
             if enabled { start(link) } else { stop(link) }
         }
+        if !enabled { stopBrowsing() }
         onStatusChange?()
     }
 
@@ -144,14 +179,83 @@ final class LiveSyncManager {
         onStatusChange?()
     }
 
+    func setAllowsNearbyRequests(_ allows: Bool, for viewModel: StudioViewModel) {
+        guard let link = links[ObjectIdentifier(viewModel)], link.allowsRequests != allows else { return }
+        link.allowsRequests = allows
+        link.session?.allowNearbyRequests = allows
+        onStatusChange?()
+    }
+
+    // MARK: - Joining
+
+    var joinStatus: SyncJoinStatus { joiner?.joinStatus ?? .idle }
+
+    /// Devices that can be asked, leaving out this app's own tabs.
+    var nearbyDevices: [NearbyPeer] {
+        let own = Set(links.values.compactMap { $0.session?.peerID })
+        return (joiner?.nearbyPeers ?? []).filter { $0.acceptsRequests && !own.contains($0.peerID) }
+    }
+
+    var browsingError: String? {
+        if case .error(let error) = joiner?.state { return error.userMessage }
+        return nil
+    }
+
+    func beginBrowsing() {
+        guard isEnabled, joiner == nil else { return }
+        let session = makeSession(CircuitDocument(id: UUID()))
+        session.allowNearbyRequests = false
+        session.onNearbyPeersChange = { [weak self] _ in self?.onStatusChange?() }
+        session.onStateChange = { [weak self] _ in self?.onStatusChange?() }
+        session.onJoinStatusChange = { [weak self] status in
+            guard let self else { return }
+            if case .joined = status, let session = joiner {
+                joiner = nil
+                session.onNearbyPeersChange = nil
+                session.onStateChange = nil
+                session.onJoinStatusChange = nil
+                onJoinedSession?(session)
+            }
+            onStatusChange?()
+        }
+        joiner = session
+        session.discoverNearbyPeers()
+    }
+
+    /// Stops looking, unless a request is still waiting for its answer.
+    func endBrowsing() {
+        if case .waiting = joinStatus { return }
+        stopBrowsing()
+    }
+
+    func requestToJoin(_ peer: NearbyPeer) {
+        joiner?.requestToJoin(peer: peer)
+        onStatusChange?()
+    }
+
+    func cancelJoinRequest() {
+        joiner?.cancelJoinRequest()
+        onStatusChange?()
+    }
+
+    private func stopBrowsing() {
+        joiner?.onJoinStatusChange = nil
+        joiner?.onStateChange = nil
+        joiner?.onNearbyPeersChange = nil
+        joiner?.stop()
+        joiner = nil
+    }
+
     func status(for viewModel: StudioViewModel) -> LiveSyncStatus {
         var status = LiveSyncStatus(isEnabled: isEnabled)
         guard let link = links[ObjectIdentifier(viewModel)] else { return status }
         status.isPaused = link.isPaused
+        status.allowsRequests = link.allowsRequests
         status.errorMessage = link.errorMessage
         status.lastReceived = link.lastReceived
         if let session = link.session {
             status.isActive = true
+            status.isGuest = session.isGuest
             status.peers = session.peers.map { $0.deviceName.isEmpty ? "Unnamed device" : $0.deviceName }
             status.isResyncing = session.state == .syncing
             status.diagnostics = session.diagnostics
@@ -191,7 +295,20 @@ final class LiveSyncManager {
         }
 
         let session = makeSession(viewModel.document)
+        wire(session, to: link)
+        session.start()
+    }
+
+    private func wire(_ session: DocumentSyncSession, to link: Link) {
         link.session = session
+        session.allowNearbyRequests = link.allowsRequests
+        if onJoinRequest != nil {
+            session.onIncomingJoinRequest = { [weak self, weak link] info, respond in
+                guard let self, let viewModel = link?.viewModel, let onJoinRequest else { return respond(false) }
+                onJoinRequest(viewModel, info, respond)
+            }
+            session.onJoinRequestWithdrawn = { [weak self] in self?.onJoinRequestWithdrawn?($0) }
+        }
         session.onRemoteDocumentApplied = { [weak link] merged in
             guard let link, let viewModel = link.viewModel else { return }
             if link.isPushing {
@@ -214,7 +331,6 @@ final class LiveSyncManager {
             }
             self?.onStatusChange?()
         }
-        session.start()
     }
 
     private func stop(_ link: Link) {
@@ -222,6 +338,8 @@ final class LiveSyncManager {
         link.session?.onRemoteDocumentApplied = nil
         link.session?.onStateChange = nil
         link.session?.onSyncEvent = nil
+        link.session?.onIncomingJoinRequest = nil
+        link.session?.onJoinRequestWithdrawn = nil
         link.session = nil
         link.errorMessage = nil
         link.lastReceived = nil
