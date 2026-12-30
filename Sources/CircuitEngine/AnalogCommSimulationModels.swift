@@ -32,7 +32,7 @@ private func drive(_ c: inout StampContext, _ pin: String, _ isOn: Bool) {
     guard isPowered(c) else {
         return
     }
-    c.source(pin, "gnd", volts: isOn ? c.voltage("vcc", "gnd") : 0, ohms: logicOutputResistance)
+    c.resistor(pin, isOn ? "vcc" : "gnd", logicOutputResistance)
 }
 
 private func outputTelemetry(_ c: StampContext, outputs: [String]) -> ComponentTelemetry {
@@ -83,14 +83,27 @@ private func stampAmplifier(
     }
     c.state[key] = region
 
+    // The output current comes from VCC when sourcing and returns into GND when sinking.
+    let target = region == 0 ? ideal : (region > 0 ? high : low)
+    let sourcing: Double = target >= c.voltage(output) ? 1 : 0
+    let sourcingKey = key + "sourcing"
+    if sourcing != (c.state[sourcingKey] ?? 1) {
+        c.requireIteration()
+    }
+    c.state[sourcingKey] = sourcing
+    let rail = sourcing == 1 ? "vcc" : "gnd"
+
     if region == 0 {
-        c.conductance(output, "gnd", 1 / ohms)
-        c.transconductance(from: "gnd", to: output, control: positive, negative, gain / ohms)
-        if supplyShare > 0 {
-            c.transconductance(from: "gnd", to: output, control: "vcc", "gnd", supplyShare / ohms)
-        }
+        // ground + share · (vcc − ground) + gain · (v+ − v−)
+        c.outputStage(output, rail: rail, terms: [
+            ("gnd", nil, 1 - supplyShare),
+            ("vcc", nil, supplyShare),
+            (positive, negative, gain)
+        ], ohms: ohms)
+    } else if region > 0 {
+        c.outputStage(output, rail: rail, volts: -headroom, terms: [("vcc", nil, 1)], ohms: ohms)
     } else {
-        c.sourceToReference(output, volts: region > 0 ? high : low, ohms: ohms)
+        c.outputStage(output, rail: rail, terms: [("gnd", nil, 1)], ohms: ohms)
     }
 }
 
@@ -98,6 +111,7 @@ private func stampAmplifier(
 
 /// CD4017: one of ten outputs is high. CLK counts on its rising edge while EN (clock inhibit) is low.
 struct DecadeCounterModel: ComponentSimulationModel {
+    var propagationDelay: Double? { 15e-9 }
     let modelID = "ic_cd4017"
     private static let outputs = (0...9).map { "q\($0)" }
 
@@ -122,7 +136,7 @@ struct DecadeCounterModel: ComponentSimulationModel {
             return false
         }
         let level: Double = isHigh(c, "clk") ? 1 : 0
-        let rose = (c.state["clk"] ?? level) == 0 && level == 1
+        let rose = !c.isInitialising && (c.state["clk"] ?? level) == 0 && level == 1
         c.state["clk"] = level
         let previous = c.state["count"] ?? 0
         var value = previous
@@ -142,6 +156,8 @@ struct DecadeCounterModel: ComponentSimulationModel {
 
 /// 74HC14: each output flips only when its input passes Vt+ going up or Vt− going down.
 struct SchmittInverterModel: ComponentSimulationModel {
+    var propagationDelay: Double? { 8e-9 }
+    var localisesEvents: Bool { false }
     let modelID = "ic_74hc14"
 
     func stamp(_ c: inout StampContext) {
@@ -278,28 +294,6 @@ struct BridgeRectifierModel: ComponentSimulationModel {
     }
 }
 
-/// An ideal two-winding transformer behind a secondary winding resistance.
-struct TransformerModel: ComponentSimulationModel {
-    let modelID = "transformer"
-
-    func stamp(_ c: inout StampContext) {
-        let ratio = max(c.double("secondaryTurns", 100), 1e-3) / max(c.double("primaryTurns", 1000), 1e-3)
-        let g = 1 / max(c.double("windingResistance", 0.5), 1e-3)
-        // Secondary: ratio × Vp behind the winding resistance.
-        c.conductance("s1", "s2", g)
-        c.transconductance(from: "s2", to: "s1", control: "p1", "p2", g * ratio)
-        // Primary draws ratio × the secondary current.
-        c.conductance("p1", "p2", g * ratio * ratio)
-        c.transconductance(from: "p1", to: "p2", control: "s1", "s2", -g * ratio)
-    }
-
-    func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
-        let v = c.voltage("s1", "s2")
-        let i = -c.pinCurrent("s1")
-        return ComponentTelemetry(voltageDrop: v, current: i, power: abs(v * i), isActive: abs(v) > 0.05)
-    }
-}
-
 /// An input LED that closes an isolated, bidirectional output.
 struct SolidStateRelayModel: ComponentSimulationModel {
     let modelID = "relay_ssr"
@@ -398,6 +392,11 @@ struct QuadSevenSegmentModel: ComponentSimulationModel {
 /// A tone centred on half the supply, scaled by the sound level (1 V peak at full level).
 struct ElectretMicrophoneModel: ComponentSimulationModel {
     let modelID = "microphone_electret"
+
+    func maximumStep(_ c: StampContext) -> Double? {
+        let frequency = c.double("frequencyHz", 5)
+        return frequency > 0 ? 1 / (frequency * 64) : nil
+    }
 
     func stamp(_ c: inout StampContext) {
         c.resistor("vcc", "gnd", 10_000)

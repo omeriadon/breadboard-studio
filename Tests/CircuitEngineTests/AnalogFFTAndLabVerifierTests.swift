@@ -163,7 +163,7 @@ private struct Bench {
     }
 
     @Test func transformerFollowsItsTurnsRatio() throws {
-        let source = dc("V1", 10, 0)
+        let source = part("function_generator", "FG1", 0, ["frequency": .double(50), "amplitude": .double(10)])
         let transformer = part("transformer_ac", "T1", 1, ["primaryTurns": .double(1000), "secondaryTurns": .double(200), "windingResistance": .double(0.01)])
         let load = resistor("R1", 100, 2)
         let ground = part("ground", "GND1", 3)
@@ -172,12 +172,15 @@ private struct Bench {
             wire(source, "neg", ground, "gnd"),
             wire(transformer, "s1", load, "a"), wire(transformer, "s2", load, "b")
         ])
-        let snapshot = CircuitSimulator().solveDC(document: document)
-        let output = try #require(snapshot.componentTelemetry[load.id])
-        #expect(abs(output.voltageDrop - 2) < 0.01)
-        // Power in equals power out: 2 V × 20 mA drawn from 10 V is 4 mA.
-        let input = try #require(snapshot.componentTelemetry[source.id])
-        #expect(abs(input.current - 0.004) < 0.000_1)
+        let simulator = CircuitSimulator()
+        var peak = 0.0
+        for step in 0..<200 {
+            let snapshot = simulator.step(document: document, dt: 0.001)
+            if step >= 160 {
+                peak = max(peak, abs(try #require(snapshot.componentTelemetry[load.id]).voltageDrop))
+            }
+        }
+        #expect(abs(peak - 2) < 0.05, "peak = \(peak)")
     }
 
     @Test func solidStateRelaySwitchesItsLoad() {

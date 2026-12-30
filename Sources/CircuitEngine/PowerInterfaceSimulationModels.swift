@@ -216,6 +216,7 @@ struct AnalogMultiplexerModel: ComponentSimulationModel {
 
 /// 74HC165: bit 0 is input A and bit 7 (input H) is what QH shows.
 struct ParallelLoadShiftRegisterModel: ComponentSimulationModel {
+    var propagationDelay: Double? { 15e-9 }
     let modelID = "ic_74hc165"
     private static let inputs = ["a", "b", "c", "d", "e", "f", "g", "h"]
 
@@ -224,8 +225,8 @@ struct ParallelLoadShiftRegisterModel: ComponentSimulationModel {
             return
         }
         let top = Int(c.state["register"] ?? 0) & 0x80 != 0
-        c.source("qh", "gnd", volts: top ? c.voltage("vcc", "gnd") : 0, ohms: 50)
-        c.source("nqh", "gnd", volts: top ? 0 : c.voltage("vcc", "gnd"), ohms: 50)
+        c.resistor("qh", top ? "vcc" : "gnd", 50)
+        c.resistor("nqh", top ? "gnd" : "vcc", 50)
     }
 
     func postSolve(_ c: inout StampContext) -> Bool {
@@ -234,7 +235,7 @@ struct ParallelLoadShiftRegisterModel: ComponentSimulationModel {
         }
         // CLK and INH are ORed inside the part.
         let clock: Double = isHigh(c, "clk") || isHigh(c, "inh") ? 1 : 0
-        let rose = (c.state["clock"] ?? clock) == 0 && clock == 1
+        let rose = !c.isInitialising && (c.state["clock"] ?? clock) == 0 && clock == 1
         c.state["clock"] = clock
         let previous = Int(c.state["register"] ?? 0)
         var value = previous

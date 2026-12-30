@@ -92,6 +92,32 @@ struct ACSolver {
                 continue
             }
 
+            if modelID == "transformer" {
+                if ["p1", "p2", "s1", "s2"].allSatisfy(isStamped) {
+                    let part = TransformerParameters(context)
+                    let z11 = Complex(re: part.resistance, im: omega * part.primaryInductance)
+                    let z22 = Complex(re: part.resistance, im: omega * part.secondaryInductance)
+                    let z12 = Complex(re: 0, im: omega * part.mutualInductance)
+                    let determinant = z11 * z22 - z12 * z12
+                    admittance(node("p1"), node("p2"), z22 / determinant)
+                    admittance(node("s1"), node("s2"), z11 / determinant)
+                    let mutual = Complex.zero - z12 / determinant
+                    for (from, control) in [(("p1", "p2"), ("s1", "s2")), (("s1", "s2"), ("p1", "p2"))] {
+                        for (row, rowSign) in [(node(from.0), 1.0), (node(from.1), -1.0)] {
+                            guard let row else {
+                                continue
+                            }
+                            for (column, columnSign) in [(node(control.0), 1.0), (node(control.1), -1.0)] {
+                                if let column {
+                                    a[row][column] = a[row][column] + mutual * Complex(re: rowSign * columnSign)
+                                }
+                            }
+                        }
+                    }
+                }
+                continue
+            }
+
             var hasExcited = false
             for entry in context.stamps {
                 switch entry.stamp {

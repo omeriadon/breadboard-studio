@@ -27,11 +27,19 @@ public struct StampContext {
     public let component: ComponentInstance
     public let descriptor: ComponentDescriptor
     /// Time step in seconds. Meaningless when `isDC` is true.
-    public let dt: Double
-    public let time: Double
+    public internal(set) var dt: Double
+    public internal(set) var time: Double
     /// `true` while solving the DC operating point (capacitors open, inductors shorted).
     public let isDC: Bool
     public var state: ComponentState
+    /// `true` when this step integrates with the trapezoidal rule.
+    public internal(set) var isTrapezoidal = false
+    /// `true` for the first substep of a call to `CircuitSimulator.step`.
+    public internal(set) var isFrameStart = true
+    /// `true` on the very first solution, while logic outputs are still settling.
+    public internal(set) var isInitialising = false
+    /// Scales every independent source, for source stepping.
+    var sourceScale = 1.0
 
     let nodes: [String: Int?]
     let wiredPins: Set<String>
@@ -104,7 +112,7 @@ public struct StampContext {
     public mutating func source(_ positive: String, _ negative: String, volts: Double, ohms: Double) {
         let g = 1 / max(ohms, 1e-4)
         conductance(positive, negative, g)
-        current(from: negative, to: positive, g * volts)
+        current(from: negative, to: positive, g * volts * sourceScale)
     }
 
     /// Voltage source with series resistance from the ground reference to `pin`.
@@ -112,7 +120,35 @@ public struct StampContext {
         guard let node = nodes[pin] else { return }
         let g = 1 / max(ohms, 1e-4)
         add(.conductance(a: node, b: nil, g: g), pin, nil)
-        add(.current(a: nil, b: node, amps: g * volts), nil, pin)
+        add(.current(a: nil, b: node, amps: g * volts * sourceScale), nil, pin)
+    }
+
+    /// An output stage that draws its current from the `rail` pin, so the supply sees the load.
+    ///
+    /// The current from `rail` into `pin` is `g * (volts + Σ gain * (v(plus) - v(minus)) - v(pin))`.
+    /// An unconnected or missing `rail`, and any `nil` term pin, mean the ground reference.
+    mutating func outputStage(
+        _ pin: String,
+        rail: String?,
+        volts: Double = 0,
+        terms: [(plus: String, minus: String?, gain: Double)] = [],
+        ohms: Double
+    ) {
+        guard let out = nodes[pin] else {
+            return
+        }
+        let supplyPin = rail.flatMap { isConnected($0) ? $0 : nil }
+        let supply: Int? = supplyPin.flatMap { nodes[$0] ?? nil }
+        let g = 1 / max(ohms, 1e-4)
+        add(.transconductance(a: supply, b: out, cp: out, cn: nil, gm: -g), supplyPin, pin)
+        for term in terms {
+            guard let plus = nodes[term.plus] else {
+                continue
+            }
+            let minus: Int? = term.minus.flatMap { nodes[$0] ?? nil }
+            add(.transconductance(a: supply, b: out, cp: plus, cn: minus, gm: g * term.gain), supplyPin, pin)
+        }
+        add(.current(a: supply, b: out, amps: g * volts * sourceScale), supplyPin, pin)
     }
 
     mutating func add(_ stamp: Stamp, _ from: String?, _ to: String?) {
@@ -140,6 +176,18 @@ public protocol ComponentSimulationModel: Sendable {
     func referencePinID(_ descriptor: ComponentDescriptor) -> String?
     /// `true` if `ComponentTelemetry.power` is delivered to the circuit.
     var isPowerSource: Bool { get }
+    /// Delay between an input change and the outputs following it. A part with a delay changes
+    /// its state in `postSolve` through the event queue; `nil` applies changes at once.
+    var propagationDelay: Double? { get }
+    /// `true` if the simulator should narrow the time step around this part's state changes,
+    /// because an analog voltage decides when they happen.
+    var localisesEvents: Bool { get }
+    /// The next time after `time` at which this part's output jumps.
+    func nextEvent(_ context: StampContext, after time: Double) -> Double?
+    /// The longest time step that still resolves this part's own waveform.
+    func maximumStep(_ context: StampContext) -> Double?
+    /// State keys holding integrated quantities (capacitor voltage, winding current).
+    func integratedStates(_ context: StampContext) -> [String]
 }
 
 public extension ComponentSimulationModel {
@@ -148,6 +196,11 @@ public extension ComponentSimulationModel {
     func internalPinGroups(_ descriptor: ComponentDescriptor) -> [[String]] { [] }
     func referencePinID(_ descriptor: ComponentDescriptor) -> String? { nil }
     var isPowerSource: Bool { false }
+    var propagationDelay: Double? { nil }
+    var localisesEvents: Bool { false }
+    func nextEvent(_ context: StampContext, after time: Double) -> Double? { nil }
+    func maximumStep(_ context: StampContext) -> Double? { nil }
+    func integratedStates(_ context: StampContext) -> [String] { [] }
 }
 
 /// Thread-safe registry of simulation models. Register new ones to extend the solver.

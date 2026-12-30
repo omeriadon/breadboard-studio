@@ -396,7 +396,7 @@ struct SpeakerModel: ComponentSimulationModel {
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
         var t = twoTerminalReading(c, "pos", "neg")
         let previous = c.state["last"] ?? t.voltageDrop
-        let envelope = max(abs(t.voltageDrop - previous), (c.state["envelope"] ?? 0) * 0.9)
+        let envelope = max(abs(t.voltageDrop - previous), (c.state["envelope"] ?? 0) * pow(0.9, c.dt * 60))
         c.state["last"] = t.voltageDrop
         c.state["envelope"] = envelope
         t.isActive = envelope > 0.1
