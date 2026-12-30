@@ -179,6 +179,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         window.delegate = self
         window.minSize = NSSize(width: 1100, height: 700)
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false

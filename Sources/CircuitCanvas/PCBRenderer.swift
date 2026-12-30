@@ -121,10 +121,9 @@ public enum PCBRenderer {
         ctx.setLineWidth(1)
         ctx.strokePath()
 
-        for (index, hole) in board.mountingHolePositions.enumerated() {
+        for hole in board.mountingHolePositions {
             let centre = hole.toCanvasPoint()
-            let plating = index.isMultiple(of: 2) ? color(0.86, 0.72, 0.32) : color(0.80, 0.82, 0.85)
-            fillCircle(centre, radius: 11, color: plating, in: ctx)
+            fillCircle(centre, radius: 11, color: color(0.86, 0.72, 0.32), in: ctx)
             fillCircle(centre, radius: CGFloat(PCBGeometry.mountingHoleDrillMM / 2) * pointsPerMillimetre * 0.55, color: color(0.05, 0.05, 0.06), in: ctx)
         }
 

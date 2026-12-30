@@ -1,4 +1,5 @@
 import AppKit
+import Haze
 import SwiftUI
 
 /// A floating sidebar whose corners stay concentric with the window's, with a compact
@@ -169,6 +170,8 @@ final class ScrollEdgeBarsView: FlippedView {
     private let hostingView: NSHostingView<ScrollEdgeBarsContentView>
 
     init(scroll: NSScrollView, top: NSView, bottom: NSView? = nil) {
+        scroll.setContentHuggingPriority(.init(1), for: .horizontal)
+        scroll.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
         scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
         hostingView = NSHostingView(
@@ -204,15 +207,27 @@ private struct ScrollEdgeBarsContentView: View {
             scrollContent
                 .safeAreaBar(edge: .top, spacing: 0) {
                     EmbeddedBarView(bar: top)
+                        .background(alignment: .top) {
+                            SidebarEdgeHazeView(edge: .top)
+                                .ignoresSafeArea(.all, edges: .top)
+                        }
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     EmbeddedBarView(bar: bottom)
+                        .background(alignment: .bottom) {
+                            SidebarEdgeHazeView(edge: .bottom)
+                                .ignoresSafeArea(.all, edges: .bottom)
+                        }
                 }
                 .scrollEdgeEffectStyle(.soft, for: .all)
         } else {
             scrollContent
                 .safeAreaBar(edge: .top, spacing: 0) {
                     EmbeddedBarView(bar: top)
+                        .background(alignment: .top) {
+                            SidebarEdgeHazeView(edge: .top)
+                                .ignoresSafeArea(.all, edges: .top)
+                        }
                 }
                 .scrollEdgeEffectStyle(.soft, for: .all)
         }
@@ -250,6 +265,7 @@ private struct ScrollEdgeBarsContentView: View {
 
     private var scrollContent: some View {
         EmbeddedScrollView(scrollView: scroll, safeAreaInsets: measuredSafeArea)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(.all)
             .overlay {
                 GeometryReader { proxy in
@@ -262,6 +278,47 @@ private struct ScrollEdgeBarsContentView: View {
                 }
             }
     }
+}
+
+/// Progressive blur backdrop for sidebar top/bottom bars, so scrolled AppKit `NSScrollView`
+/// rows blur smoothly beneath the floating tab strip and pinned controls.
+private struct SidebarEdgeHazeView: NSViewRepresentable {
+    enum Edge { case top, bottom }
+    let edge: Edge
+
+    func makeNSView(context: Context) -> SidebarEdgeHazeNSView {
+        SidebarEdgeHazeNSView(isTop: edge == .top)
+    }
+
+    func updateNSView(_ nsView: SidebarEdgeHazeNSView, context: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SidebarEdgeHazeNSView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
+    }
+}
+
+private final class SidebarEdgeHazeNSView: NSView {
+    private let haze: HazeEffectView<LinearGradientMaskProvider>
+
+    init(isTop: Bool) {
+        haze = HazeEffectView(
+            maskProvider: LinearGradientMaskProvider(
+                startPoint: isTop ? .top : .bottom,
+                endPoint: isTop ? .bottom : .top,
+                startOpacity: 1,
+                endOpacity: 0
+            ),
+            variableBlur: VariableBlurEngine(maxBlurRadius: 10)
+        )
+        super.init(frame: .zero)
+        haze.autoresizingMask = [.width, .height]
+        haze.frame = bounds
+        addSubview(haze)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private struct EmbeddedScrollView: NSViewRepresentable {
@@ -284,6 +341,13 @@ private struct EmbeddedScrollView: NSViewRepresentable {
         if !insetsEqual(nsView.additionalSafeAreaInsets, desired) {
             nsView.additionalSafeAreaInsets = desired
         }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.fittingSize.width,
+            height: proposal.height ?? nsView.fittingSize.height
+        )
     }
 
     private func insetsEqual(_ a: NSEdgeInsets, _ b: NSEdgeInsets) -> Bool {
@@ -379,10 +443,6 @@ final class EdgeScrollView: NSScrollView {
     }
 
     private func updateFade() {
-        if #available(macOS 26.0, *) {
-            if layer?.mask === fade { layer?.mask = nil }
-            return
-        }
         let top = contentInsets.top
         let bottom = contentInsets.bottom
         let height = bounds.height
@@ -393,15 +453,16 @@ final class EdgeScrollView: NSScrollView {
         wantsLayer = true
         guard let layer else { return }
 
-        // Distances from the top edge, with the opacity there.
+        // Distances from the top edge, with the opacity there so content dissolves cleanly
+        // into the progressive blur behind the pinned top and bottom bars.
         var stops: [(y: CGFloat, alpha: CGFloat)] = []
         if top > 0 {
-            stops += [(0, 0), (max(0, top - Self.fadeLength), 0.08), (top, 1)]
+            stops += [(0, 0), (max(0, top - Self.fadeLength), 0.14), (top, 1)]
         } else {
             stops.append((0, 1))
         }
         if bottom > 0 {
-            stops += [(height - bottom, 1), (min(height, height - bottom + Self.fadeLength), 0.08), (height, 0)]
+            stops += [(height - bottom, 1), (min(height, height - bottom + Self.fadeLength), 0.14), (height, 0)]
         } else {
             stops.append((height, 1))
         }

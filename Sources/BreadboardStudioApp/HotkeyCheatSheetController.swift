@@ -63,9 +63,11 @@ final class HotkeyCheatSheetView: NSView {
             for view in grid.subviews { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
             return UI.column([UI.label(column.title, size: 12.5, weight: .bold), grid], spacing: 10)
         }
-        let row = UI.stack(stacks, spacing: 24, insets: NSEdgeInsets(top: 20, left: 22, bottom: 20, right: 22))
+        let row = UI.stack(stacks, spacing: 28)
         row.alignment = .top
-        card = StudioTheme.glass(row, radius: StudioMetrics.panelRadius, interactive: false)
+        let content = FlippedView()
+        UI.pin(row, to: content, insets: NSEdgeInsets(top: 22, left: 26, bottom: 24, right: 26))
+        card = StudioTheme.glass(content, radius: StudioMetrics.panelRadius, interactive: false)
         super.init(frame: .zero)
         // A HUD reads the same over light and dark canvases.
         appearance = NSAppearance(named: .darkAqua)

@@ -34,6 +34,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     var onShowLiveSync: ((NSView) -> Void)?
     private var liveSyncStatus = LiveSyncStatus()
     private weak var liveSyncButton: NSButton?
+    private weak var documentTitleLabel: NSTextField?
     /// Anchors the rename and move popover.
     var documentItem: NSToolbarItem? { items[.documentMenu] }
 
@@ -145,9 +146,20 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         return item
     }
 
-    /// A small titlebar chevron. A custom view keeps the toolbar from scaling the glyph up.
+    /// Document title paired directly with its compact 20×20pt rename/move chevron so the
+    /// chevron stays hugged right beside the title on the leading side of the unified toolbar.
     private func documentChevron(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
         let title = "Rename or Move Document"
+        let label = UI.label(viewModel.documentDisplayName, size: 13, weight: .semibold)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
+        let click = NSClickGestureRecognizer(target: self, action: #selector(showDocumentPopover))
+        label.addGestureRecognizer(click)
+        documentTitleLabel = label
+
         let button = NSButton(
             image: StudioTheme.symbol("chevron.down", size: 10, weight: .semibold, description: title),
             target: self,
@@ -163,11 +175,15 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         button.widthAnchor.constraint(equalToConstant: 20).isActive = true
         button.heightAnchor.constraint(equalToConstant: 20).isActive = true
 
+        let container = UI.stack([label, button], spacing: 4, insets: NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 0))
+        container.setHuggingPriority(.required, for: .horizontal)
+
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.label = "Document"
         item.toolTip = title
-        item.view = button
+        item.view = container
         item.isBordered = false
+        item.isNavigational = true
         let overflow = NSMenuItem(title: title, action: #selector(showDocumentPopover), keyEquivalent: "")
         overflow.target = self
         item.menuFormRepresentation = overflow
@@ -236,6 +252,11 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     // MARK: - State
 
     func update() {
+        let displayTitle = viewModel.document.title.isEmpty ? "Breadboard Studio" : viewModel.document.title
+        if documentTitleLabel?.stringValue != displayTitle {
+            documentTitleLabel?.stringValue = displayTitle
+            documentTitleLabel?.toolTip = displayTitle
+        }
         let simulating = viewModel.isSimulating
         // The primary action is always prominent; its title and symbol say what a click does.
         if let simulate = items[.simulate] {

@@ -740,9 +740,19 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
 /// interrupted by a refresh.
 @MainActor
 private final class InspectorGridForm {
+    final class RowHandle {
+        fileprivate var applyHidden: (Bool) -> Void = { _ in }
+        var isHidden = false { didSet { applyHidden(isHidden) } }
+    }
+
+    private enum Entry {
+        case pair(title: NSView, control: NSView, alignment: NSGridCell.Placement?, fills: Bool, handle: RowHandle)
+        case full(NSView, handle: RowHandle)
+    }
+
     private(set) var sections: [NSView] = []
     private var updaters: [() -> Void] = []
-    private var grid = NSGridView()
+    private var entries: [Entry] = []
 
     private static let labelWidth: CGFloat = 86
 
@@ -759,27 +769,69 @@ private final class InspectorGridForm {
     func section(_ title: String? = nil, detail: String? = nil, _ build: () -> Void) {
         if !sections.isEmpty { sections.append(UI.divider()) }
 
-        grid = NSGridView(numberOfColumns: 2, rows: 0)
-        grid.columnSpacing = 8
-        grid.rowSpacing = 6
-        grid.rowAlignment = .firstBaseline
-        grid.column(at: 0).xPlacement = .trailing
-        grid.column(at: 0).width = Self.labelWidth
-        grid.column(at: 1).xPlacement = .fill
+        entries = []
         build()
 
         var views: [NSView] = []
         if let title {
             views.append(UI.sectionHeader(title, detail: detail))
         }
-        if grid.numberOfRows > 0 { views.append(grid) }
+        if !entries.isEmpty {
+            let hasPairs = entries.contains {
+                if case .pair = $0 { return true }
+                return false
+            }
+            if hasPairs {
+                let grid = NSGridView(numberOfColumns: 2, rows: 0)
+                grid.columnSpacing = 8
+                grid.rowSpacing = 6
+                grid.rowAlignment = .firstBaseline
+                grid.column(at: 0).xPlacement = .trailing
+                grid.column(at: 0).width = Self.labelWidth
+                grid.column(at: 1).xPlacement = .fill
+                for entry in entries {
+                    switch entry {
+                    case .pair(let titleView, let control, let alignment, let fills, let handle):
+                        let row = grid.addRow(with: [titleView, control])
+                        if let alignment {
+                            row.rowAlignment = .none
+                            row.yPlacement = alignment
+                        }
+                        if !fills { row.cell(at: 1).xPlacement = .leading }
+                        handle.applyHidden = { row.isHidden = $0 }
+                        row.isHidden = handle.isHidden
+                    case .full(let view, let handle):
+                        let row = grid.addRow(with: [view])
+                        row.rowAlignment = .none
+                        row.mergeCells(in: NSRange(location: 0, length: 2))
+                        row.cell(at: 0).xPlacement = .fill
+                        handle.applyHidden = { row.isHidden = $0 }
+                        row.isHidden = handle.isHidden
+                    }
+                }
+                views.append(grid)
+            } else {
+                // Full-width-only sections skip the 2-column NSGridView so an unpopulated
+                // second column can never collapse the section (and panel) to labelWidth.
+                var fullViews: [NSView] = []
+                for entry in entries {
+                    if case .full(let view, let handle) = entry {
+                        handle.applyHidden = { view.isHidden = $0 }
+                        view.isHidden = handle.isHidden
+                        fullViews.append(view)
+                    }
+                }
+                views.append(UI.column(fullViews, spacing: 6))
+            }
+        }
+        entries = []
         sections.append(UI.column(views, spacing: StudioMetrics.spaceMD, insets: StudioMetrics.sectionInsets))
     }
 
     /// A trailing-aligned label beside its control. Views without a text baseline pass
     /// `.center` or `.top`; `fills: false` keeps a control at its natural width.
     @discardableResult
-    func row(_ label: String, _ control: NSView, alignment: NSGridCell.Placement? = nil, fills: Bool = true) -> NSGridRow {
+    func row(_ label: String, _ control: NSView, alignment: NSGridCell.Placement? = nil, fills: Bool = true) -> RowHandle {
         let title = UI.label(label, color: .secondaryLabelColor)
         title.alignment = .right
         title.toolTip = label.isEmpty ? nil : label
@@ -789,25 +841,18 @@ private final class InspectorGridForm {
         title.maximumNumberOfLines = 2
         title.preferredMaxLayoutWidth = Self.labelWidth
         prepare(control)
-
-        let row = grid.addRow(with: [title, control])
-        if let alignment {
-            row.rowAlignment = .none
-            row.yPlacement = alignment
-        }
-        if !fills { row.cell(at: 1).xPlacement = .leading }
-        return row
+        let handle = RowHandle()
+        entries.append(.pair(title: title, control: control, alignment: alignment, fills: fills, handle: handle))
+        return handle
     }
 
     /// A view spanning both columns.
     @discardableResult
-    func full(_ view: NSView) -> NSGridRow {
+    func full(_ view: NSView) -> RowHandle {
         prepare(view)
-        let row = grid.addRow(with: [view])
-        row.rowAlignment = .none
-        row.mergeCells(in: NSRange(location: 0, length: 2))
-        row.cell(at: 0).xPlacement = .fill
-        return row
+        let handle = RowHandle()
+        entries.append(.full(view, handle: handle))
+        return handle
     }
 
     func add(_ view: NSView) {

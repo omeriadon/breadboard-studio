@@ -98,7 +98,7 @@ final class AboutWindowController: NSWindowController {
         box.cornerRadius = StudioMetrics.panelRadius
         box.borderWidth = StudioMetrics.hairlineWidth
         box.borderColor = StudioMetrics.cardStrokeColor
-        box.fillColor = .quaternarySystemFill
+        box.fillColor = NSColor.labelColor.withAlphaComponent(0.07)
         box.contentViewMargins = .zero
         let holder = NSView()
         UI.pin(label, to: holder, insets: NSEdgeInsets(top: 3, left: 10, bottom: 3, right: 10))

@@ -23,7 +23,7 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
         self.viewModel = viewModel
         name = NSTextField(string: viewModel.document.nextBreadboardLabel())
         finish = viewModel.settings.breadboardFinish
-        super.init(size: NSSize(width: 580, height: 660))
+        super.init(size: NSSize(width: 580, height: 590))
         build()
         validate()
         window?.initialFirstResponder = columns
@@ -61,11 +61,12 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
             [UI.label("Columns (5–100)", size: 12, weight: .medium), UI.stack([columns, stepper], spacing: 6)],
             [UI.label("Power rails", size: 12, weight: .medium), check("Top power rails", \.topRails)],
             [NSGridCell.emptyContentView, check("Bottom power rails", \.bottomRails)],
-            [UI.label("Centre", size: 12, weight: .medium), check("Terminal strips", \.strips)],
+            [UI.label("Center", size: 12, weight: .medium), check("Terminal strips", \.strips)],
             [UI.label("Finish", size: 12, weight: .medium), finishes],
         ])
         form.column(at: 0).width = 120
         form.rowSpacing = 10
+        form.setContentHuggingPriority(.required, for: .vertical)
 
         let cancel = ActionButton("Cancel") { [weak self] in self?.dismiss() }
         cancel.keyEquivalent = "\u{1b}"

@@ -13,11 +13,11 @@ final class PCBSyncSheetController: StudioSheetController {
     private var changes: [ECOChange] = []
 
     private let ecoHeader = UI.label("", size: 12, weight: .semibold)
-    private let ecoList = UI.stack([], .vertical, spacing: 4)
+    private let ecoList = UI.stack([], .vertical, spacing: 6, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
     private let routingLabel = UI.label("", size: 12, digits: true)
-    private let routingBar = NSProgressIndicator()
+    private let routingBar = RoutingProgressBarView()
     private let drcHeader = UI.label("", size: 12, weight: .semibold)
-    private let drcList = UI.stack([], .vertical, spacing: 4)
+    private let drcList = UI.stack([], .vertical, spacing: 6, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
     private let exportStatus = UI.label("", size: 11, color: .secondaryLabelColor)
     private lazy var applyButton = ActionButton("Apply All (Smart Sync)", symbol: "arrow.triangle.2.circlepath") { [weak self] in
         self?.applyAll()
@@ -46,10 +46,8 @@ final class PCBSyncSheetController: StudioSheetController {
     // MARK: - Layout
 
     private func build() {
-        routingBar.style = .bar
-        routingBar.isIndeterminate = false
-        routingBar.minValue = 0
-        routingBar.maxValue = 100
+        routingBar.translatesAutoresizingMaskIntoConstraints = false
+        routingBar.heightAnchor.constraint(equalToConstant: 8).isActive = true
 
         let export = ActionButton("Export Fab-Ready Gerbers…", symbol: "square.and.arrow.up") { [weak self] in
             self?.chooseFolder()
@@ -62,32 +60,43 @@ final class PCBSyncSheetController: StudioSheetController {
         let done = ActionButton("Done") { [weak self] in self?.dismiss() }
         done.keyEquivalent = "\r"
 
-        let ecoScroll = UI.scroll(ecoList)
-        ecoScroll.heightAnchor.constraint(equalToConstant: 160).isActive = true
-        let drcScroll = UI.scroll(drcList)
-        drcScroll.heightAnchor.constraint(equalToConstant: 160).isActive = true
+        func listCard(_ list: NSStackView) -> NSView {
+            let scroll = UI.scroll(list)
+            let box = BoxView(
+                fill: NSColor.labelColor.withAlphaComponent(0.04),
+                stroke: StudioMetrics.cardStrokeColor,
+                radius: StudioMetrics.controlRadius
+            )
+            UI.pin(scroll, to: box)
+            box.translatesAutoresizingMaskIntoConstraints = false
+            box.heightAnchor.constraint(equalToConstant: 150).isActive = true
+            return box
+        }
 
         install(UI.column([
             UI.label("PCB Sync, DRC & Gerber Export", size: 15, weight: .semibold),
             UI.stack([ecoHeader, UI.spacer(), applyButton]),
-            ecoScroll,
+            listCard(ecoList),
             UI.divider(),
             routingLabel,
             routingBar,
             UI.divider(),
             drcHeader,
-            drcScroll,
+            listCard(drcList),
             UI.divider(),
             UI.stack([export, preview, exportStatus, UI.spacer(), done]),
         ], spacing: 10, insets: NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)))
     }
 
-    private func fill(_ list: NSStackView, _ rows: [(symbol: String, color: NSColor, text: String)]) {
+    private func fill(_ list: NSStackView, _ rows: [(symbol: String, color: NSColor, text: String)], emptyText: String) {
         list.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for row in rows {
-            let message = UI.wrapping(row.text, size: 11.5, color: .labelColor)
-            message.isSelectable = true
-            let view = UI.stack([UI.image(row.symbol, size: 11, color: row.color), message], spacing: 6, alignment: .top)
+        let items = rows.isEmpty
+            ? [(symbol: "checkmark.circle.fill", color: NSColor.systemGreen, text: emptyText)]
+            : rows
+        for row in items {
+            let message = UI.wrapping(row.text, size: 11.5, color: rows.isEmpty ? .secondaryLabelColor : .labelColor)
+            message.isSelectable = !rows.isEmpty
+            let view = UI.stack([UI.image(row.symbol, size: 12, color: row.color), message], spacing: 8, alignment: .top)
             list.addArrangedSubview(view)
             UI.fill(view, in: list)
         }
@@ -114,17 +123,17 @@ final class PCBSyncSheetController: StudioSheetController {
                 "There is no PCB board yet. One sized for your parts will be created and the footprints placed on it."
             ), at: 0)
         }
-        fill(ecoList, ecoRows)
+        fill(ecoList, ecoRows, emptyText: "Board matches the schematic — no ECO changes pending.")
 
         let report = PCBSyncEngine.ratsnestReport(document: document)
         if report.connectionCount == 0 {
             routingLabel.stringValue = "Ratsnest — no connections to route yet"
-            routingBar.doubleValue = 0
+            routingBar.progress = 0
         } else {
             routingLabel.stringValue = String(format: "Ratsnest — %.0f%% routed", report.completionPercentage)
                 + "    \(report.unroutedNetCount) unrouted net\(report.unroutedNetCount == 1 ? "" : "s")"
                 + "    \(report.airwires.count) of \(report.connectionCount) connections open"
-            routingBar.doubleValue = report.completionPercentage
+            routingBar.progress = report.completionPercentage / 100.0
         }
 
         let results = PCBDRCEngine.check(document: document)
@@ -135,7 +144,7 @@ final class PCBSyncSheetController: StudioSheetController {
             + "\(results.count - errors) warning\(results.count - errors == 1 ? "" : "s")"
         fill(drcList, results.map {
             (StudioTheme.diagnosticSymbol($0.severity), StudioTheme.diagnosticColor($0.severity), $0.message)
-        })
+        }, emptyText: "All design rules passed — ready for Gerber export.")
     }
 
     private static func symbol(for kind: ECOChangeKind) -> String {
@@ -220,5 +229,24 @@ final class PCBSyncSheetController: StudioSheetController {
             let alert = NSAlert(error: error)
             alert.runModal()
         }
+    }
+}
+
+/// Crisp capsule progress bar that stays accented (and turns green at 100%) inside sheets.
+private final class RoutingProgressBarView: FlippedView {
+    var progress: Double = 0 { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = bounds.height / 2
+        let track = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        NSColor.labelColor.withAlphaComponent(0.10).setFill()
+        track.fill()
+
+        let clamped = max(0, min(1, progress))
+        guard clamped > 0 else { return }
+        let fillRect = NSRect(x: 0, y: 0, width: max(bounds.height, bounds.width * CGFloat(clamped)), height: bounds.height)
+        let fill = NSBezierPath(roundedRect: fillRect, xRadius: radius, yRadius: radius)
+        (clamped >= 0.999 ? NSColor.systemGreen : StudioTheme.accent).setFill()
+        fill.fill()
     }
 }

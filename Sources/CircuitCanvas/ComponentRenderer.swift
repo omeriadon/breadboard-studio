@@ -1305,7 +1305,9 @@ public enum ComponentRenderer {
         if abs(dx) >= abs(dy) {
             return CGPoint(x: dx < 0 ? -12 : 12, y: -9)
         } else {
-            return CGPoint(x: 0, y: dy < 0 ? -12 : 12)
+            // Place beside the vertical lead so pin numbers never collide with the
+            // centered component value label above or with vertical connecting wires.
+            return CGPoint(x: 9, y: dy < 0 ? 7 : -7)
         }
     }
 

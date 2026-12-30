@@ -449,7 +449,7 @@ public struct Wire: Hashable, Codable, Sendable, Identifiable {
 public enum EngineeringFormatter {
     public static func format(_ value: Double, unit: String, precision: Int = 2) -> String {
         let absVal = abs(value)
-        if absVal == 0 {
+        if !absVal.isFinite || absVal < 1e-15 {
             return "0 \(unit)"
         }
         let prefixes: [(Double, String)] = [
@@ -465,11 +465,12 @@ public enum EngineeringFormatter {
         for (scale, prefix) in prefixes {
             if absVal >= scale * 0.9999 {
                 let scaled = value / scale
+                let rounded = abs(scaled) < 0.005 ? 0 : scaled
                 let formatted: String
-                if abs(scaled - scaled.rounded()) < 0.005 {
-                    formatted = String(format: "%.0f", scaled)
+                if abs(rounded - rounded.rounded()) < 0.005 {
+                    formatted = String(format: "%.0f", rounded)
                 } else {
-                    formatted = String(format: "%.\(precision)f", scaled)
+                    formatted = String(format: "%.\(precision)f", rounded)
                         .replacingOccurrences(of: #"0+$"#, with: "", options: .regularExpression)
                         .replacingOccurrences(of: #"\.$"#, with: "", options: .regularExpression)
                 }
