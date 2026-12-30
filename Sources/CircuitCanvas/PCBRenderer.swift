@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import CircuitCore
 import CoreGraphics
 import Foundation
@@ -6,13 +10,14 @@ import Foundation
 /// CoreGraphics artwork for PCB boards, traces, vias and silkscreen, in world coordinates.
 public enum PCBRenderer {
     private static let pitch = ComponentRenderer.pitch
-    private static var pointsPerMillimetre: CGFloat {
+    static var pointsPerMillimetre: CGFloat {
         pitch / CGFloat(PCBGeometry.millimetresPerGridUnit)
     }
 
     /// Draws boards, then back copper, front copper, vias and silkscreen.
     public static func draw(_ document: CircuitDocument, in ctx: CGContext, theme: CanvasTheme) {
-        guard !document.pcbBoards.isEmpty || !document.pcbTraces.isEmpty || !document.pcbVias.isEmpty else {
+        guard showsOnCircuitCanvas(document),
+              !document.pcbBoards.isEmpty || !document.pcbTraces.isEmpty || !document.pcbVias.isEmpty else {
             return
         }
         for board in document.pcbBoards {
@@ -31,6 +36,15 @@ public enum PCBRenderer {
 
     /// World-space rectangle covering the PCB layout, or `.null` when there is none.
     public static func bounds(of document: CircuitDocument) -> CGRect {
+        showsOnCircuitCanvas(document) ? layoutBounds(of: document) : .null
+    }
+
+    /// Once footprints are placed the layout lives in the PCB view, not under the schematic.
+    static func showsOnCircuitCanvas(_ document: CircuitDocument) -> Bool {
+        document.pcbFootprints.isEmpty
+    }
+
+    static func layoutBounds(of document: CircuitDocument) -> CGRect {
         var bounds = CGRect.null
         for board in document.pcbBoards {
             bounds = bounds.union(rect(of: board).insetBy(dx: -8, dy: -20))
@@ -52,7 +66,7 @@ public enum PCBRenderer {
         )
     }
 
-    private static func color(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat = 1) -> CGColor {
+    static func color(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat = 1) -> CGColor {
         CGColor(red: red, green: green, blue: blue, alpha: alpha)
     }
 
@@ -67,11 +81,11 @@ public enum PCBRenderer {
         }
     }
 
-    private static func silkscreenColor(on mask: PCBSolderMaskColor) -> CGColor {
+    static func silkscreenColor(on mask: PCBSolderMaskColor) -> CGColor {
         mask == .arcticWhite ? color(0.12, 0.13, 0.15, 0.9) : color(0.96, 0.96, 0.94, 0.9)
     }
 
-    private static func drawBoard(_ board: PCBBoardInstance, in ctx: CGContext) {
+    static func drawBoard(_ board: PCBBoardInstance, in ctx: CGContext) {
         let body = rect(of: board)
         let path = CGPath(roundedRect: body, cornerWidth: 8, cornerHeight: 8, transform: nil)
         ctx.saveGState()
@@ -123,7 +137,7 @@ public enum PCBRenderer {
         )
     }
 
-    private static func drawTrace(_ trace: PCBTrace, in ctx: CGContext) {
+    static func drawTrace(_ trace: PCBTrace, in ctx: CGContext) {
         guard let first = trace.points.first else {
             return
         }
@@ -143,7 +157,7 @@ public enum PCBRenderer {
         ctx.restoreGState()
     }
 
-    private static func drawVia(_ via: PCBVia, in ctx: CGContext) {
+    static func drawVia(_ via: PCBVia, in ctx: CGContext) {
         let centre = via.position.toCanvasPoint()
         fillCircle(centre, radius: max(4, CGFloat(via.outerDiameterMM / 2) * pointsPerMillimetre), color: color(0.82, 0.52, 0.27), in: ctx)
         fillCircle(centre, radius: max(2, CGFloat(via.drillMM / 2) * pointsPerMillimetre), color: color(0.05, 0.05, 0.06), in: ctx)
@@ -165,7 +179,7 @@ public enum PCBRenderer {
         }
     }
 
-    private static func fillCircle(_ centre: CGPoint, radius: CGFloat, color: CGColor, in ctx: CGContext) {
+    static func fillCircle(_ centre: CGPoint, radius: CGFloat, color: CGColor, in ctx: CGContext) {
         ctx.setFillColor(color)
         ctx.fillEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
     }

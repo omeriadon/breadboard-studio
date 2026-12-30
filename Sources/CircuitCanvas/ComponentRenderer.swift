@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import CircuitCore
 import CircuitEngine
 import CoreGraphics
@@ -3319,10 +3323,14 @@ public enum ComponentRenderer {
         color: CGColor,
         in ctx: CGContext
     ) {
-        let nsColor = NSColor(cgColor: color) ?? .labelColor
+#if os(macOS)
+        let textColor = NSColor(cgColor: color) ?? .labelColor
+#else
+        let textColor = UIColor(cgColor: color)
+#endif
         let attrs: [NSAttributedString.Key: Any] = [
             .font: retained(font),
-            .foregroundColor: nsColor
+            .foregroundColor: textColor
         ]
         let size = (text as NSString).size(withAttributes: attrs)
         let drawRect = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width + 2, height: size.height + 1)
@@ -3335,11 +3343,17 @@ public enum ComponentRenderer {
             ctx.translateBy(x: -center.x, y: -center.y)
         }
 
+#if os(macOS)
         NSGraphicsContext.saveGraphicsState()
         let gfx = NSGraphicsContext(cgContext: ctx, flipped: true)
         NSGraphicsContext.current = gfx
         (text as NSString).draw(in: drawRect, withAttributes: attrs)
         NSGraphicsContext.restoreGraphicsState()
+#else
+        UIGraphicsPushContext(ctx)
+        (text as NSString).draw(in: drawRect, withAttributes: attrs)
+        UIGraphicsPopContext()
+#endif
     }
 
     private static func formatVoltage(_ v: Double) -> String {

@@ -10,7 +10,7 @@
 ![Liquid Glass on macOS 26+](https://img.shields.io/badge/Liquid%20Glass-macOS%2026%2B-0A84FF)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![Pure AppKit](https://img.shields.io/badge/UI-Pure%20AppKit-5856D6)
-![522 tests](https://img.shields.io/badge/tests-522-34C759)
+![548 tests](https://img.shields.io/badge/tests-548-34C759)
 
 </div>
 
@@ -22,7 +22,7 @@
 - **Bench tools:** multimeter, oscilloscope, DC sweep, Bode plot, FFT, truth tables and rules checks.
 - **Scriptable boards:** blink LEDs from a Raspberry Pi, Pico, Arduino or ESP32.
 - **AI built in:** a chat sidebar using your Claude Code, Codex, Antigravity or Ollama setup (no API keys), plus an MCP server that lets assistants build circuits.
-- **Mac native:** document tabs, command palette (<kbd>⌘K</kbd>), Quick Look and guided labs.
+- **Mac native:** document tabs, command palette (<kbd>⇧⌘P</kbd>), Quick Look and guided labs.
 - **PCB & interchange:** PCB layout with DRC and Gerber export, SPICE import and export, BOM, and PNG, PDF and SVG export.
 
 ## Quick start
@@ -58,4 +58,4 @@ Full documentation and support guides live on the [Breadboard Studio Wiki](https
 | [Tutorials & Projects](https://github.com/omeriadon/breadboard-studio/wiki/Tutorials-and-Projects) | 5 hands-on projects: LED + Resistor, NPN Switch, RC Filter + Bode Plot, 555 Timer Blinker, Scripted Pico PWM |
 | [Keyboard Shortcuts](https://github.com/omeriadon/breadboard-studio/wiki/Keyboard-Shortcuts) | Complete macOS keyboard shortcut and trackpad/mouse gesture cheat sheet |
 | [Troubleshooting & Support](https://github.com/omeriadon/breadboard-studio/wiki/Troubleshooting-and-Support) | FAQ, fixing ERC/convergence errors, Quick Look cache reset, CLI auth renewal, macOS 14–27 notes |
-| [Architecture & Contributing](https://github.com/omeriadon/breadboard-studio/wiki/Architecture-and-Contributing) | SwiftPM package layout, Swift 6 concurrency, pure AppKit rules, 522-test suite, and adding custom components |
+| [Architecture & Contributing](https://github.com/omeriadon/breadboard-studio/wiki/Architecture-and-Contributing) | SwiftPM package layout, Swift 6 concurrency, pure AppKit rules, 548-test suite, and adding custom components |

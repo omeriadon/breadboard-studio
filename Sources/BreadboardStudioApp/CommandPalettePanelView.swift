@@ -11,7 +11,7 @@ private struct PaletteCommand {
     let run: @MainActor () -> Void
 }
 
-/// `⌘K` launcher over every part, board, template and studio action.
+/// `⇧⌘P` launcher over every part, board, template and studio action.
 @MainActor
 final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let viewModel: StudioViewModel
@@ -236,6 +236,21 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             },
             action("PCB Sync, DRC & Gerber Export…", "cpu", keywords: "eco layout ratsnest footprint fabrication manufacture") {
                 PCBSyncSheetController.present(viewModel: viewModel)
+            },
+            action("3D PCB Preview", "cube", keywords: "board render scenekit three dimensional") {
+                PCB3DPreviewWindowController.present(viewModel: viewModel)
+            },
+            action("Breadboard View", StudioTheme.breadboardSymbol, "⌃⌘1", keywords: "physical layout") {
+                viewModel.setViewMode(.breadboard)
+            },
+            action("Schematic View", "point.3.connected.trianglepath.dotted", "⌃⌘2", keywords: "diagram symbols") {
+                viewModel.setViewMode(.schematic)
+            },
+            action("PCB View", "cpu", "⌃⌘3", keywords: "board footprint route trace ratsnest") {
+                viewModel.setViewMode(.pcb)
+            },
+            action("Side-by-Side Split View", "rectangle.split.2x1", "⌥⌘S", keywords: "two panes cross probe") {
+                viewModel.toggleSplitView()
             },
             action("Add Label", "textformat", "T", keywords: "text annotation note") { viewModel.addLabel() },
             action("Add Net Label", "tag", "L", keywords: "net name power port ground flag") { viewModel.addNetLabel() },

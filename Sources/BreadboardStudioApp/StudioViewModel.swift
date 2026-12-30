@@ -56,6 +56,18 @@ public final class StudioViewModel: ObservableObject {
         }
     }
     @Published public var tool: CanvasTool = .select
+    /// The main pane shows the board layout; otherwise `settings.renderStyle` picks the view.
+    @Published var isPCBView = false
+    @Published public internal(set) var isSplitView = false
+    @Published public internal(set) var secondaryViewMode: CanvasViewMode = .schematic
+    @Published var pcbTraceSelection: Set<UUID> = []
+    @Published var pcbViaSelection: Set<UUID> = []
+    @Published var pcbRouteLayer: PCBCopperLayer = .frontCopper
+    /// A net picked in the outline, for cross-probing.
+    @Published var probedNetID: Int?
+    /// The view in the pane that last had the keyboard; commands that move parts act on it.
+    var focusedViewMode: (() -> CanvasViewMode)?
+    var crossProbeNetCache: (document: CircuitDocument, nets: [CrossProbeNet])?
     @Published public var displayOptions = CanvasDisplayOptions()
     /// Kept in step with the `showFullCrosshair` setting, which only knows about `.full`.
     @Published public var crosshairMode: CanvasCrosshairMode = .off {
@@ -535,6 +547,8 @@ public final class StudioViewModel: ObservableObject {
         selection.wireIDs.formIntersection(validWires)
         selection.labelIDs.formIntersection(document.labels.map(\.id))
         selection.netLabelIDs.formIntersection(document.netLabels.map(\.id))
+        pcbTraceSelection.formIntersection(document.pcbTraces.map(\.id))
+        pcbViaSelection.formIntersection(document.pcbVias.map(\.id))
     }
 
     public var hasSelection: Bool { !selection.isEmpty }
@@ -869,14 +883,16 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Mirroring
 
     public func flipSelected(horizontal: Bool) {
-        var updated = document
-        // Only catalog parts can be mirrored; toggling a custom IC would record an empty undo step.
-        for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id)
-            && ComponentCatalog.shared.descriptor(for: updated.components[index].typeID) != nil {
-            updated.components[index].toggleMirror(screenHorizontal: horizontal)
+        let before = document
+        editInFocusedView { updated, mode in
+            guard mode != .pcb else { return }
+            // Only catalog parts can be mirrored; toggling a custom IC would record an empty undo step.
+            for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id)
+                && ComponentCatalog.shared.descriptor(for: updated.components[index].typeID) != nil {
+                updated.components[index].toggleMirror(screenHorizontal: horizontal)
+            }
         }
-        guard updated != document else { return }
-        applyDocumentChange(updated, recordUndo: true)
+        guard before != document else { return }
         canvasController.canvasView?.performPlacementFeedback()
     }
 
@@ -950,17 +966,25 @@ public final class StudioViewModel: ObservableObject {
 
     public func rotateSelected(clockwise: Bool = true) {
         guard !selection.componentIDs.isEmpty else { return }
-        var updated = document
-        for idx in updated.components.indices where selection.componentIDs.contains(updated.components[idx].id) {
-            updated.components[idx].rotation = clockwise
-                ? updated.components[idx].rotation.nextClockwise
-                : updated.components[idx].rotation.nextCounterClockwise
+        editInFocusedView { updated, mode in
+            if mode == .pcb {
+                PCBEditing.rotateFootprints(componentIDs: selection.componentIDs, clockwise: clockwise, in: &updated)
+                return
+            }
+            for idx in updated.components.indices where selection.componentIDs.contains(updated.components[idx].id) {
+                updated.components[idx].rotation = clockwise
+                    ? updated.components[idx].rotation.nextClockwise
+                    : updated.components[idx].rotation.nextCounterClockwise
+            }
         }
-        applyDocumentChange(updated, recordUndo: true)
         canvasController.canvasView?.performPlacementFeedback()
     }
 
     public func deleteSelected() {
+        if focusedViewMode?() == .pcb {
+            deleteSelectedCopper()
+            return
+        }
         guard !selection.isEmpty, confirmBreadboardRemoval() else { return }
         var updated = document
         if !selection.wireIDs.isEmpty {
@@ -1150,6 +1174,7 @@ public final class StudioViewModel: ObservableObject {
             copy.id = newID
             copy.label = label
             copy.position = comp.position + offset
+            copy.schematicPosition = comp.schematicPosition.map { $0 + offset }
             updated.components.append(copy)
             newCompIDs.insert(newID)
         }
@@ -1600,7 +1625,9 @@ public final class StudioViewModel: ObservableObject {
     /// view, step out until the circuit also fits between them.
     public func zoomToFit() {
         canvasController.zoomToFit()
-        let content = CircuitExporter.contentBounds(for: document).insetBy(dx: -56, dy: -56)
+        // The board canvas fits itself between the panels.
+        guard canvasController.pcbView == nil else { return }
+        let content = CircuitExporter.contentBounds(for: document.projected(for: viewMode)).insetBy(dx: -56, dy: -56)
         guard content.width > 0, content.height > 0,
               unobstructedCanvasSize.width > 100, unobstructedCanvasSize.height > 100 else { return }
         func fit(_ size: CGSize) -> CGFloat {
@@ -1913,13 +1940,19 @@ public final class StudioViewModel: ObservableObject {
 
     // MARK: - Canvas Callbacks
 
-    public func makeCanvasCallbacks() -> CanvasInteractionCallbacks {
+    /// - Parameter mode: the view the canvas draws; `nil` follows the main pane.
+    public func makeCanvasCallbacks(mode: (() -> CanvasViewMode)? = nil) -> CanvasInteractionCallbacks {
         var callbacks = CanvasInteractionCallbacks(
             onDocumentChange: { [weak self] updated, recordUndo in
-                self?.applyDocumentChange(updated, recordUndo: recordUndo)
+                guard let self else { return }
+                let mode = mode?() ?? circuitViewMode
+                applyDocumentChange(document.mergingViewEdit(updated, from: mode), recordUndo: recordUndo)
             },
             onSelectionChange: { [weak self] newSelection in
                 self?.selection = newSelection
+                self?.pcbTraceSelection = []
+                self?.pcbViaSelection = []
+                self?.probedNetID = nil
             },
             onDropComponent: { [weak self] typeID, position in
                 self?.addComponent(typeID: typeID, at: position)

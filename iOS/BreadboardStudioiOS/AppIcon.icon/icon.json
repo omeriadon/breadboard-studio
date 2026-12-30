@@ -1,0 +1,86 @@
+{
+  "features" : [
+    "refractivity"
+  ],
+  "fill" : {
+    "linear-gradient" : [
+      "srgb:0.00000,0.47843,1.00000,1.00000",
+      "display-p3:0.11538,0.26170,0.59163,1.00000"
+    ]
+  },
+  "groups" : [
+    {
+      "blur-material" : 0.06,
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : "system-light"
+            }
+          ],
+          "glass" : true,
+          "image-name" : "circuit-glyph.svg",
+          "name" : "circuit-glyph",
+          "opacity" : 1,
+          "position" : {
+            "scale" : 1.24,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "name" : "Circuit",
+      "refractivity" : {
+        "depth" : 0,
+        "enabled" : true,
+        "strength" : 0.5426171875
+      },
+      "shadow" : {
+        "kind" : "layer-color",
+        "opacity" : 0.36
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.75
+      }
+    },
+    {
+      "blur-material" : null,
+      "layers" : [
+        {
+          "fill" : "none",
+          "glass" : true,
+          "image-name" : "image_unspecified_unspecified_template.svg",
+          "name" : "Grid"
+        },
+        {
+          "fill" : "none",
+          "glass" : true,
+          "image-name" : "grid-sub.svg",
+          "name" : "Grid Sub",
+          "opacity" : 0.47
+        }
+      ],
+      "name" : "Grid",
+      "opacity" : 0.21,
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 1.8
+      },
+      "specular" : false,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.69
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "iOS"
+    ]
+  }
+}

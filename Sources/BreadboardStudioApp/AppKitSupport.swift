@@ -337,7 +337,7 @@ enum UI {
 
     /// A vertically scrolling, transparent scroll view whose document tracks its width.
     static func scroll(_ document: NSView) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = EdgeScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true

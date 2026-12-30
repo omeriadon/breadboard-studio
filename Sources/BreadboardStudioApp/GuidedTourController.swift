@@ -64,7 +64,7 @@ final class GuidedTourController: NSWindowController {
         ),
         TourStep(
             title: "Command Palette & Shortcuts",
-            body: "⌘K searches every part, board, template and action. ⌘/ lists all keyboard shortcuts.",
+            body: "⇧⌘P searches every part, board, template and action. ⌘/ lists all keyboard shortcuts.",
             symbol: "command"
         ),
     ]

@@ -94,7 +94,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         table.onWidthChange = { [weak self] in self?.noteWrappedRowHeights() }
         table.setAccessibilityLabel("Component list")
 
-        let scroll = NSScrollView()
+        let scroll = EdgeScrollView()
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true

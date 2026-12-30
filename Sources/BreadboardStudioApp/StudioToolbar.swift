@@ -6,7 +6,8 @@ private extension NSToolbarItem.Identifier {
     static let library = Self("library")
     static let documentMenu = Self("documentMenu")
     static let addBoard = Self("addBoard")
-    static let renderStyle = Self("renderStyle")
+    static let viewMode = Self("viewMode")
+    static let splitView = Self("splitView")
     static let simulate = Self("simulate")
     static let multimeter = Self("multimeter")
     static let scope = Self("scope")
@@ -65,7 +66,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         // The document chevron is the first item after the title, which follows the navigational ones;
         // the flexible space after it keeps it there instead of beside the add button.
         [.library, .documentMenu, .flexibleSpace,
-         .addBoard, .renderStyle,
+         .addBoard, .viewMode, .splitView,
          .flexibleSpace, .simulate, .flexibleSpace,
          .liveSync, .space, .multimeter, .space, .scope, .space, .analyzer, .space,
          .zoomFit, .zoom, .space, .palette, .space, .inspector]
@@ -96,8 +97,23 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             menuItem.menu = boardMenu
             menuItem.toolTip = "Add Breadboard"
             item = menuItem
-        case .renderStyle:
-            item = button(identifier, "Render Style", "cpu", "Render Style", #selector(toggleRenderStyle))
+        case .viewMode:
+            let group = NSToolbarItemGroup(
+                itemIdentifier: identifier,
+                images: Self.viewSymbols.map { StudioTheme.symbol($0.symbol, size: 14, description: $0.mode.displayName) },
+                selectionMode: .selectOne,
+                labels: Self.viewSymbols.map(\.mode.displayName),
+                target: self,
+                action: #selector(pickViewMode)
+            )
+            group.label = "View"
+            for (subitem, entry) in zip(group.subitems, Self.viewSymbols) {
+                subitem.toolTip = "\(entry.mode.displayName) View"
+            }
+            group.visibilityPriority = .high
+            item = group
+        case .splitView:
+            item = button(identifier, "Split View", "rectangle.split.2x1", "Side-by-Side Split View (⌥⌘S)", #selector(toggleSplit))
         case .simulate:
             item = button(identifier, "Simulate", "play.fill", "Simulate (⌘P)", #selector(toggleSimulation))
             item.possibleLabels = ["Simulate", "Edit"]
@@ -111,7 +127,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         case .zoomFit:
             item = button(identifier, "Zoom to Fit", "arrow.up.left.and.arrow.down.right", "Zoom to Fit (⌘9)", #selector(zoomToFit))
         case .palette:
-            item = button(identifier, "Commands", "command", "Command Palette (⌘K)", #selector(togglePalette))
+            item = button(identifier, "Commands", "command", "Command Palette (⇧⌘P)", #selector(togglePalette))
         case .zoom:
             let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
             menuItem.label = "Zoom"
@@ -230,14 +246,10 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             simulate.toolTip = simulating ? "Back to Edit (⌘P)" : "Simulate (⌘P)"
             highlight(.simulate, true, symbol: simulating ? "pencil" : "play.fill")
         }
-        if let render = items[.renderStyle] {
-            let style = settings.renderStyle
-            render.image = StudioTheme.symbol(
-                style == .physical ? "cpu" : "point.3.connected.trianglepath.dotted",
-                size: 14, description: "Render Style: \(style.displayName)"
-            )
-            render.toolTip = "Render Style: \(style.displayName) (click to switch)"
+        if let group = items[.viewMode] as? NSToolbarItemGroup {
+            group.selectedIndex = Self.viewSymbols.firstIndex { $0.mode == viewModel.viewMode } ?? 0
         }
+        highlight(.splitView, viewModel.isSplitView, symbol: "rectangle.split.2x1")
 
         updateLiveSync(liveSyncStatus)
         highlight(.multimeter, viewModel.showMultimeter, symbol: StudioTheme.multimeterSymbol)
@@ -294,9 +306,17 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     @objc private func toggleLibrary() { viewModel.showLeftSidebar.toggle() }
     @objc private func toggleInspector() { viewModel.showRightSidebar.toggle() }
     @objc private func toggleSimulation() { viewModel.setSimulating(!viewModel.isSimulating) }
-    @objc private func toggleRenderStyle() {
-        viewModel.setSetting(\.renderStyle, settings.renderStyle == .physical ? .schematic : .physical)
+    private static let viewSymbols: [(mode: CanvasViewMode, symbol: String)] = [
+        (.breadboard, StudioTheme.breadboardSymbol),
+        (.schematic, "point.3.connected.trianglepath.dotted"),
+        (.pcb, "cpu"),
+    ]
+
+    @objc private func pickViewMode(_ group: NSToolbarItemGroup) {
+        viewModel.setViewMode(Self.viewSymbols[group.selectedIndex].mode)
+        update()
     }
+    @objc private func toggleSplit() { viewModel.toggleSplitView() }
     @objc private func addBoard(_ item: NSMenuItem) {
         if let kind = (item.representedObject as? String).flatMap(BreadboardKind.init(rawValue:)) {
             viewModel.addBreadboard(kind: kind)

@@ -15,12 +15,12 @@ final class SimulationPlaybackPillView: NSView {
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
-        pauseButton = TransportButton("pause.fill", label: "Pause Simulation (⇧⌘P)", prominent: true) {
+        pauseButton = TransportButton("pause.fill", label: "Pause Simulation (⌥⌘P)", prominent: true) {
             viewModel.togglePause()
         }
         super.init(frame: .zero)
 
-        let step = TransportButton("forward.frame.fill", label: "Step Once (⌥⌘P)") { viewModel.stepOnce() }
+        let step = TransportButton("forward.frame.fill", label: "Step Once (⌥⇧⌘P)") { viewModel.stepOnce() }
         let reset = TransportButton("arrow.counterclockwise", label: "Reset Simulation (⇧⌘K)") { viewModel.resetSimulation() }
         speedPopUp = ChoicePopUp(Self.speeds, selected: viewModel.simulationSpeed, title: { String(format: "%g×", $0) }) {
             viewModel.simulationSpeed = $0
@@ -64,7 +64,7 @@ final class SimulationPlaybackPillView: NSView {
             showsPaused = paused
             let title = paused ? "Resume" : "Pause"
             pauseButton.setSymbol(paused ? "play.fill" : "pause.fill", description: title)
-            pauseButton.toolTip = "\(title) Simulation (⇧⌘P)"
+            pauseButton.toolTip = "\(title) Simulation (⌥⌘P)"
             pauseButton.setAccessibilityLabel("\(title) Simulation")
         }
         speedPopUp.select(viewModel.simulationSpeed)
