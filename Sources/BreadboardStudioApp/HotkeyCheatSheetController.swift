@@ -1,0 +1,97 @@
+import AppKit
+
+/// The translucent `?` overlay listing the shortcuts worth memorising.
+@MainActor
+final class HotkeyCheatSheetController {
+    struct Column {
+        let title: String
+        let rows: [(keys: String, action: String)]
+    }
+
+    static let columns: [Column] = [
+        Column(title: "Tools", rows: [
+            ("V", "Select"), ("W", "Wire only"), ("H", "Pan"), ("P", "Probe"),
+            ("A", "Quick add component"), ("T", "Add label"), ("L", "Add net label"),
+            ("⇧P", "Power port"),
+            ("⇥ / F", "Flip wire elbow while wiring"), ("↩", "Finish wire at last bend"),
+        ]),
+        Column(title: "Editing", rows: [
+            ("E", "Quick edit value"), ("R / ⇧R", "Rotate"), ("X / Y", "Flip"),
+            ("M", "Move, detaching wires"), ("G", "Drag, stretching wires"),
+            ("⇧D", "Repeat last placement"), ("⌘D", "Duplicate"), ("⌫", "Delete"),
+            ("⌘B", "Bundle / unbundle wire bus"),
+            ("⌘Z / ⇧⌘Z", "Undo / redo"), ("⌘C / ⌘X / ⌘V", "Copy / cut / paste"),
+        ]),
+        Column(title: "Probing & Sim", rows: [
+            ("⌘P", "Simulate / edit"), ("⇧⌘P", "Pause"), ("⌥⌘P", "Single step"),
+            ("Click", "Probe V or I (probe tool)"), ("Drag", "Probe V(A) − V(B)"),
+            ("⌥ Click", "Probe a part's power"), ("⇧⌘M", "Multimeter"),
+            ("⌘3", "Oscilloscope"), ("⌥⌘A", "Circuit analyzer"),
+        ]),
+        Column(title: "Navigation & Tabs", rows: [
+            ("Space-drag", "Pan"), ("⌘+ / ⌘−", "Zoom"), ("⌘0 / ⌘9", "Actual size / fit"),
+            ("⌘1 / ⌘2 / ⌘4", "Library / inspector / map"), ("⌘K", "Command palette"),
+            ("⌘T / ⌘W", "New / close tab"), ("?", "This sheet"), ("Esc", "Cancel or dismiss"),
+        ]),
+    ]
+
+    let view: HotkeyCheatSheetView
+
+    init(onDismiss: @escaping () -> Void) {
+        view = HotkeyCheatSheetView(columns: Self.columns, onDismiss: onDismiss)
+    }
+}
+
+/// Dims the window and floats the columns in the middle. `?`, Esc or a click dismisses it.
+@MainActor
+final class HotkeyCheatSheetView: NSView {
+    private let onDismiss: () -> Void
+    private let card: NSView
+
+    override var acceptsFirstResponder: Bool { true }
+
+    init(columns: [HotkeyCheatSheetController.Column], onDismiss: @escaping () -> Void) {
+        self.onDismiss = onDismiss
+        let stacks: [NSView] = columns.map { column in
+            let grid = NSGridView(views: column.rows.map { row in
+                [UI.label(row.keys, size: 11, weight: .semibold, mono: true),
+                 UI.label(row.action, size: 11.5, color: NSColor.labelColor.withAlphaComponent(0.78))]
+            })
+            grid.rowSpacing = 7
+            grid.columnSpacing = 10
+            // Labels truncate by default; here the grid must grow to fit them instead.
+            for view in grid.subviews { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
+            return UI.column([UI.label(column.title, size: 12.5, weight: .bold), grid], spacing: 10)
+        }
+        let row = UI.stack(stacks, spacing: 24, insets: NSEdgeInsets(top: 20, left: 22, bottom: 20, right: 22))
+        row.alignment = .top
+        card = StudioTheme.glass(row, radius: StudioMetrics.panelRadius, interactive: false)
+        super.init(frame: .zero)
+        // A HUD reads the same over light and dark canvases.
+        appearance = NSAppearance(named: .darkAqua)
+        card.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(card)
+        NSLayoutConstraint.activate([
+            card.centerXAnchor.constraint(equalTo: centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Keyboard shortcuts")
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(0.45).setFill()
+        bounds.fill(using: .sourceOver)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 || event.characters == "?" { onDismiss() }
+    }
+
+    override func cancelOperation(_ sender: Any?) { onDismiss() }
+    override func mouseDown(with event: NSEvent) { onDismiss() }
+    override func scrollWheel(with event: NSEvent) {}
+}

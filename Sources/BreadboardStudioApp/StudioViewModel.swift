@@ -35,7 +35,16 @@ public final class SimulationStore: ObservableObject {
 public final class StudioViewModel: ObservableObject {
     // MARK: - Published State
 
-    @Published public var document: CircuitDocument
+    @Published public var document: CircuitDocument {
+        didSet {
+            if !isReplacingDocument { onDocumentEdited?() }
+        }
+    }
+    /// Set by live sync: called after every change to the open circuit.
+    var onDocumentEdited: (() -> Void)?
+    /// Set by live sync: called after a different circuit takes this one's place.
+    var onDocumentReplaced: (() -> Void)?
+    private var isReplacingDocument = false
     @Published public var selection = CanvasSelection() {
         didSet {
             // The outline selects every annotation through `labelIDs`; net labels live in `netLabelIDs`.
@@ -94,6 +103,8 @@ public final class StudioViewModel: ObservableObject {
     @Published public var showTemplatesSheet: Bool = false
     @Published public var showCreateICSheet: Bool = false
     @Published public var showCommandPalette: Bool = false
+    /// The `?` shortcut overlay.
+    @Published public var showCheatSheet: Bool = false
     @Published public var commandPaletteMode: CommandPaletteMode = .all
     @Published public private(set) var recentComponentIDs: [String] = []
     @Published public var showEngineeringSheet: Bool = false
@@ -432,6 +443,9 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool = true) {
+        var updated = updated
+        // An edit built from an older copy is still the same circuit to live sync.
+        if updated.id == nil { updated.id = document.id }
         guard updated != document else { return }
         if recordUndo {
             commitUndoGroup()
@@ -441,6 +455,41 @@ public final class StudioViewModel: ObservableObject {
             pendingUndoSnapshot = document
         }
         document = updated
+        documentDidChange()
+    }
+
+    // MARK: - Live Sync
+
+    /// Gives the open circuit its sync identity without making it look edited.
+    func adoptSyncIdentity(_ id: UUID) {
+        guard document.id != id else { return }
+        savedDocument?.id = id
+        pendingUndoSnapshot?.id = id
+        history.rewrite(current: document) { var copy = $0; copy.id = id; return copy }
+        document.id = id
+    }
+
+    /// Takes a document holding another device's edits.
+    ///
+    /// Undo stays snapshot based, so those edits are first replayed onto every undo and redo
+    /// snapshot. Undo then only reverts what was done here; anything the other device added,
+    /// changed or removed keeps the other device's version. Steps that end up changing nothing
+    /// are dropped.
+    func applyRemoteDocument(_ merged: CircuitDocument) {
+        let before = document
+        guard merged != before else { return }
+        pendingUndoSnapshot = pendingUndoSnapshot?.rebasing(from: before, to: merged)
+        history.rewrite(current: merged) { $0.rebasing(from: before, to: merged) }
+        document = merged
+        pruneSelection()
+        documentDidChange()
+    }
+
+    /// Takes sync's tidied form of an edit made here, leaving history alone.
+    func applySyncNormalization(_ merged: CircuitDocument) {
+        guard merged != document else { return }
+        document = merged
+        pruneSelection()
         documentDidChange()
     }
 
@@ -692,6 +741,13 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Net Labels
 
     /// Adds a net label at `position`, or else in the middle of the visible canvas, and selects it.
+    /// Adds a label that reads out a live expression while simulating, then asks for the expression.
+    public func addEquationBlock() {
+        addLabel(text: "= V(OUT) / V(IN)")
+        guard let id = singleSelectedLabel?.id else { return }
+        DispatchQueue.main.async { [weak self] in self?.promptForLabelText(id: id) }
+    }
+
     public func addNetLabel(name: String? = nil, at position: GridPoint? = nil) {
         var target = position
             ?? canvasController.canvasView?.visibleCenterGridPoint
@@ -1510,7 +1566,9 @@ public final class StudioViewModel: ObservableObject {
     func replaceDocument(_ newDocument: CircuitDocument, url: URL?, isSaved: Bool = true) {
         pendingUndoSnapshot = nil
         pendingUndoKey = nil
+        isReplacingDocument = true
         document = newDocument
+        isReplacingDocument = false
         savedDocument = isSaved ? newDocument : nil
         currentFileURL = url
         isRenamed = false
@@ -1523,6 +1581,7 @@ public final class StudioViewModel: ObservableObject {
         updateHistoryFlags()
         resetEngine()
         refreshReadings()
+        onDocumentReplaced?()
     }
 
     func scheduleZoomToFit() {
@@ -1691,6 +1750,13 @@ public final class StudioViewModel: ObservableObject {
         panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).breadboard"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        // A copy is a separate circuit: it must not keep syncing with the original.
+        if let old = currentFileURL, old.standardizedFileURL != url.standardizedFileURL, document.id != nil {
+            adoptSyncIdentity(UUID())
+            writeDocument(to: url)
+            onDocumentReplaced?()
+            return
+        }
         writeDocument(to: url)
     }
 
@@ -1881,6 +1947,9 @@ public final class StudioViewModel: ObservableObject {
         }
         callbacks.onProbe = { [weak self] quantity in
             self?.addProbeChannel(quantity)
+        }
+        callbacks.onToggleCheatSheet = { [weak self] in
+            self?.showCheatSheet.toggle()
         }
         callbacks.onRepeatPlacement = { [weak self] in
             self?.repeatLastPlacement()

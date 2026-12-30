@@ -55,7 +55,7 @@ let package = Package(
         .executableTarget(
             name: "BreadboardStudioApp",
             dependencies: [
-                "CircuitCore", "CircuitEngine", "CircuitCanvas",
+                "CircuitCore", "CircuitEngine", "CircuitCanvas", "CircuitSync",
                 .product(name: "SFGiant", package: "sf-giant"),
                 .product(name: "Haze", package: "Haze"),
                 .product(name: "Luminare", package: "Luminare")
@@ -122,7 +122,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CircuitEngineTests",
-            dependencies: ["CircuitCore", "CircuitEngine", "BreadboardStudioApp", "BreadboardStudioMCP"],
+            dependencies: ["CircuitCore", "CircuitEngine", "CircuitSync", "BreadboardStudioApp", "BreadboardStudioMCP"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

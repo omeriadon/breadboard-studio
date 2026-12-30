@@ -25,6 +25,7 @@ public final class CircuitCanvasNSView: NSView {
     public var document: CircuitDocument = CircuitDocument() {
         didSet {
             autoRouteCache = nil
+            equationNets = nil
             rebuildConnectedEndpointCache()
             recomputeHoveredNet()
             needsDisplay = true
@@ -252,6 +253,8 @@ public final class CircuitCanvasNSView: NSView {
     /// A wire pressed in Select mode while simulating; plotted if released without dragging.
     private var pendingWireProbe: (wireID: UUID, startView: CGPoint)?
     private var snapshotRing = SnapshotRing(capacity: 96)
+    /// Nets for equation blocks, rebuilt only after the document changes.
+    private var equationNets: [ElectricalNet]?
     private var hoverQuantity: ProbeQuantity?
     private var dragMode: DragMode = .none
     private var didRecordUndoForDrag = false
@@ -839,6 +842,7 @@ public final class CircuitCanvasNSView: NSView {
         }
 
         // 3b. Standalone canvas labels
+        let equations = equationContext()
         for label in document.labels {
             let isFreeMoving = freeDragOffset != .zero && movingLabelIDs.contains(label.id)
             ctx.saveGState()
@@ -848,12 +852,23 @@ public final class CircuitCanvasNSView: NSView {
             if isDragOverSidebar && movingLabelIDs.contains(label.id) {
                 ctx.setAlpha(0.55)
             }
-            ComponentRenderer.drawCanvasLabel(
-                label,
-                isSelected: effectiveSelection.labelIDs.contains(label.id),
-                theme: theme,
-                in: ctx
-            )
+            if let equations, let expression = EquationEvaluator.expression(inLabel: label.text) {
+                ComponentRenderer.drawEquationCard(
+                    label,
+                    expression: expression,
+                    result: EquationEvaluator.evaluate(expression, context: equations),
+                    isSelected: effectiveSelection.labelIDs.contains(label.id),
+                    theme: theme,
+                    in: ctx
+                )
+            } else {
+                ComponentRenderer.drawCanvasLabel(
+                    label,
+                    isSelected: effectiveSelection.labelIDs.contains(label.id),
+                    theme: theme,
+                    in: ctx
+                )
+            }
             ctx.restoreGState()
         }
 
@@ -1007,6 +1022,7 @@ public final class CircuitCanvasNSView: NSView {
 
         // 8. Canvas Mini-Map (screen coordinates, crisp bottom-right overlay)
         drawMiniMap(in: ctx, theme: theme)
+        if showVoltage { drawVoltageLegend(in: ctx, theme: theme) }
 
         // 9. Status pill in screen coordinates (always crisp at any zoom)
         if isDragOverSidebar {
@@ -1817,6 +1833,22 @@ public final class CircuitCanvasNSView: NSView {
             callbacks.onCancelUndoGroup?()
         }
         needsDisplay = true
+    }
+
+    /// The heat-map scale, beside the mini-map. Its range covers the recent samples, so an AC
+    /// signal does not make the numbers flicker.
+    private func drawVoltageLegend(in ctx: CGContext, theme: CanvasTheme) {
+        guard !snapshot.nodeVoltages.isEmpty else { return }
+        let size = VoltageLegend.size
+        let trailing = miniMapRect().map { $0.minX - 10 } ?? bounds.maxX - rightSidebarInset - 14
+        let rect = CGRect(
+            x: trailing - size.width, y: bounds.maxY - 50 - bottomPanelInset - size.height,
+            width: size.width, height: size.height
+        )
+        guard rect.minX >= leftSidebarInset + 8, rect.minY >= bounds.minY + 8 else { return }
+        let samples = snapshotRing.snapshots.isEmpty ? [snapshot] : snapshotRing.snapshots
+        let range = VoltageLegend.range(for: samples.lazy.flatMap(\.nodeVoltages.values))
+        VoltageLegend.draw(range: range, in: rect, theme: theme, ctx: ctx)
     }
 
     private func drawCancelDragPill(in ctx: CGContext, theme: CanvasTheme) {
@@ -2712,7 +2744,27 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func hitTestCanvasLabel(worldPoint: CGPoint) -> CanvasLabel? {
-        document.labels.reversed().first { ComponentRenderer.canvasLabelWorldRect($0).contains(worldPoint) }
+        let equations = equationContext()
+        return document.labels.reversed().first { labelWorldRect($0, equations: equations).contains(worldPoint) }
+    }
+
+    /// Present only while simulating a document that has equation blocks.
+    private func equationContext() -> CircuitEquationContext? {
+        guard isSimulationActive,
+              document.labels.contains(where: { EquationEvaluator.expression(inLabel: $0.text) != nil })
+        else { return nil }
+        let nets = equationNets ?? CircuitSimulator.electricalNets(document: document)
+        equationNets = nets
+        return CircuitEquationContext(document: document, nets: nets, snapshot: snapshot)
+    }
+
+    private func labelWorldRect(_ label: CanvasLabel, equations: CircuitEquationContext?) -> CGRect {
+        guard let equations, let expression = EquationEvaluator.expression(inLabel: label.text) else {
+            return ComponentRenderer.canvasLabelWorldRect(label)
+        }
+        return ComponentRenderer.equationCardWorldRect(
+            label, expression: expression, result: EquationEvaluator.evaluate(expression, context: equations)
+        )
     }
 
     private func hitTestNetLabel(worldPoint: CGPoint) -> NetLabel? {
@@ -2827,7 +2879,8 @@ public final class CircuitCanvasNSView: NSView {
         for bus in document.wireBuses where bus.collapsed && busIntersects(bus, rect) {
             result.wireIDs.formUnion(bus.wireIDs)
         }
-        for label in document.labels where rect.intersects(ComponentRenderer.canvasLabelWorldRect(label)) {
+        let equations = equationContext()
+        for label in document.labels where rect.intersects(labelWorldRect(label, equations: equations)) {
             result.labelIDs.insert(label.id)
         }
         for label in document.netLabels where rect.intersects(ComponentRenderer.netLabelWorldRect(label)) {
@@ -4193,6 +4246,10 @@ public final class CircuitCanvasNSView: NSView {
                 || event.modifierFlags.contains(.control)
                 || event.modifierFlags.contains(.option)
             if !hasModifiers {
+                if event.characters == "?" {
+                    callbacks.onToggleCheatSheet?()
+                    return
+                }
                 switch chars {
                 case "f" where wiringStart != nil:
                     wiringFlipElbow.toggle()

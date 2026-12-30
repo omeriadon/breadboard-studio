@@ -251,6 +251,12 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Bundle / Unbundle Bus", "rectangle.compress.vertical", "⌘B", keywords: "signal bundle group wires") {
                 viewModel.toggleBundleSelection()
             },
+            action("Add Equation Block", "function", keywords: "math formula live readout gain db insert") {
+                viewModel.addEquationBlock()
+            },
+            action("Shortcut Cheat Sheet", "keyboard", "?", keywords: "hotkeys keys help") {
+                viewModel.showCheatSheet = true
+            },
             action("Flip Horizontal", "arrow.left.and.right", "X", keywords: "mirror") {
                 viewModel.flipSelected(horizontal: true)
             },

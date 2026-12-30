@@ -53,7 +53,8 @@ struct IntegrationTests {
         defer { try? FileManager.default.removeItem(at: file) }
 
         let first = StudioViewModel()
-        let controller = StudioWindowController(viewModel: first) {}
+        // Nothing from a test run goes on the local network.
+        let controller = StudioWindowController(viewModel: first, liveSync: LiveSyncManager(isEnabled: false)) {}
         let root = try #require(controller.window?.contentView)
 
         // A lone blank tab is replaced rather than joined.
