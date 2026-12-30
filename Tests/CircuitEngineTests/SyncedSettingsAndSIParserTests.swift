@@ -116,6 +116,158 @@ struct SyncedSettingsAndSIParserTests {
         #expect(store.string(forKey: "studio.theme") == "dark")
     }
 
+    // MARK: - Local Overrides
+
+    @MainActor
+    private func withStore(
+        _ body: (UserDefaults, MockCloudKeyValueBacking, SyncedSettingsStore) throws -> Void
+    ) rethrows {
+        let suiteName = "test.override.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let cloud = MockCloudKeyValueBacking()
+        try body(defaults, cloud, SyncedSettingsStore(defaults: defaults, cloud: cloud, observeSystemStore: false))
+    }
+
+    @Test("An overridden key keeps local writes and removals off iCloud")
+    @MainActor
+    func overrideStopsPushing() {
+        withStore { defaults, cloud, store in
+            store.set("dark", forKey: "studio.theme")
+            store.setLocalOverride(true, forKey: "studio.theme")
+            #expect(store.isLocallyOverridden("studio.theme"))
+
+            store.set("light", forKey: "studio.theme")
+            #expect(defaults.string(forKey: "studio.theme") == "light")
+            #expect(cloud.storage["studio.theme"] as? String == "dark")
+
+            store.removeObject(forKey: "studio.theme")
+            #expect(cloud.storage["studio.theme"] as? String == "dark")
+            // Reading an unset overridden key must not adopt the iCloud value.
+            #expect(store.object(forKey: "studio.theme") == nil)
+        }
+    }
+
+    @Test("Enabling an override snapshots the current iCloud value")
+    @MainActor
+    func overrideSnapshotsValue() {
+        withStore { defaults, cloud, store in
+            cloud.storage["studio.majorGridInterval"] = 8
+            store.setLocalOverride(true, forKey: "studio.majorGridInterval")
+            #expect(defaults.integer(forKey: "studio.majorGridInterval") == 8)
+        }
+    }
+
+    @Test("Remote changes skip overridden keys but still apply to the others, including at launch")
+    @MainActor
+    func overrideIgnoresRemoteChanges() {
+        withStore { defaults, cloud, store in
+            let settings = StudioSettings(defaults: defaults, syncedStore: store)
+            settings.showMiniMap = true
+            settings.majorGridInterval = 5
+            settings.setLocalOverride(true, for: .showMiniMap)
+
+            cloud.storage["studio.showMiniMap"] = false
+            cloud.storage["studio.majorGridInterval"] = 10
+            let applied = store.pullRemoteChanges(changedKeys: nil)
+
+            #expect(!applied.contains("studio.showMiniMap"))
+            #expect(settings.showMiniMap == true)
+            #expect(settings.majorGridInterval == 10)
+
+            let relaunched = SyncedSettingsStore(defaults: defaults, cloud: cloud, observeSystemStore: false)
+            #expect(relaunched.overriddenKeys == ["studio.showMiniMap"])
+            #expect(defaults.bool(forKey: "studio.showMiniMap") == true)
+        }
+    }
+
+    @Test("Disabling an override restores the iCloud value and reloads settings live")
+    @MainActor
+    func disablingOverrideRestoresRemote() {
+        withStore { defaults, cloud, store in
+            let settings = StudioSettings(defaults: defaults, syncedStore: store)
+            settings.theme = .dark
+            settings.setLocalOverride(true, for: .theme)
+            settings.theme = .light
+
+            settings.setLocalOverride(false, for: .theme)
+            #expect(!store.isLocallyOverridden("studio.theme"))
+            #expect(settings.theme == .dark)
+            #expect(cloud.storage["studio.theme"] as? String == "dark")
+
+            settings.theme = .system
+            #expect(cloud.storage["studio.theme"] as? String == "system")
+        }
+    }
+
+    @Test("Disabling an override with no iCloud value keeps the local one")
+    @MainActor
+    func disablingOverrideWithoutRemote() {
+        withStore { defaults, cloud, store in
+            store.setLocalOverride(true, forKey: "studio.theme")
+            store.set("light", forKey: "studio.theme")
+            store.setLocalOverride(false, forKey: "studio.theme")
+            #expect(defaults.string(forKey: "studio.theme") == "light")
+            #expect(cloud.storage["studio.theme"] == nil)
+        }
+    }
+
+    @Test("resetAllLocalOverrides clears every override and restores iCloud values")
+    @MainActor
+    func resetAllOverrides() {
+        withStore { defaults, cloud, store in
+            let settings = StudioSettings(defaults: defaults, syncedStore: store)
+            settings.showFullCrosshair = true
+            store.set("full", forKey: SyncedSettingsStore.crosshairModeKey)
+            settings.wireThickness = 2.0
+            settings.setLocalOverride(true, for: .crosshairStyle)
+            settings.setLocalOverride(true, for: .wireThickness)
+            #expect(settings.overriddenSettingCount == 2)
+
+            settings.showFullCrosshair = false
+            store.set("off", forKey: SyncedSettingsStore.crosshairModeKey)
+            settings.wireThickness = 4.0
+
+            settings.resetAllLocalOverrides()
+            #expect(store.overriddenKeys.isEmpty)
+            #expect(settings.overriddenSettingCount == 0)
+            #expect(settings.showFullCrosshair == true)
+            #expect(store.string(forKey: SyncedSettingsStore.crosshairModeKey) == "full")
+            #expect(settings.wireThickness == 2.0)
+        }
+    }
+
+    @Test("The override set persists on this device, never reaches iCloud, and survives Reset to Defaults")
+    @MainActor
+    func overrideSetStaysLocal() {
+        withStore { defaults, cloud, store in
+            let settings = StudioSettings(defaults: defaults, syncedStore: store)
+            settings.theme = .dark
+            settings.setLocalOverride(true, for: .theme)
+            store.setLocalOverride(true, forKey: "studio.leftWidth")
+
+            #expect(defaults.stringArray(forKey: SyncedSettingsStore.localOverrideKeysKey) == ["studio.theme"])
+            #expect(cloud.storage[SyncedSettingsStore.localOverrideKeysKey] == nil)
+            #expect(!SyncedSettingsStore.isSyncedKey(SyncedSettingsStore.localOverrideKeysKey))
+
+            settings.resetToDefaults()
+            #expect(settings.theme == .system)
+            #expect(cloud.storage["studio.theme"] as? String == "dark")
+            #expect(store.overriddenKeys == ["studio.theme"])
+            #expect(defaults.stringArray(forKey: SyncedSettingsStore.localOverrideKeysKey) == ["studio.theme"])
+        }
+    }
+
+    @Test("Every overridable setting maps to synced keys, and every used key is overridable")
+    @MainActor
+    func syncedSettingKeyCoverage() {
+        let keys = SyncedSetting.allCases.flatMap(\.keys)
+        #expect(keys.allSatisfy(SyncedSettingsStore.isSyncedKey))
+        // These two are synced but never read by the app.
+        let unused: Set = ["studio.wireRoutingStyle", "studio.allowFreeFormPlacement"]
+        #expect(Set(keys) == SyncedSettingsStore.syncedKeys.subtracting(unused))
+    }
+
     // MARK: - SIValueParser
 
     @Test("SIValueParser parses standard engineering units and shorthand")

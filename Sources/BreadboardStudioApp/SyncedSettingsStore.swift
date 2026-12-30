@@ -28,6 +28,8 @@ private final class SystemUbiquitousKeyValueBacking: CloudKeyValueBacking {
 /// Syncs user preferences between `UserDefaults` and `NSUbiquitousKeyValueStore` (iCloud KVS)
 /// while keeping machine-local settings (CLI paths, window frames, sidebar widths) local-only.
 ///
+/// Any synced key can be overridden on this device: it then neither pushes to nor pulls from iCloud.
+///
 /// Gracefully degrades on ad-hoc / unentitled builds without crashing or spamming console logs.
 @MainActor
 public final class SyncedSettingsStore: ObservableObject {
@@ -37,6 +39,8 @@ public final class SyncedSettingsStore: ObservableObject {
 
     public static let favoriteComponentIDsKey = "studio.favoriteComponentIDs"
     public static let crosshairModeKey = "studio.crosshairMode"
+    /// Which synced keys are overridden on this device. Never written to iCloud.
+    public static let localOverrideKeysKey = "studio.localOverrideKeys"
 
     /// Keys that sync across Macs and future iPads via iCloud Key-Value Storage.
     /// Machine-local settings (`studio.leftWidth`, `studio.rightWidth`, CLI paths, window frames)
@@ -90,6 +94,7 @@ public final class SyncedSettingsStore: ObservableObject {
     public static let localOnlyKeys: Set<String> = [
         "studio.leftWidth",
         "studio.rightWidth",
+        "studio.localOverrideKeys",
     ]
 
     public enum SyncStatus: Equatable, Sendable {
@@ -113,6 +118,7 @@ public final class SyncedSettingsStore: ObservableObject {
 
     @Published public private(set) var status: SyncStatus
     @Published public private(set) var favoriteComponentIDs: [String] = []
+    @Published public private(set) var overriddenKeys: Set<String> = []
 
     private let defaults: UserDefaults
     private let cloud: (any CloudKeyValueBacking)?
@@ -124,6 +130,9 @@ public final class SyncedSettingsStore: ObservableObject {
         observeSystemStore: Bool = true
     ) {
         self.defaults = defaults
+        // Loaded before the first pull so launch never clobbers an overridden value.
+        self.overriddenKeys = Set(defaults.stringArray(forKey: Self.localOverrideKeysKey) ?? [])
+            .filter(Self.isSyncedKey)
 
         if let cloud {
             self.cloud = cloud
@@ -190,7 +199,7 @@ public final class SyncedSettingsStore: ObservableObject {
         if let local = defaults.object(forKey: key) {
             return local
         }
-        if Self.isSyncedKey(key), let remote = cloud?.object(forKey: key) {
+        if syncs(key), let remote = cloud?.object(forKey: key) {
             defaults.set(remote, forKey: key)
             return remote
         }
@@ -208,7 +217,7 @@ public final class SyncedSettingsStore: ObservableObject {
             defaults.removeObject(forKey: key)
         }
 
-        if Self.isSyncedKey(key), let cloud {
+        if syncs(key), let cloud {
             if let value {
                 cloud.set(value, forKey: key)
             } else {
@@ -224,13 +233,58 @@ public final class SyncedSettingsStore: ObservableObject {
 
     public func removeObject(forKey key: String) {
         defaults.removeObject(forKey: key)
-        if Self.isSyncedKey(key), let cloud {
+        if syncs(key), let cloud {
             cloud.removeObject(forKey: key)
             cloud.synchronize()
         }
         if key == Self.favoriteComponentIDsKey {
             favoriteComponentIDs = []
         }
+    }
+
+    /// Whether reads and writes of `key` currently go through iCloud.
+    private func syncs(_ key: String) -> Bool {
+        Self.isSyncedKey(key) && !overriddenKeys.contains(key)
+    }
+
+    // MARK: - Local Overrides
+
+    public func isLocallyOverridden(_ key: String) -> Bool {
+        overriddenKeys.contains(key)
+    }
+
+    /// Turning an override on keeps the current value on this device. Turning it off
+    /// restores the iCloud value, if there is one, and posts the remote-change notification.
+    public func setLocalOverride(_ overridden: Bool, forKey key: String) {
+        setLocalOverride(overridden, forKeys: [key])
+    }
+
+    /// Changes several keys before notifying once, so listeners never see half of a setting.
+    public func setLocalOverride(_ overridden: Bool, forKeys keys: some Sequence<String>) {
+        let changed = keys.filter { Self.isSyncedKey($0) && overriddenKeys.contains($0) != overridden }
+        guard !changed.isEmpty else { return }
+
+        if overridden {
+            // Reading adopts the iCloud value when nothing is stored locally yet.
+            for key in changed { _ = object(forKey: key) }
+            overriddenKeys.formUnion(changed)
+        } else {
+            overriddenKeys.subtract(changed)
+        }
+
+        if overriddenKeys.isEmpty {
+            defaults.removeObject(forKey: Self.localOverrideKeysKey)
+        } else {
+            defaults.set(overriddenKeys.sorted(), forKey: Self.localOverrideKeysKey)
+        }
+
+        if !overridden {
+            pullRemoteChanges(changedKeys: changed)
+        }
+    }
+
+    public func resetAllLocalOverrides() {
+        setLocalOverride(false, forKeys: overriddenKeys)
     }
 
     // MARK: - Favorites
@@ -267,7 +321,7 @@ public final class SyncedSettingsStore: ObservableObject {
         let keysToCheck = changedKeys.map { $0.filter(Self.isSyncedKey) } ?? Array(Self.syncedKeys)
         var applied: [String] = []
 
-        for key in keysToCheck where Self.isSyncedKey(key) {
+        for key in keysToCheck where syncs(key) {
             guard let remoteValue = cloud.object(forKey: key) else { continue }
             defaults.set(remoteValue, forKey: key)
             applied.append(key)
