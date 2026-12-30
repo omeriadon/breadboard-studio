@@ -56,6 +56,10 @@ struct DevelopmentBoardModel: ComponentSimulationModel {
         pins(d, .ground).first
     }
 
+    func nextEvent(_ c: StampContext, after time: Double) -> Double? {
+        BoardScriptEngine.nextEvent(c, pins: pins(c.descriptor, .gpio), after: time)
+    }
+
     func stamp(_ c: inout StampContext) {
         guard let ground = pins(c.descriptor, .ground).first else {
             return
@@ -190,7 +194,11 @@ struct ServoModel: ComponentSimulationModel {
         t.isActive = supply >= Self.minimumSupply
         // An unpowered or undriven servo holds its last position.
         if t.isActive && c.isConnected("signal") {
-            let level = min(max(c.voltage("signal", "gnd") / supply, 0), 1)
+            let instant = min(max(c.voltage("signal", "gnd") / supply, 0), 1)
+            // A 20 ms low-pass turns a PWM signal into the level the motor follows.
+            let last = c.state["level"] ?? instant
+            let level = c.isDC ? instant : last + (instant - last) * (1 - exp(-c.dt / 0.02))
+            c.state["level"] = level
             c.state["angle"] = level * c.double("maxAngle", 180)
         }
         t.servoAngle = c.state["angle"] ?? 0
@@ -236,26 +244,33 @@ struct LogicGateModel: ComponentSimulationModel {
     let gates: [LogicGate]
     private static let minimumSupply = 2.0
     private static let outputResistance = 50.0
+    var propagationDelay: Double? { 8e-9 }
 
     func stamp(_ c: inout StampContext) {
-        let supply = c.voltage("vcc", "gnd")
-        guard supply >= Self.minimumSupply else {
+        guard c.voltage("vcc", "gnd") >= Self.minimumSupply else {
             return
         }
-        var hasChanged = false
+        for gate in gates {
+            let isHigh = c.state[gate.output] == 1
+            c.resistor(gate.output, isHigh ? "vcc" : "gnd", Self.outputResistance)
+        }
+    }
+
+    func postSolve(_ c: inout StampContext) -> Bool {
+        let supply = c.voltage("vcc", "gnd")
+        guard supply >= Self.minimumSupply else {
+            return false
+        }
+        // One gate flips per delta cycle, so cross-coupled gates settle into a latch.
         for gate in gates {
             let inputs = gate.inputs.map { c.voltage($0, "gnd") > supply / 2 }
             let wanted = operation.output(inputs) ? 1.0 : 0.0
-            var level = c.state[gate.output] ?? 0
-            // One gate flips per iteration, so cross-coupled gates settle into a latch.
-            if wanted != level && !hasChanged {
-                level = wanted
-                c.state[gate.output] = level
-                hasChanged = true
-                c.requireIteration()
+            if wanted != (c.state[gate.output] ?? 0) {
+                c.state[gate.output] = wanted
+                return true
             }
-            c.source(gate.output, "gnd", volts: level * supply, ohms: Self.outputResistance)
         }
+        return false
     }
 
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {

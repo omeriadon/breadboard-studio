@@ -9,7 +9,8 @@ enum BuiltInSimulationModels {
         DiodeModel(modelID: "diode"), DiodeModel(modelID: "zener_diode"), DiodeModel(modelID: "led"),
         RGBLEDModel(), SevenSegmentModel(),
         SwitchModel(), SPDTSwitchModel(), DIPSwitchModel(),
-        BJTModel(isPNP: false), BJTModel(isPNP: true), MOSFETModel(), OpAmpModel(), Timer555Model(),
+        BJTModel(isPNP: false), BJTModel(isPNP: true), MOSFETModel(isPChannel: false), MOSFETModel(isPChannel: true),
+        OpAmpModel(), Timer555Model(),
         RaspberryPiModel(modelID: "raspberry_pi"), RaspberryPiModel(modelID: "raspberry_pi_pico"),
         LoadModel(modelID: "buzzer"), LoadModel(modelID: "dc_motor"),
         MeterModel(modelID: "voltmeter", ohms: 10e6), MeterModel(modelID: "ammeter", ohms: 0.001),
@@ -27,57 +28,6 @@ private func twoTerminal(_ c: StampContext, _ a: String, _ b: String) -> Compone
     let v = c.voltage(a, b)
     let i = c.pinCurrent(a)
     return ComponentTelemetry(voltageDrop: v, current: i, power: abs(v * i), isActive: abs(i) > 1e-6)
-}
-
-// MARK: - Junction helper
-
-/// Smooth diode: exponential knee blending into a linear on-resistance, so that `i(Vf) ≈ 20 mA`.
-struct Junction {
-    var forward: Double
-    var onResistance = 5.0
-    var breakdown: Double?
-    /// Voltage scale of the exponential knee: smaller turns on more sharply.
-    var width = 0.03
-
-    private static let leakage = 1e-9
-
-    private var knee: Double { forward - 0.02 * onResistance }
-
-    private func branch(_ excess: Double) -> (i: Double, g: Double) {
-        let x = excess / width
-        let softplus = x > 40 ? x : log1p(exp(x))
-        let logistic = 1 / (1 + exp(-x))
-        return (width * softplus / onResistance, logistic / onResistance)
-    }
-
-    func evaluate(_ v: Double) -> (i: Double, g: Double) {
-        var result = branch(v - knee)
-        result.i += Self.leakage * v
-        result.g += Self.leakage
-        if let breakdown {
-            let reverse = branch(-v - (breakdown - 0.02 * onResistance))
-            result.i -= reverse.i
-            result.g += reverse.g
-        }
-        return result
-    }
-
-    /// Stamps the linearised junction between anode and cathode, returning the linearisation point.
-    @discardableResult
-    func stamp(_ c: inout StampContext, _ anode: String, _ cathode: String, key: String) -> (v: Double, i: Double, g: Double) {
-        let target = c.voltage(anode, cathode)
-        let previous = c.state[key] ?? 0
-        var v = target
-        // Damp steps that jump from the flat region far past a knee.
-        if v > knee + 0.1 && previous < knee { v = knee + 0.1 }
-        if let breakdown, v < -breakdown - 0.1, previous > -breakdown { v = -breakdown - 0.1 }
-        if abs(v - target) > 1e-6 || abs(v - previous) > 1e-4 { c.requireIteration() }
-        c.state[key] = v
-        let e = evaluate(v)
-        c.conductance(anode, cathode, e.g)
-        c.current(from: anode, to: cathode, e.i - e.g * v)
-        return (v, e.i, e.g)
-    }
 }
 
 // MARK: - Sources
@@ -118,6 +68,22 @@ struct FunctionGeneratorModel: ComponentSimulationModel {
     let modelID = "function_generator"
     var isPowerSource: Bool { true }
     func referencePinID(_ descriptor: ComponentDescriptor) -> String? { "neg" }
+
+    func maximumStep(_ c: StampContext) -> Double? {
+        let frequency = c.double("frequency", 2)
+        guard frequency > 0, c.double("amplitude", 5) != 0 else {
+            return nil
+        }
+        return 1 / (frequency * 64)
+    }
+
+    func nextEvent(_ c: StampContext, after time: Double) -> Double? {
+        let frequency = c.double("frequency", 2)
+        guard frequency > 0, c.string("waveform", "Sine") == "Square" else {
+            return nil
+        }
+        return PeriodicEdges.next(after: time, frequency: frequency, duty: 0.5)
+    }
 
     func stamp(_ c: inout StampContext) {
         let amplitude = c.double("amplitude", 5)
@@ -173,33 +139,47 @@ struct CapacitorModel: ComponentSimulationModel {
     private func pins(_ c: StampContext) -> (String, String) {
         c.component.typeID == "capacitor_electrolytic" ? ("pos", "neg") : ("a", "b")
     }
+    func integratedStates(_ context: StampContext) -> [String] { ["v"] }
     func stamp(_ c: inout StampContext) {
         guard !c.isDC else { return }
         let (a, b) = pins(c)
-        let g = c.double("capacitance", 1e-4) / c.dt
+        let g = (c.isTrapezoidal ? 2 : 1) * c.double("capacitance", 1e-4) / c.dt
+        let history = g * (c.state["v"] ?? 0) + (c.isTrapezoidal ? c.state["i"] ?? 0 : 0)
         c.conductance(a, b, g)
-        c.current(from: b, to: a, g * (c.state["v"] ?? 0))
+        c.current(from: b, to: a, history)
     }
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
         let (a, b) = pins(c)
         let t = twoTerminal(c, a, b)
         c.state["v"] = t.voltageDrop
+        c.state["i"] = t.current
         return t
     }
 }
 
 struct InductorModel: ComponentSimulationModel {
     let modelID = "inductor"
+    func integratedStates(_ context: StampContext) -> [String] { ["i"] }
     func stamp(_ c: inout StampContext) {
         let r = max(c.double("seriesResistance", 1), 1e-3)
-        let reactance = c.isDC ? 0 : c.double("inductance", 0.01) / c.dt
+        guard !c.isDC else {
+            c.conductance("a", "b", 1 / r)
+            return
+        }
+        let reactance = (c.isTrapezoidal ? 2 : 1) * c.double("inductance", 0.01) / c.dt
         let g = 1 / (r + reactance)
+        let previous = c.state["i"] ?? 0
+        var history = reactance * previous
+        if c.isTrapezoidal {
+            history += (c.state["v"] ?? 0) - r * previous
+        }
         c.conductance("a", "b", g)
-        c.current(from: "a", to: "b", g * reactance * (c.state["i"] ?? 0))
+        c.current(from: "a", to: "b", g * history)
     }
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
         let t = twoTerminal(c, "a", "b")
         c.state["i"] = t.current
+        c.state["v"] = t.voltageDrop
         return t
     }
 }
@@ -237,7 +217,10 @@ struct DiodeModel: ComponentSimulationModel {
     private func junction(_ c: StampContext) -> Junction {
         Junction(
             forward: c.double("forwardVoltage", modelID == "led" ? 2.0 : 0.7),
-            breakdown: modelID == "zener_diode" ? c.double("zenerVoltage", 5.1) : nil
+            onResistance: c.double("seriesResistance", 1),
+            breakdown: modelID == "zener_diode" ? c.double("zenerVoltage", 5.1) : nil,
+            saturation: c.double("saturationCurrent", 0) > 0 ? c.double("saturationCurrent", 0) : nil,
+            emission: c.double("emission", 0)
         )
     }
 
@@ -357,91 +340,6 @@ struct DIPSwitchModel: ComponentSimulationModel {
 
 // MARK: - Transistors & ICs
 
-struct BJTModel: ComponentSimulationModel {
-    let isPNP: Bool
-    var modelID: String { isPNP ? "pnp_bjt" : "npn_bjt" }
-
-    private static let saturationVoltage = 0.2
-    private static let saturationConductance = 1.0
-
-    /// (collector-current from, to) for the device polarity.
-    private var path: (high: String, low: String) {
-        isPNP ? ("emitter", "collector") : ("collector", "emitter")
-    }
-    private var junctionPins: (anode: String, cathode: String) {
-        isPNP ? ("emitter", "base") : ("base", "emitter")
-    }
-
-    func stamp(_ c: inout StampContext) {
-        let beta = c.double("beta", 100)
-        let (anode, cathode) = junctionPins
-        let (high, low) = path
-        // Knee at 0.65 V, sharp enough that 0.4 V draws well under a nanoamp of base current.
-        let be = Junction(forward: 0.7, onResistance: 2.5, width: 0.015).stamp(&c, anode, cathode, key: "vbe")
-        let demand = beta * be.i
-        let vce = c.voltage(high, low)
-        let available = (vce - Self.saturationVoltage) * Self.saturationConductance
-        let saturated = demand > 1e-7 && available < demand
-
-        if (c.state["sat"] == 1) != saturated { c.requireIteration() }
-        c.state["sat"] = saturated ? 1 : 0
-
-        if saturated {
-            let g = Self.saturationConductance
-            c.conductance(high, low, g)
-            c.current(from: high, to: low, -g * Self.saturationVoltage)
-        } else {
-            let gm = beta * be.g
-            c.transconductance(from: high, to: low, control: anode, cathode, gm)
-            c.current(from: high, to: low, demand - gm * be.v)
-        }
-    }
-
-    func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
-        let (high, low) = path
-        // Collector current: everything entering the collector.
-        let ic = abs(c.pinCurrent("collector"))
-        let ib = abs(c.pinCurrent("base"))
-        let v = c.voltage(high, low)
-        var t = ComponentTelemetry(voltageDrop: c.voltage("collector", "emitter"), current: ic)
-        t.power = abs(v * ic) + abs(c.voltage("base", "emitter") * ib)
-        t.isActive = ic > 1e-4
-        t.isOvercurrent = ic > 0.8
-        return t
-    }
-}
-
-struct MOSFETModel: ComponentSimulationModel {
-    let modelID = "n_mosfet"
-    private static let offConductance = 1e-8
-
-    func stamp(_ c: inout StampContext) {
-        let vth = c.double("vThreshold", 2)
-        let on = 1 / max(c.double("rdsOn", 0.2), 1e-3)
-        let target = c.voltage("gate", "source")
-        let previous = c.state["vgs"] ?? target
-        let vgs = previous + min(max(target - previous, -0.5), 0.5)
-        if abs(vgs - target) > 1e-6 { c.requireIteration() }
-        c.state["vgs"] = vgs
-
-        // Smoothstep from off (at Vth) to fully on (1 V above Vth).
-        let x = clamp01(vgs - vth)
-        let g = Self.offConductance + (on - Self.offConductance) * x * x * (3 - 2 * x)
-        let slope = (on - Self.offConductance) * 6 * x * (1 - x)
-        let vds = c.voltage("drain", "source")
-        let gm = slope * vds
-        c.conductance("drain", "source", g)
-        c.transconductance(from: "drain", to: "source", control: "gate", "source", gm)
-        c.current(from: "drain", to: "source", -gm * vgs)
-    }
-
-    func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
-        var t = twoTerminal(c, "drain", "source")
-        t.isActive = c.voltage("gate", "source") > c.double("vThreshold", 2)
-        return t
-    }
-}
-
 struct OpAmpModel: ComponentSimulationModel {
     let modelID = "op_amp"
     private static let outputResistance = 75.0
@@ -462,12 +360,18 @@ struct OpAmpModel: ComponentSimulationModel {
         if region != previous { c.requireIteration() }
         c.state["region"] = region
 
+        // The output current comes from V+ when sourcing and returns into V- when sinking.
+        let target = region == 0 ? ideal : (region > 0 ? high : low)
+        let sourcing: Double = target >= c.voltage("out") ? 1 : 0
+        if sourcing != (c.state["sourcing"] ?? 1) { c.requireIteration() }
+        c.state["sourcing"] = sourcing
+        let rail = sourcing == 1 ? "vcc" : "vee"
+
         if region == 0 {
-            c.sourceToReference("out", volts: 0, ohms: Self.outputResistance)
-            // Controlled source: gain * (v+ - v-) behind the output resistance.
-            c.transconductanceFromReference("out", control: "inPos", "inNeg", gain / Self.outputResistance)
+            c.outputStage("out", rail: rail, terms: [("inPos", "inNeg", gain)], ohms: Self.outputResistance)
         } else {
-            c.sourceToReference("out", volts: region > 0 ? high : low, ohms: Self.outputResistance)
+            let limit = region > 0 ? "vcc" : "vee"
+            c.outputStage("out", rail: rail, terms: c.isConnected(limit) ? [(limit, nil, 1)] : [], ohms: Self.outputResistance)
         }
     }
 
@@ -478,20 +382,19 @@ struct OpAmpModel: ComponentSimulationModel {
     }
 }
 
-extension StampContext {
-    /// Injects `gm * (v(cp) - v(cn))` into `pin` from the ground reference.
-    mutating func transconductanceFromReference(_ pin: String, control cp: String, _ cn: String, _ gm: Double) {
-        guard let node = nodes[pin], let ncp = nodes[cp], let ncn = nodes[cn] else { return }
-        add(.transconductance(a: nil, b: node, cp: ncp, cn: ncn, gm: gm), nil, pin)
-    }
-}
-
 struct Timer555Model: ComponentSimulationModel {
     let modelID = "timer_555"
+    var propagationDelay: Double? { 100e-9 }
+    var localisesEvents: Bool { true }
+
+    private func isPowered(_ c: StampContext) -> Bool { c.voltage("vcc", "gnd") > 2 }
+
+    private func isInReset(_ c: StampContext) -> Bool {
+        c.isConnected("rst") && c.voltage("rst", "gnd") < 0.7
+    }
 
     private func isHigh(_ c: StampContext) -> Bool {
-        let inReset = c.isConnected("rst") && c.voltage("rst", "gnd") < 0.7
-        return c.voltage("vcc", "gnd") > 2 && !inReset && (c.state["q"] ?? 1) == 1
+        isPowered(c) && !isInReset(c) && (c.state["q"] ?? 1) == 1
     }
 
     func stamp(_ c: inout StampContext) {
@@ -503,17 +406,26 @@ struct Timer555Model: ComponentSimulationModel {
         c.resistor("dis", "gnd", high ? openResistance : 10)
     }
 
+    func postSolve(_ c: inout StampContext) -> Bool {
+        guard isPowered(c) else { return false }
+        let previous = c.state["q"] ?? 1
+        let upper = c.voltage("ctrl", "gnd")
+        var q = previous
+        // TRIG wins over THR, as in the real part.
+        if c.voltage("trig", "gnd") < upper / 2 {
+            q = 1
+        } else if c.voltage("thr", "gnd") > upper {
+            q = 0
+        }
+        if isInReset(c) { q = 0 }
+        c.state["q"] = q
+        return q != previous
+    }
+
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
         let v = c.voltage("out", "gnd")
         let i = -c.pinCurrent("out")
-        let high = isHigh(c)
-        let upper = c.voltage("ctrl", "gnd")
-        if c.voltage("trig", "gnd") < upper / 2 {
-            c.state["q"] = 1
-        } else if c.voltage("thr", "gnd") > upper {
-            c.state["q"] = 0
-        }
-        return ComponentTelemetry(voltageDrop: v, current: i, power: abs(v * i), isActive: high)
+        return ComponentTelemetry(voltageDrop: v, current: i, power: abs(v * i), isActive: isHigh(c))
     }
 }
 
@@ -536,6 +448,10 @@ struct RaspberryPiModel: ComponentSimulationModel {
     }
 
     func referencePinID(_ d: ComponentDescriptor) -> String? { pins(d, .ground).first }
+
+    func nextEvent(_ c: StampContext, after time: Double) -> Double? {
+        BoardScriptEngine.nextEvent(c, pins: pins(c.descriptor, .gpio), after: time)
+    }
 
     func stamp(_ c: inout StampContext) {
         guard let ground = pins(c.descriptor, .ground).first else { return }

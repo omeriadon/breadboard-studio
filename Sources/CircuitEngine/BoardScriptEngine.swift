@@ -8,6 +8,8 @@ public enum BoardScriptEngine {
     private static let commandsPerStep = 256
     private static let outputResistance = 33.0
     private static let inputResistance = 1e6
+    /// The frequency `analogWrite` uses on an Arduino Uno.
+    static let pwmFrequency = 490.0
 
     /// The pin a script name refers to: a pin ID, its label, or a bare GPIO number.
     public static func pinID(for token: String, in descriptor: ComponentDescriptor) -> String? {
@@ -79,7 +81,9 @@ public enum BoardScriptEngine {
             c.state["script"] = fingerprint
         }
 
-        if c.state["ran"] != c.time {
+        // Once per step, plus whenever a WAIT falls due inside one.
+        let isDue = c.state["wake"].map { $0 <= c.time + 1e-9 } ?? false
+        if c.state["ran"] != c.time && (c.isFrameStart || isDue) {
             c.state["ran"] = c.time
             run(program, &c, ground: ground, logicVoltage: logicVoltage)
         }
@@ -87,12 +91,44 @@ public enum BoardScriptEngine {
         for pin in c.descriptor.pins where pin.role == .gpio {
             if outputs.contains(pin.id) {
                 let duty = c.state["duty:\(pin.id)"] ?? 0
-                c.source(pin.id, ground, volts: logicVoltage * duty / 100, ohms: outputResistance)
+                c.source(pin.id, ground, volts: logicVoltage * level(duty: duty, c), ohms: outputResistance)
             } else {
                 c.resistor(pin.id, ground, inputResistance)
             }
         }
         return true
+    }
+
+    /// Fraction of the logic voltage driven now: the switching waveform, or its average at DC.
+    private static func level(duty: Double, _ c: StampContext) -> Double {
+        let fraction = min(max(duty / 100, 0), 1)
+        guard fraction > 0, fraction < 1, !c.isDC else {
+            return fraction
+        }
+        let cycles = c.time * pwmFrequency
+        return cycles - floor(cycles) < fraction ? 1 : 0
+    }
+
+    /// The next PWM edge, BLINK edge or end of a WAIT.
+    static func nextEvent(_ c: StampContext, pins: [String], after time: Double) -> Double? {
+        guard c.bool("powered", true) else {
+            return nil
+        }
+        if source(c).isEmpty {
+            let blinks = pins.contains { c.string("mode_\($0)", "LOW") == "BLINK" }
+            return blinks ? PeriodicEdges.next(after: time, frequency: 1, duty: 0.5) : nil
+        }
+        var events: [Double] = []
+        if let wake = c.state["wake"], wake > time {
+            events.append(wake)
+        }
+        for pin in pins {
+            let duty = (c.state["duty:\(pin)"] ?? 0) / 100
+            if duty > 0 && duty < 1 {
+                events.append(PeriodicEdges.next(after: time, frequency: pwmFrequency, duty: duty))
+            }
+        }
+        return events.min()
     }
 
     private static func collectOutputs(_ command: BoardScriptCommand, _ descriptor: ComponentDescriptor, into outputs: inout Set<String>) {
