@@ -17,6 +17,9 @@ jobs:
     # The package needs Swift 6.4 and the macOS 27 SDK; macos-latest is still macOS 26.
     runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      # The runner defaults to an older Xcode; scripts/bundle-app.sh and the README use 27.3.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v6
 
@@ -24,7 +27,7 @@ jobs:
         run: |
           sw_vers
           ls -d /Applications/Xcode*.app
-          echo "Selected: $(xcode-select -p)"
+          echo "Selected: $DEVELOPER_DIR"
           swift --version
 
       - name: Build
@@ -34,4 +37,4 @@ jobs:
         run: swift test --skip-build
 
       - name: Build and bundle the release app
-        run: DEVELOPER_DIR="$(xcode-select -p)" ./scripts/bundle-app.sh
+        run: ./scripts/bundle-app.sh
