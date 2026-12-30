@@ -265,6 +265,22 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
                 viewModel.crosshairMode = mode
             }
         }
+        commands.append(action("Probe Tool", "waveform.path.ecg", "P", keywords: "scope voltage current power differential measure") {
+            viewModel.tool = .probe
+        })
+        if viewModel.canRepeatPlacement {
+            commands.append(action("Repeat Last Placement", "plus.square.on.square", "⇧D", keywords: "duplicate part again") {
+                viewModel.repeatLastPlacement()
+            })
+        }
+        if !viewModel.selection.componentIDs.isEmpty {
+            commands.append(action("Move (Detach Wires)", "arrow.up.and.down.and.arrow.left.and.right", "M", keywords: "grab disconnect") {
+                viewModel.canvasController.canvasView?.beginGrab(.detach)
+            })
+            commands.append(action("Drag (Stretch Wires)", "hand.draw", "G", keywords: "grab rubber band move") {
+                viewModel.canvasController.canvasView?.beginGrab(.rubberBand)
+            })
+        }
         if viewModel.primaryEditableProperty != nil {
             commands.append(action("Quick Edit Value…", "slider.horizontal.3", "E", keywords: "value resistance voltage capacitance") {
                 viewModel.requestInlineValueEdit()

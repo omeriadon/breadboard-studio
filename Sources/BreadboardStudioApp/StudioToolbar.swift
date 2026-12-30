@@ -237,8 +237,8 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 /// The vertical tool capsule floating along the canvas's left edge.
 @MainActor
 final class ToolRailView: NSView {
-    /// Four 32pt buttons on a 36pt stride, plus room for the separator above Add Label.
-    static let size = NSSize(width: 40, height: 153)
+    /// Five 32pt buttons on a 36pt stride, plus room for the separator above Add Label.
+    static let size = NSSize(width: 40, height: 189)
 
     /// Add Label is a one-off action rather than a canvas mode, so the owner performs it.
     var onAddLabel: (() -> Void)?
@@ -251,7 +251,7 @@ final class ToolRailView: NSView {
         super.init(frame: NSRect(origin: .zero, size: Self.size))
 
         let content = NSView(frame: bounds)
-        let tools: [(CanvasTool, String)] = [(.select, "cursorarrow"), (.wire, "line.diagonal"), (.pan, "hand.raised")]
+        let tools: [(CanvasTool, String)] = [(.select, "cursorarrow"), (.wire, "line.diagonal"), (.pan, "hand.raised"), (.probe, "waveform.path.ecg")]
         for (index, (tool, symbol)) in tools.enumerated() {
             let button = NSButton(
                 image: StudioTheme.symbol(symbol, size: 15, description: tool.displayName),
@@ -315,6 +315,7 @@ final class ToolRailView: NSView {
             case .select: button.toolTip = "Select (V)"
             case .wire: button.toolTip = "Wire Only (W)"
             case .pan: button.toolTip = "Pan (H)"
+            case .probe: button.toolTip = "Probe (P): click for V or I, drag for V(A)−V(B), ⌥-click a part for power"
             }
         }
     }

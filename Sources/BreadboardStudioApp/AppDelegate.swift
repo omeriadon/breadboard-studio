@@ -425,6 +425,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             chain("Copy", #selector(NSText.copy(_:)), "c"),
             chain("Paste", #selector(NSText.paste(_:)), "v"),
             studio("Duplicate", "d", when: selected) { [unowned self] in viewModel.duplicateSelected() },
+            studio("Repeat Last Placement", "d", .shift, when: { [unowned self] in
+                focusedTextView == nil && viewModel.canRepeatPlacement
+            }) { [unowned self] in viewModel.repeatLastPlacement() },
+            studio("Move (Detach Wires)", "m", [], when: { [unowned self] in
+                focusedTextView == nil && !viewModel.selection.componentIDs.isEmpty
+            }) { [unowned self] in viewModel.canvasController.canvasView?.beginGrab(.detach) },
+            studio("Drag (Stretch Wires)", "g", [], when: { [unowned self] in
+                focusedTextView == nil && !viewModel.selection.componentIDs.isEmpty
+            }) { [unowned self] in viewModel.canvasController.canvasView?.beginGrab(.rubberBand) },
             command("Delete", "\u{8}", available: { [unowned self] in
                 focusedTextView != nil || (isStudioFrontmost && viewModel.hasSelection)
             }) { [unowned self] in
@@ -520,6 +529,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             },
             studio("Flip Vertical", "y", [], when: rotatable) { [unowned self] in
                 viewModel.flipSelected(horizontal: false)
+            },
+            studio("Probe Tool", "p", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
+                viewModel.tool = viewModel.tool == .probe ? .select : .probe
             },
             submenu("Align", align),
             submenu("Distribute", distribute),

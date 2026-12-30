@@ -9,6 +9,7 @@ public enum CanvasTool: String, CaseIterable, Codable, Hashable, Sendable, Ident
     case select
     case wire
     case pan
+    case probe
 
     public var id: String { rawValue }
 
@@ -17,6 +18,7 @@ public enum CanvasTool: String, CaseIterable, Codable, Hashable, Sendable, Ident
         case .select: return "Select"
         case .wire: return "Wire"
         case .pan: return "Pan"
+        case .probe: return "Probe"
         }
     }
 
@@ -25,6 +27,7 @@ public enum CanvasTool: String, CaseIterable, Codable, Hashable, Sendable, Ident
         case .select: return "cursorarrow"
         case .wire: return "point.topleft.down.curvedto.point.bottomright.up"
         case .pan: return "hand.raised"
+        case .probe: return "waveform.path.ecg"
         }
     }
 }
@@ -291,6 +294,10 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
 // MARK: - Interaction Callbacks
 
 public struct CanvasInteractionCallbacks {
+    /// A spot or part was probed for the scope.
+    public var onProbe: ((ProbeQuantity) -> Void)?
+    /// `⇧D` on the canvas.
+    public var onRepeatPlacement: (() -> Void)?
     /// Fired whenever the user mutates the circuit document on canvas.
     /// `recordUndo` is `true` for discrete commits (drop, drag finish, wire create, delete, rotate, toggle)
     /// and `false` for transient updates (live drag preview, momentary pushbutton press/release).

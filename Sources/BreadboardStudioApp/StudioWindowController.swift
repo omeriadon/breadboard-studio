@@ -284,6 +284,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         netCache = nil
         clearSelectedNet()
 
+        old.canvas.cancelGrab()
         new.canvas.frame = old.canvas.frame
         root.replaceSubview(old.canvas, with: new.canvas)
         window?.initialFirstResponder = new.canvas
