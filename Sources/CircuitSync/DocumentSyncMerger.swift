@@ -1,0 +1,234 @@
+import CircuitCore
+import Foundation
+
+public struct SyncMergeResult: Sendable {
+    /// Keys whose record changed.
+    public var changed: [SyncKey] = []
+    /// Keys where two peers had edited the same entity without seeing each other.
+    public var conflicts: [SyncKey] = []
+    /// Records that could not be decoded and were ignored.
+    public var rejected: Int = 0
+}
+
+/// Turns local document edits into records, merges remote records, and rebuilds the document.
+public struct DocumentSyncMerger: Sendable {
+    public private(set) var state: DocumentSyncState
+    public let peerID: UUID
+    /// The document as last seen by the host. Local edits are differences from this.
+    public private(set) var document: CircuitDocument
+
+    /// - Parameter persisted: state saved by an earlier session. Differences between it and
+    ///   `document` count as local edits.
+    public init(document: CircuitDocument, peerID: UUID, persisted: DocumentSyncState? = nil) {
+        self.peerID = peerID
+        if let persisted {
+            state = persisted
+            self.document = document
+            self.document = materialize()
+            _ = applyLocal(document)
+        } else {
+            state = DocumentSyncState()
+            self.document = CircuitDocument(schemaVersion: document.schemaVersion, title: "", id: document.id)
+            _ = applyLocal(document, seeding: true)
+        }
+    }
+
+    // MARK: Local edits
+
+    /// Stamps everything that differs from the last known document and returns the keys.
+    /// `document` can then differ from `new` in which wires are visible.
+    @discardableResult
+    public mutating func applyLocal(_ new: CircuitDocument, seeding: Bool = false, now: Date = Date()) -> [SyncKey] {
+        let old = document
+        var changes: [(SyncKey, Data?, Double)] = []
+
+        scalar("title", seeding ? nil : old.title, new.title, into: &changes)
+        scalar("notes", seeding ? nil : old.notes, new.notes, into: &changes)
+        scalar("schemaVersion", seeding ? nil : old.schemaVersion, new.schemaVersion, into: &changes)
+        diff(.breadboards, old.breadboards, new.breadboards, into: &changes)
+        diff(.components, old.components, new.components, into: &changes)
+        diff(.wires, old.wires, new.wires, into: &changes)
+        diff(.subcircuits, old.subcircuits, new.subcircuits, into: &changes)
+        diff(.pcbBoards, old.pcbBoards, new.pcbBoards, into: &changes)
+        diff(.pcbTraces, old.pcbTraces, new.pcbTraces, into: &changes)
+        diff(.pcbVias, old.pcbVias, new.pcbVias, into: &changes)
+        diff(.pcbFootprints, old.pcbFootprints, new.pcbFootprints, into: &changes)
+        diff(.labels, old.labels, new.labels, into: &changes)
+        diff(.netLabels, old.netLabels, new.netLabels, into: &changes)
+
+        document = new
+        document.id = old.id ?? new.id
+        guard !changes.isEmpty else { return [] }
+
+        let stamp = seeding ? SyncStamp.seed : SyncStamp(lamport: state.tick(), peerID: peerID)
+        for (key, value, rank) in changes {
+            let previous = state.record(for: key)
+            state.store(SyncRecord(
+                key: key, stamp: stamp, base: previous?.stamp, rank: rank, value: value,
+                deletedAt: value == nil ? now : nil
+            ))
+        }
+        // Deleting or restoring a wire's target changes which wires are visible.
+        if !seeding, changes.contains(where: { $0.0.collection == .components || $0.0.collection == .breadboards }) {
+            document = materialize()
+        }
+        return changes.map(\.0)
+    }
+
+    private func scalar<T: Codable & Equatable>(
+        _ name: String, _ old: T?, _ new: T, into changes: inout [(SyncKey, Data?, Double)]
+    ) {
+        guard old != new, let data = try? SyncCoding.encode(new) else { return }
+        changes.append((SyncKey(.scalar, name), data, 0))
+    }
+
+    private func diff<T: Codable & Equatable & Identifiable>(
+        _ collection: SyncCollection, _ old: [T], _ new: [T], into changes: inout [(SyncKey, Data?, Double)]
+    ) where T.ID == UUID {
+        if old == new { return }
+        var oldByID: [UUID: T] = [:]
+        for item in old where oldByID[item.id] == nil { oldByID[item.id] = item }
+
+        var seen: Set<UUID> = []
+        let items = new.filter { seen.insert($0.id).inserted }
+        let previousRanks = items.map { oldByID[$0.id] == nil ? nil : state.record(for: SyncKey(collection, $0.id))?.rank }
+        let ranks = Self.ranks(previous: previousRanks, ids: items.map(\.id.uuidString))
+
+        for (index, item) in items.enumerated() {
+            let key = SyncKey(collection, item.id)
+            let rank = ranks[index]
+            if let before = oldByID[item.id], before == item, state.record(for: key)?.rank == rank { continue }
+            // An entity that cannot be encoded (a non-finite number) keeps its previous version.
+            guard let data = try? SyncCoding.encode(item) else { continue }
+            changes.append((key, data, rank))
+        }
+        for id in oldByID.keys.filter({ !seen.contains($0) }).sorted(by: { $0.uuidString < $1.uuidString }) {
+            let key = SyncKey(collection, id)
+            changes.append((key, nil, state.record(for: key)?.rank ?? 0))
+        }
+    }
+
+    /// Keeps existing ranks while they stay increasing and fills in the rest between them.
+    static func ranks(previous: [Double?], ids: [String]) -> [Double] {
+        var result: [Double] = []
+        result.reserveCapacity(previous.count)
+        var last = 0.0
+        var lastID = ""
+        for (index, rank) in previous.enumerated() {
+            // Equal ranks come from concurrent appends, which are ordered by identifier.
+            defer { lastID = ids[index] }
+            if let rank, rank > last || (rank == last && ids[index] > lastID) {
+                result.append(rank)
+                last = rank
+                continue
+            }
+            var upper: Double?
+            for later in previous[(index + 1)...] {
+                if let later, later > last { upper = later; break }
+            }
+            let next = upper.map { (last + $0) / 2 } ?? last + 1
+            result.append(next)
+            last = next
+        }
+        return result
+    }
+
+    // MARK: Remote records
+
+    /// Joins remote records into the state and rebuilds the document if anything changed.
+    public mutating func merge(_ records: [SyncRecord]) -> SyncMergeResult {
+        var result = SyncMergeResult()
+        for record in records {
+            guard Self.isValid(record) else { result.rejected += 1; continue }
+            state.observe(record.stamp.lamport)
+            if let existing = state.record(for: record.key) {
+                if existing.isConcurrent(with: record) { result.conflicts.append(record.key) }
+                guard record.supersedes(existing) else { continue }
+            }
+            state.store(record)
+            result.changed.append(record.key)
+        }
+        if !result.changed.isEmpty { document = materialize() }
+        return result
+    }
+
+    public mutating func pruneTombstones(ttl: TimeInterval, now: Date = Date()) {
+        state.pruneTombstones(ttl: ttl, now: now)
+    }
+
+    private static func isValid(_ record: SyncRecord) -> Bool {
+        guard record.rank.isFinite else { return false }
+        guard let value = record.value else { return true }
+        func decodes<T: Decodable & Identifiable>(_ type: T.Type) -> Bool where T.ID == UUID {
+            (try? SyncCoding.decode(type, from: value))?.id.uuidString == record.key.id
+        }
+        switch record.key.collection {
+        case .scalar:
+            switch record.key.id {
+            case "title", "notes": return (try? SyncCoding.decode(String.self, from: value)) != nil
+            case "schemaVersion": return (try? SyncCoding.decode(Int.self, from: value)) != nil
+            default: return false
+            }
+        case .breadboards: return decodes(BreadboardInstance.self)
+        case .components: return decodes(ComponentInstance.self)
+        case .wires: return decodes(Wire.self)
+        case .subcircuits: return decodes(SubcircuitDefinition.self)
+        case .pcbBoards: return decodes(PCBBoardInstance.self)
+        case .pcbTraces: return decodes(PCBTrace.self)
+        case .pcbVias: return decodes(PCBVia.self)
+        case .pcbFootprints: return decodes(PCBFootprintPlacement.self)
+        case .labels: return decodes(CanvasLabel.self)
+        case .netLabels: return decodes(NetLabel.self)
+        }
+    }
+
+    // MARK: Materialization
+
+    /// Builds the document from the live records. Unchanged entities are reused from the
+    /// current document instead of being decoded again.
+    private func materialize() -> CircuitDocument {
+        var live: [SyncCollection: [SyncRecord]] = [:]
+        for record in state.records.values where !record.isDeleted {
+            live[record.key.collection, default: []].append(record)
+        }
+
+        func items<T: Codable & Identifiable>(_ collection: SyncCollection) -> [T] where T.ID == UUID {
+            (live[collection] ?? [])
+                .sorted { ($0.rank, $0.key.id) < ($1.rank, $1.key.id) }
+                .compactMap { record in record.value.flatMap { try? SyncCoding.decode(T.self, from: $0) } }
+        }
+        func scalarValue<T: Decodable>(_ name: String, _ fallback: T) -> T {
+            state.record(for: SyncKey(.scalar, name))?.value
+                .flatMap { try? SyncCoding.decode(T.self, from: $0) } ?? fallback
+        }
+
+        var result = CircuitDocument(
+            schemaVersion: scalarValue("schemaVersion", document.schemaVersion),
+            title: scalarValue("title", document.title),
+            notes: scalarValue("notes", document.notes),
+            breadboards: items(.breadboards),
+            components: items(.components),
+            wires: items(.wires),
+            subcircuits: items(.subcircuits),
+            pcbBoards: items(.pcbBoards),
+            pcbTraces: items(.pcbTraces),
+            pcbVias: items(.pcbVias),
+            labels: items(.labels),
+            pcbFootprints: items(.pcbFootprints),
+            netLabels: items(.netLabels),
+            id: document.id
+        )
+
+        // A wire drawn on one device to something another device deleted would dangle. Hide
+        // it rather than delete it, so it returns if the target is restored.
+        func isDeleted(_ endpoint: PinEndpoint) -> Bool {
+            switch endpoint {
+            case .componentPin(let id, _): state.record(for: SyncKey(.components, id))?.isDeleted == true
+            case .breadboardHole(let id, _): state.record(for: SyncKey(.breadboards, id))?.isDeleted == true
+            case .gridJunction: false
+            }
+        }
+        result.wires.removeAll { isDeleted($0.start) || isDeleted($0.end) }
+        return result
+    }
+}

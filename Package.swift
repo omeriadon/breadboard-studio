@@ -4,12 +4,14 @@ import PackageDescription
 let package = Package(
     name: "BreadboardStudio",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v14),
+        .iOS(.v17)
     ],
     products: [
         .library(name: "CircuitCore", targets: ["CircuitCore"]),
         .library(name: "CircuitEngine", targets: ["CircuitEngine"]),
         .library(name: "CircuitCanvas", targets: ["CircuitCanvas"]),
+        .library(name: "CircuitSync", targets: ["CircuitSync"]),
         .executable(name: "BreadboardStudio", targets: ["BreadboardStudioApp"]),
         .executable(name: "BreadboardStudioMCP", targets: ["BreadboardStudioMCP"])
     ],
@@ -28,6 +30,13 @@ let package = Package(
         ),
         .target(
             name: "CircuitEngine",
+            dependencies: ["CircuitCore"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .target(
+            name: "CircuitSync",
             dependencies: ["CircuitCore"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -100,6 +109,13 @@ let package = Package(
         .testTarget(
             name: "CircuitCoreTests",
             dependencies: ["CircuitCore"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "CircuitSyncTests",
+            dependencies: ["CircuitSync", "CircuitCore"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

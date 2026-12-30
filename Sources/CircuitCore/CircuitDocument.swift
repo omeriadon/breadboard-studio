@@ -42,6 +42,9 @@ public struct CanvasLabel: Identifiable, Hashable, Codable, Equatable, Sendable 
 public struct CircuitDocument: Hashable, Codable, Sendable {
     public static let currentSchemaVersion = 1
 
+    /// Stable identity shared by every copy of this document; used to pair devices for live sync.
+    /// `nil` in files saved before it existed.
+    public var id: UUID?
     public var schemaVersion: Int
     public var title: String
     public var notes: String
@@ -69,8 +72,10 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbVias: [PCBVia] = [],
         labels: [CanvasLabel] = [],
         pcbFootprints: [PCBFootprintPlacement] = [],
-        netLabels: [NetLabel] = []
+        netLabels: [NetLabel] = [],
+        id: UUID? = nil
     ) {
+        self.id = id
         self.schemaVersion = schemaVersion
         self.title = title
         self.notes = notes
@@ -87,13 +92,14 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
+        case id, schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
         case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels
     }
 
     /// Files saved before labels, net labels or PCB layout existed lack those keys; they decode as empty.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decodeIfPresent(UUID.self, forKey: .id)
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
         title = try values.decode(String.self, forKey: .title)
         notes = try values.decode(String.self, forKey: .notes)
