@@ -25,6 +25,13 @@ public enum CircuitExporter {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             let r = ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc).insetBy(dx: -18, dy: -24)
             bounds = bounds.union(r)
+            if comp.labelOffset != nil, let layout = ComponentRenderer.componentLabelLayout(component: comp, descriptor: desc) {
+                bounds = bounds.union(layout.rect.insetBy(dx: -18, dy: -8))
+            }
+        }
+
+        for label in document.labels {
+            bounds = bounds.union(ComponentRenderer.canvasLabelWorldRect(label))
         }
 
         for wire in document.wires {
@@ -192,13 +199,14 @@ public enum CircuitExporter {
         }
 
         // Breadboards
-        let bbFill = theme.hexString(for: theme.breadboardBody)
-        let bbStroke = theme.hexString(for: theme.breadboardBorder)
-        let holeFill = theme.hexString(for: theme.breadboardHoleInterior)
         let textCol = theme.hexString(for: theme.textPrimary)
         let subTextCol = theme.hexString(for: theme.textSecondary)
 
         for bb in document.breadboards {
+            let palette = BreadboardPalette(finish: bb.colorTheme)
+            let bbFill = theme.hexString(for: palette.body)
+            let bbStroke = theme.hexString(for: palette.border)
+            let holeFill = theme.hexString(for: palette.holeInterior)
             let origin = bb.position.toCanvasPoint()
             let w = CGFloat(bb.spec.gridSize.width) * pitch
             let h = CGFloat(bb.spec.gridSize.height) * pitch
@@ -207,8 +215,8 @@ public enum CircuitExporter {
                 escapeXML(bb.label)
             ))
             lines.append(String(
-                format: #"    <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="10" fill="%@" stroke="%@" stroke-width="1.5"/>"#,
-                origin.x, origin.y, w, h, bbFill, bbStroke
+                format: #"    <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="10" fill="%@" fill-opacity="%.2f" stroke="%@" stroke-width="1.5"/>"#,
+                origin.x, origin.y, w, h, bbFill, palette.body.alpha, bbStroke
             ))
             lines.append(String(
                 format: #"    <text x="%.1f" y="%.1f" font-family="-apple-system, sans-serif" font-size="10" font-weight="600" text-anchor="middle" fill="%@">%@</text>"#,
@@ -299,9 +307,20 @@ public enum CircuitExporter {
                 format: #"    <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="6" fill="%@" stroke="%@" stroke-width="1.5"/>"#,
                 wb.minX + 4, wb.minY + 4, max(8, wb.width - 8), max(8, wb.height - 8), fill, stroke
             ))
+            let labelShift = (comp.labelOffset ?? .zero).toCanvasPoint()
+            if labelShift != .zero {
+                lines.append(String(
+                    format: #"    <path d="M %.1f %.1f L %.1f %.1f" fill="none" stroke="%@" stroke-width="1" stroke-dasharray="4 3"/>"#,
+                    wb.midX, wb.midY, wb.midX + labelShift.x, wb.minY + labelShift.y - 9, subTextCol
+                ))
+                lines.append(String(
+                    format: #"    <path d="M %.1f %.1f h 8 M %.1f %.1f v 8" fill="none" stroke="%@" stroke-width="1"/>"#,
+                    wb.midX - 4, wb.midY, wb.midX, wb.midY - 4, subTextCol
+                ))
+            }
             lines.append(String(
                 format: #"    <text x="%.1f" y="%.1f" font-family="-apple-system, sans-serif" font-size="10" font-weight="700" text-anchor="middle" fill="%@">%@</text>"#,
-                wb.midX, wb.minY - 6, textCol, escapeXML(comp.label)
+                wb.midX + labelShift.x, wb.minY + labelShift.y - 6, textCol, escapeXML(comp.label)
             ))
             lines.append(String(
                 format: #"    <text x="%.1f" y="%.1f" font-family="ui-monospace, monospace" font-size="9" text-anchor="middle" fill="%@">%@</text>"#,
@@ -322,6 +341,24 @@ public enum CircuitExporter {
                 }
             }
             lines.append(#"  </g>"#)
+        }
+
+        // Standalone labels
+        for label in document.labels {
+            let p = label.position.toCanvasPoint()
+            let size = ComponentRenderer.canvasLabelFontSize(label)
+            let color = label.colorHex.map {
+                theme.hexString(for: CanvasTheme.color(fromHex: $0, fallback: theme.textPrimary))
+            } ?? textCol
+            let textLines = label.text.components(separatedBy: .newlines)
+            let lineHeight = size * 1.2
+            for (index, text) in textLines.enumerated() {
+                let y = p.y + (CGFloat(index) - CGFloat(textLines.count - 1) / 2) * lineHeight
+                lines.append(String(
+                    format: #"  <text x="%.1f" y="%.1f" font-family="-apple-system, sans-serif" font-size="%.1f" font-weight="500" text-anchor="middle" dominant-baseline="central" fill="%@">%@</text>"#,
+                    p.x, y, size, color, escapeXML(text)
+                ))
+            }
         }
 
         lines.append(#"</svg>"#)
@@ -430,6 +467,10 @@ public enum CircuitExporter {
                 showPinLabels: showPinLabels,
                 connectedEndpoints: connected
             )
+        }
+
+        for label in document.labels {
+            ComponentRenderer.drawCanvasLabel(label, theme: theme, in: ctx)
         }
     }
 

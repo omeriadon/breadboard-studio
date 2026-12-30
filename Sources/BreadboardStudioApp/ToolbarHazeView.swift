@@ -7,7 +7,7 @@ import SwiftUI
 final class ToolbarHazeView: NSView {
     private let haze = HazeEffectView(
         maskProvider: LinearGradientMaskProvider(startPoint: .top, endPoint: .bottom, startOpacity: 1, endOpacity: 0),
-        variableBlur: VariableBlurEngine(maxBlurRadius: 14)
+        variableBlur: VariableBlurEngine(maxBlurRadius: 7)
     )
 
     override init(frame: NSRect) {

@@ -4,14 +4,15 @@ import CircuitCore
 
 private extension NSToolbarItem.Identifier {
     static let library = Self("library")
-    static let templates = Self("templates")
-    static let mode = Self("mode")
-    static let wire = Self("wire")
+    static let addBoard = Self("addBoard")
+    static let renderStyle = Self("renderStyle")
+    static let simulate = Self("simulate")
     static let multimeter = Self("multimeter")
     static let scope = Self("scope")
+    static let analyzer = Self("analyzer")
+    static let zoomFit = Self("zoomFit")
     static let palette = Self("palette")
     static let zoom = Self("zoom")
-    static let settings = Self("settings")
     static let inspector = Self("inspector")
 }
 
@@ -20,50 +21,43 @@ private extension NSToolbarItem.Identifier {
 final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate {
     let toolbar = NSToolbar(identifier: "StudioToolbar")
 
-    private let viewModel: StudioViewModel
-    private let showSettings: () -> Void
+    private var viewModel: StudioViewModel
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
-    private let modeControl = NSSegmentedControl()
-    private let wireMenu = NSMenu()
+    private let boardMenu = NSMenu()
     private let zoomMenu = NSMenu()
 
     private var settings: StudioSettings { viewModel.settings }
 
-    init(viewModel: StudioViewModel, showSettings: @escaping () -> Void) {
+    init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
-        self.showSettings = showSettings
         super.init()
 
-        modeControl.segmentCount = 2
-        modeControl.trackingMode = .selectOne
-        modeControl.setLabel("Edit", forSegment: 0)
-        modeControl.setLabel("Simulate", forSegment: 1)
-        modeControl.setWidth(64, forSegment: 0)
-        modeControl.setWidth(76, forSegment: 1)
-        modeControl.target = self
-        modeControl.action = #selector(modeChanged)
-        modeControl.toolTip = "Edit or Simulate (⌘P)"
-
-        wireMenu.delegate = self
         zoomMenu.delegate = self
         menuNeedsUpdate(zoomMenu)
+        buildBoardMenu()
 
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
-        toolbar.centeredItemIdentifiers = [.mode]
+        toolbar.centeredItemIdentifiers = [.simulate]
+    }
+
+    func bind(_ viewModel: StudioViewModel) {
+        self.viewModel = viewModel
+        update()
     }
 
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // The set never changes: playback controls float in their own pill. Spaces keep the
-        // sidebar toggles in capsules of their own.
-        [.library, .space, .templates, .flexibleSpace,
-         .mode,
-         .flexibleSpace,
-         .wire, .multimeter, .scope, .palette, .space, .zoom, .space, .settings, .space, .inspector]
+        // The set never changes: playback controls float in their own pill. Anything that can turn
+        // prominent sits between spaces, so AppKit never merges it into a neighbour's glass capsule.
+        [.library, .space,
+         .addBoard, .renderStyle,
+         .flexibleSpace, .simulate, .flexibleSpace,
+         .multimeter, .space, .scope, .space, .analyzer, .space,
+         .zoomFit, .zoom, .space, .palette, .space, .inspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -80,22 +74,27 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         case .library:
             item = button(identifier, "Library", "sidebar.left", "Toggle Component Library (⌘1)", #selector(toggleLibrary))
             item.isNavigational = true
-        case .templates:
-            item = button(identifier, "Templates", "sparkles.rectangle.stack", "Starter Templates & Guided Labs (⌥⌘N)", #selector(showTemplates))
-        case .mode:
-            item = NSToolbarItem(itemIdentifier: identifier)
-            item.label = "Mode"
-            item.view = modeControl
-        case .wire:
+        case .addBoard:
             let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
-            menuItem.label = "Wire Style"
-            menuItem.menu = wireMenu
-            menuItem.image = StudioTheme.swatch(settings.wireColor)
+            menuItem.label = "Add Breadboard"
+            menuItem.image = StudioTheme.symbol("plus.rectangle", size: 14, description: "Add Breadboard")
+            menuItem.menu = boardMenu
+            menuItem.toolTip = "Add Breadboard"
             item = menuItem
+        case .renderStyle:
+            item = button(identifier, "Render Style", "cpu", "Render Style", #selector(toggleRenderStyle))
+        case .simulate:
+            item = button(identifier, "Simulate", "play.fill", "Simulate (⌘P)", #selector(toggleSimulation))
+            item.possibleLabels = ["Simulate", "Edit"]
+            item.visibilityPriority = .high
         case .multimeter:
             item = button(identifier, "Multimeter", StudioTheme.multimeterSymbol, "Benchtop Multimeter (⇧⌘M)", #selector(toggleMeter))
         case .scope:
             item = button(identifier, "Oscilloscope", StudioTheme.oscilloscopeSymbol, "Oscilloscope & Diagnostics (⌘3)", #selector(toggleScope))
+        case .analyzer:
+            item = button(identifier, "Circuit Analyzer", "chart.xyaxis.line", "Circuit Analyzer (⌥⌘A)", #selector(showAnalyzer))
+        case .zoomFit:
+            item = button(identifier, "Zoom to Fit", "arrow.up.left.and.arrow.down.right", "Zoom to Fit (⌘9)", #selector(zoomToFit))
         case .palette:
             item = button(identifier, "Commands", "command", "Command Palette (⌘K)", #selector(togglePalette))
         case .zoom:
@@ -105,8 +104,6 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             menuItem.menu = zoomMenu
             menuItem.toolTip = "Zoom"
             item = menuItem
-        case .settings:
-            item = button(identifier, "Settings", "gearshape", "Settings (⌘,)", #selector(openSettings))
         case .inspector:
             item = button(identifier, "Inspector", "sidebar.right", "Toggle Inspector (⌘2)", #selector(toggleInspector))
         default:
@@ -139,13 +136,24 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 
     func update() {
         let simulating = viewModel.isSimulating
-        modeControl.selectedSegment = simulating ? 1 : 0
-        modeControl.selectedSegmentBezelColor = settings.accentColor
-
-        if let wire = items[.wire] {
-            wire.image = StudioTheme.swatch(settings.wireColor)
-            wire.toolTip = "Wire: \(settings.wireColor.rawValue), \(settings.wireRoutingStyle.rawValue)"
+        // The primary action is always prominent; its title and symbol say what a click does.
+        if let simulate = items[.simulate] {
+            let title = simulating ? "Edit" : "Simulate"
+            simulate.title = title
+            simulate.label = title
+            simulate.image = StudioTheme.symbol(simulating ? "pencil" : "play.fill", size: 14, description: title)
+            simulate.toolTip = simulating ? "Back to Edit (⌘P)" : "Simulate (⌘P)"
+            highlight(.simulate, true)
         }
+        if let render = items[.renderStyle] {
+            let style = settings.renderStyle
+            render.image = StudioTheme.symbol(
+                style == .physical ? "cpu" : "point.3.connected.trianglepath.dotted",
+                size: 14, description: "Render Style: \(style.displayName)"
+            )
+            render.toolTip = "Render Style: \(style.displayName) (click to switch)"
+        }
+
         highlight(.multimeter, viewModel.showMultimeter)
         highlight(.scope, viewModel.showOscilloscopeDrawer)
         (items[.zoom] as? NSMenuToolbarItem)?.title = "\(viewModel.canvasController.zoomPercentage)%"
@@ -159,68 +167,54 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 
     // MARK: - Menus
 
+    private func buildBoardMenu() {
+        for kind in BreadboardKind.allCases where kind != .custom {
+            let item = NSMenuItem(title: kind.displayName, action: #selector(addBoard), keyEquivalent: "")
+            item.target = self
+            item.representedObject = kind.rawValue
+            boardMenu.addItem(item)
+        }
+        boardMenu.addItem(.separator())
+        let custom = NSMenuItem(title: "Custom Size Breadboard…", action: #selector(addCustomBoard), keyEquivalent: "")
+        custom.target = self
+        boardMenu.addItem(custom)
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        func add(_ title: String, _ action: Selector, object: Any? = nil, on: Bool = false, image: NSImage? = nil) {
+        func add(_ title: String, _ action: Selector) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
-            item.representedObject = object
-            item.state = on ? .on : .off
-            item.image = image
             menu.addItem(item)
         }
-        if menu === zoomMenu {
-            add("Zoom In", #selector(zoomIn))
-            add("Zoom Out", #selector(zoomOut))
-            add("Actual Size", #selector(actualSize))
-            add("Zoom to Fit", #selector(zoomToFit))
-            return
-        }
-        menu.addItem(.sectionHeader(title: "Wire Color"))
-        for color in WireColor.allCases {
-            add(color.rawValue, #selector(pickColor), object: color.rawValue,
-                on: color == settings.wireColor, image: StudioTheme.swatch(color))
-        }
-        menu.addItem(.sectionHeader(title: "Routing"))
-        for style in WireRoutingStyle.allCases {
-            add(style.rawValue, #selector(pickRouting), object: style.rawValue, on: style == settings.wireRoutingStyle)
-        }
-        menu.addItem(.sectionHeader(title: "Simulation Overlays"))
-        add("Current Flow Animation", #selector(toggleFlow), on: settings.showCurrentFlow)
-        add("Voltage Heat-Map", #selector(toggleHeat), on: settings.showVoltageColors)
-        menu.addItem(.sectionHeader(title: "Canvas"))
-        add("Show Grid", #selector(toggleGrid), on: viewModel.showsGrid)
-        add("Snap to Grid", #selector(toggleSnap), on: settings.snapToGrid)
+        add("Zoom In", #selector(zoomIn))
+        add("Zoom Out", #selector(zoomOut))
+        add("Actual Size", #selector(actualSize))
+        add("Zoom to Fit", #selector(zoomToFit))
     }
 
     // MARK: - Actions
 
     @objc private func toggleLibrary() { viewModel.showLeftSidebar.toggle() }
     @objc private func toggleInspector() { viewModel.showRightSidebar.toggle() }
-    @objc private func showTemplates() { viewModel.showTemplatesSheet = true }
-    @objc private func modeChanged() { viewModel.setSimulating(modeControl.selectedSegment == 1) }
+    @objc private func toggleSimulation() { viewModel.setSimulating(!viewModel.isSimulating) }
+    @objc private func toggleRenderStyle() {
+        viewModel.setSetting(\.renderStyle, settings.renderStyle == .physical ? .schematic : .physical)
+    }
+    @objc private func addBoard(_ item: NSMenuItem) {
+        if let kind = (item.representedObject as? String).flatMap(BreadboardKind.init(rawValue:)) {
+            viewModel.addBreadboard(kind: kind)
+        }
+    }
+    @objc private func addCustomBoard() { viewModel.showCustomBreadboardSheet = true }
+    @objc private func showAnalyzer() { viewModel.showCircuitAnalyzer() }
     @objc private func toggleMeter() { viewModel.setMultimeterVisible(!viewModel.showMultimeter) }
     @objc private func toggleScope() { viewModel.showOscilloscopeDrawer.toggle() }
     @objc private func togglePalette() { viewModel.toggleCommandPalette() }
-    @objc private func openSettings() { showSettings() }
     @objc private func zoomIn() { viewModel.canvasController.zoomIn() }
     @objc private func zoomOut() { viewModel.canvasController.zoomOut() }
     @objc private func actualSize() { viewModel.canvasController.resetZoom() }
     @objc private func zoomToFit() { viewModel.zoomToFit() }
-    @objc private func pickColor(_ item: NSMenuItem) {
-        if let color = (item.representedObject as? String).flatMap(WireColor.init(rawValue:)) {
-            viewModel.setSetting(\.wireColor, color)
-        }
-    }
-    @objc private func pickRouting(_ item: NSMenuItem) {
-        if let style = (item.representedObject as? String).flatMap(WireRoutingStyle.init(rawValue:)) {
-            viewModel.setSetting(\.wireRoutingStyle, style)
-        }
-    }
-    @objc private func toggleFlow() { viewModel.setSetting(\.showCurrentFlow, !settings.showCurrentFlow) }
-    @objc private func toggleHeat() { viewModel.setSetting(\.showVoltageColors, !settings.showVoltageColors) }
-    @objc private func toggleGrid() { viewModel.showsGrid.toggle() }
-    @objc private func toggleSnap() { viewModel.setSetting(\.snapToGrid, !settings.snapToGrid) }
 }
 
 /// The vertical tool capsule floating along the canvas's left edge.
@@ -228,7 +222,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 final class ToolRailView: NSView {
     static let size = NSSize(width: 40, height: 112)
 
-    private let viewModel: StudioViewModel
+    private var viewModel: StudioViewModel
     private var buttons: [(tool: CanvasTool, button: NSButton)] = []
 
     init(viewModel: StudioViewModel) {
@@ -266,6 +260,11 @@ final class ToolRailView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func bind(_ viewModel: StudioViewModel) {
+        self.viewModel = viewModel
+        update()
+    }
 
     func update() {
         let settings = viewModel.settings

@@ -65,6 +65,38 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        .target(
+            name: "BreadboardQuickLook",
+            dependencies: ["CircuitCore", "CircuitCanvas"],
+            path: "QuickLookExtension/Shared",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .executableTarget(
+            name: "BreadboardQuickLookThumbnail",
+            dependencies: ["BreadboardQuickLook"],
+            path: "QuickLookExtension/Thumbnail",
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                .unsafeFlags(["-application-extension"])
+            ],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
+            ]
+        ),
+        .executableTarget(
+            name: "BreadboardQuickLookPreview",
+            dependencies: ["BreadboardQuickLook"],
+            path: "QuickLookExtension/Preview",
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                .unsafeFlags(["-application-extension"])
+            ],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
+            ]
+        ),
         .testTarget(
             name: "CircuitCoreTests",
             dependencies: ["CircuitCore"],

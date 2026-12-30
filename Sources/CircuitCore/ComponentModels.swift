@@ -277,6 +277,8 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
     public var position: GridPoint
     public var rotation: Rotation
     public var properties: [String: PropertyValue]
+    /// Grid offset of the reference / value text from its default spot above the component.
+    public var labelOffset: GridPoint?
 
     public init(
         id: UUID = UUID(),
@@ -284,7 +286,8 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         label: String,
         position: GridPoint,
         rotation: Rotation = .deg0,
-        properties: [String: PropertyValue] = [:]
+        properties: [String: PropertyValue] = [:],
+        labelOffset: GridPoint? = nil
     ) {
         self.id = id
         self.typeID = typeID
@@ -292,6 +295,7 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         self.position = position
         self.rotation = rotation
         self.properties = properties
+        self.labelOffset = labelOffset
     }
 
     public func worldPosition(for pin: PinDefinition) -> GridPoint {

@@ -12,12 +12,17 @@ private final class CommandItem: NSMenuItem {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
-    private lazy var viewModel = StudioViewModel()
+    /// The document the studio window opens with.
+    private lazy var firstViewModel = StudioViewModel()
+    /// The front tab's document.
+    private var viewModel: StudioViewModel { windowController?.activeViewModel ?? firstViewModel }
     private var windowController: StudioWindowController?
     private var settingsController: SettingsWindowController?
     private var welcomeController: WelcomeWindowController?
     private var tourController: GuidedTourController?
+    private weak var tourViewModel: StudioViewModel?
     private var shortcutsController: KeyboardShortcutsWindowController?
+    private var aboutController: AboutWindowController?
     private let recentMenu = NSMenu(title: "Open Recent")
     private var pendingURL: URL?
     private var bridge: MCPBridgeServer?
@@ -31,8 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         NSApp.mainMenu = makeMainMenu()
         if let pendingURL {
             self.pendingURL = nil
-            showStudio()
-            viewModel.openDocument(at: pendingURL)
+            open(pendingURL)
         } else {
             showWelcome()
         }
@@ -45,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// Lets the MCP server drive this instance over localhost.
     private func startBridge() {
-        var router = MCPBridgeRouter(viewModel: viewModel)
+        var router = MCPBridgeRouter { [unowned self] in viewModel }
         router.didChange = { [weak self] in self?.showStudioBehindOtherWindows() }
         let bridge = MCPBridgeServer(router: router)
         bridge.start()
@@ -61,13 +65,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first else { return }
         if NSApp.mainMenu == nil {
-            pendingURL = url
+            pendingURL = urls.first
         } else {
-            showStudio()
-            viewModel.openDocument(at: url)
+            urls.forEach(open)
         }
+    }
+
+    private func open(_ url: URL) {
+        showStudio()
+        windowController?.open(url)
     }
 
     /// Shows the main window, creating it on first use, and dismisses the Welcome window.
@@ -77,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func makeStudioController() -> StudioWindowController {
-        let controller = windowController ?? StudioWindowController(viewModel: viewModel) { [weak self] in
+        let controller = windowController ?? StudioWindowController(viewModel: firstViewModel) { [weak self] in
             self?.showSettings()
         }
         windowController = controller
@@ -102,11 +109,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         settingsController?.window?.makeKeyAndOrderFront(nil)
     }
 
+    private func showAbout() {
+        let controller = aboutController ?? AboutWindowController()
+        aboutController = controller
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+    }
+
     private func startTour() {
         showStudio()
         guard let window = windowController?.window else { return }
+        if tourViewModel !== viewModel { tourController = nil }
         let tour = tourController ?? GuidedTourController(viewModel: viewModel)
         tourController = tour
+        tourViewModel = viewModel
         tour.start(over: window)
     }
 
@@ -127,9 +143,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             showStudio()
             viewModel.newBreadboardDocument()
         case .open:
+            _ = makeStudioController()
             if viewModel.openDocument() { showStudio() }
         case .openRecent(let url):
-            if viewModel.openDocument(at: url) { showStudio() }
+            if makeStudioController().open(url) { showStudio() }
         case .templates:
             showStudio()
             viewModel.showTemplatesSheet = true
@@ -139,7 +156,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        viewModel.confirmDiscardIfNeeded(actionTitle: "quitting") ? .terminateNow : .terminateCancel
+        let confirmed = windowController?.confirmAllTabs(actionTitle: "quitting")
+            ?? viewModel.confirmDiscardIfNeeded(actionTitle: "quitting")
+        return confirmed ? .terminateNow : .terminateCancel
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -295,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
         [
             submenu("Breadboard Studio", [
-                chain("About Breadboard Studio", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+                command("About Breadboard Studio") { [unowned self] in showAbout() },
                 .separator(),
                 command("Settings…", ",") { [unowned self] in showSettings() },
                 command("Interactive Guided Tour…", available: { [unowned self] in isUnblocked }) { [unowned self] in
@@ -332,13 +351,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             command("New Breadboard Circuit", "n", [.command, .shift], available: unblocked) { [unowned self] in
                 perform(.newBreadboard)
             },
+            command("New Tab", "t", available: unblocked) { [unowned self] in
+                showStudio()
+                windowController?.newTab()
+            },
             command("New from Template…", "n", [.command, .option], available: unblocked) { [unowned self] in
                 perform(.templates)
             },
             command("Open…", "o", available: unblocked) { [unowned self] in perform(.open) },
             recent,
             .separator(),
-            chain("Close", #selector(NSWindow.performClose(_:)), "w"),
+            closeItem(),
+            command("Close Window", "w", [.command, .shift], available: { NSApp.keyWindow != nil }) {
+                NSApp.keyWindow?.performClose(nil)
+            },
             studio("Save", "s") { [unowned self] in viewModel.saveDocument() },
             studio("Save As…", "s", [.command, .shift]) { [unowned self] in viewModel.saveDocumentAs() },
             studio("Revert to Saved", when: { [unowned self] in viewModel.canRevert }) { [unowned self] in
@@ -360,6 +386,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             ]),
             studio("View BOM & SPICE Netlist…") { [unowned self] in viewModel.showEngineering(.bom) },
         ])
+    }
+
+    /// ⌘W closes a tab in the studio window and the window everywhere else.
+    private func closeItem() -> NSMenuItem {
+        let studioIsKey: () -> Bool = { [unowned self] in
+            windowController?.window != nil && NSApp.keyWindow === windowController?.window
+        }
+        let item = command("Close", "w", available: { NSApp.keyWindow != nil && NSApp.modalWindow == nil }) { [unowned self] in
+            if studioIsKey() {
+                windowController?.closeActiveTab()
+            } else {
+                NSApp.keyWindow?.performClose(nil)
+            }
+        }
+        item.dynamicTitle = { studioIsKey() ? "Close Tab" : "Close" }
+        return item
     }
 
     private func editMenu() -> NSMenuItem {
@@ -449,6 +491,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .separator(),
             submenu("Add Breadboard", boardItems),
             submenu("Add Component", partItems),
+            studio("Add Label", "t", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
+                viewModel.addLabel()
+            },
             .separator(),
             studio("Rotate Clockwise", "r", [], when: rotatable) { [unowned self] in
                 viewModel.rotateSelected(clockwise: true)
@@ -518,6 +563,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
         }
 
+        let crosshairs = CanvasCrosshairMode.allCases.map { mode in
+            studio(mode.rawValue.capitalized, checked: { [unowned self] in viewModel.crosshairMode == mode }) { [unowned self] in
+                viewModel.crosshairMode = mode
+            }
+        }
+
         return submenu("View", [
             studio("Toggle Library", "1") { [unowned self] in viewModel.showLeftSidebar.toggle() },
             studio("Toggle Inspector", "2") { [unowned self] in viewModel.showRightSidebar.toggle() },
@@ -529,7 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             submenu("Grid Style", grids),
             .separator(),
             setting("Snap to Grid", \.snapToGrid),
-            setting("Full-Canvas Alignment Crosshairs", \.showFullCrosshair),
+            submenu("Alignment Crosshairs", crosshairs),
             setting("Pin Labels", \.showPinLabels),
             setting("Reference Designators", \.showReferenceDesignators),
             setting("Component Values", \.showComponentValues),

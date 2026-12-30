@@ -66,6 +66,9 @@ iconutil -c icns "$ICONSET" -o "$ROOT/Assets/AppIcon.icns"
 cp "$ROOT/Assets/AppIcon.icns" "$RESOURCES/BreadboardStudio.icns"
 rm -rf "$ICON_TMP"
 
+# Finder document icon for .breadboard files (regenerate: swift scripts/make-document-icon.swift).
+cp "$ROOT/Assets/BreadboardDocument.icns" "$RESOURCES/BreadboardDocument.icns"
+
 cat > "$PLIST" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -89,6 +92,7 @@ cat > "$PLIST" <<'PLIST'
             <key>CFBundleTypeName</key><string>Breadboard Studio Circuit</string>
             <key>CFBundleTypeRole</key><string>Editor</string>
             <key>LSHandlerRank</key><string>Owner</string>
+            <key>CFBundleTypeIconFile</key><string>BreadboardDocument</string>
             <key>LSItemContentTypes</key>
             <array><string>com.breadboardstudio.document</string></array>
         </dict>
@@ -99,7 +103,8 @@ cat > "$PLIST" <<'PLIST'
             <key>UTTypeIdentifier</key><string>com.breadboardstudio.document</string>
             <key>UTTypeDescription</key><string>Breadboard Studio Circuit</string>
             <key>UTTypeConformsTo</key>
-            <array><string>public.json</string></array>
+            <array><string>public.json</string><string>public.data</string></array>
+            <key>UTTypeIconFile</key><string>BreadboardDocument</string>
             <key>UTTypeTagSpecification</key>
             <dict>
                 <key>public.filename-extension</key>
@@ -119,8 +124,60 @@ for key in CFBundleIconName CFBundleIconFile; do
 done
 plutil -lint "$PLIST"
 
+# Quick Look extensions. Usage: make_appex <SwiftPM product> <extension point> <class> <display name> <id suffix> [extra attribute XML]
+make_appex() {
+    local name="$1" appex="$CONTENTS/PlugIns/$1.appex"
+    mkdir -p "$appex/Contents/MacOS"
+    cp "$BIN/$name" "$appex/Contents/MacOS/$name"
+    cat > "$appex/Contents/Info.plist" <<APPEX
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>$name</string>
+    <key>CFBundleDisplayName</key><string>$4</string>
+    <key>CFBundleExecutable</key><string>$name</string>
+    <key>CFBundleIdentifier</key><string>com.breadboardstudio.app.$5</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.0.0</string>
+    <key>CFBundlePackageType</key><string>XPC!</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+    <key>LSMinimumSystemVersion</key><string>27.0</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key><string>$2</string>
+        <key>NSExtensionPrincipalClass</key><string>$3</string>
+        <key>NSExtensionAttributes</key>
+        <dict>
+            <key>QLSupportedContentTypes</key>
+            <array><string>com.breadboardstudio.document</string></array>
+            ${6:-}
+        </dict>
+    </dict>
+</dict>
+</plist>
+APPEX
+    plutil -lint -s "$appex/Contents/Info.plist"
+    codesign --force --sign - --entitlements "$ROOT/QuickLookExtension/QuickLook.entitlements" "$appex"
+}
+make_appex BreadboardQuickLookThumbnail com.apple.quicklook.thumbnail ThumbnailProvider \
+    "Breadboard Thumbnails" quicklook-thumbnail
+make_appex BreadboardQuickLookPreview com.apple.quicklook.preview PreviewProvider \
+    "Breadboard Preview" quicklook-preview "<key>QLIsDataBasedPreview</key><true/>"
+
+# Sign inside out. No --deep when signing: it would strip the extensions' sandbox entitlements.
 codesign --force --sign - "$CONTENTS/MacOS/BreadboardStudioMCP"
-codesign --force --deep --sign - "$APP"
+codesign --force --sign - "$CONTENTS/Frameworks/SFGiant.framework"
+codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
+
+# Register the document type, icon and extensions with Launch Services and PlugInKit (no launch).
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R "$APP"
+for appex in "$CONTENTS/PlugIns/"*.appex; do
+    pluginkit -a "$appex"
+done
+# The thumbnail agent caches its extension list; without a restart it keeps using the plain-text fallback.
+launchctl kickstart -k "gui/$(id -u)/com.apple.quicklook.ThumbnailsAgent" >/dev/null 2>&1 || true
 
 echo "Built $APP"

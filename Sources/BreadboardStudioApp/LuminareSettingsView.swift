@@ -1,6 +1,7 @@
 import AppKit
 import CircuitCanvas
 import CircuitCore
+import Haze
 import Luminare
 import SwiftUI
 
@@ -11,26 +12,70 @@ private enum SettingsTab: String, CaseIterable, LuminareTabItem {
     case simulation = "Simulation"
     case appearance = "Appearance"
     case export = "Export"
+    case ai = "AI"
 
     var id: String { rawValue }
     var title: String { rawValue }
 
-    var icon: Image {
-        let name = switch self {
+    var symbolName: String {
+        switch self {
         case .general:    "gearshape"
         case .canvas:     "grid"
         case .wiring:     "point.topleft.down.curvedto.point.bottomright.up"
         case .simulation: "waveform.path.ecg"
         case .appearance: "paintpalette"
         case .export:     "square.and.arrow.up"
+        case .ai:         "sparkles"
         }
-        return Image(systemName: name)
+    }
+
+    var icon: some View { SettingsTabIcon(symbol: symbolName) }
+}
+
+/// A gray symbol in a subtle rounded square, shared by the sidebar and the pane header.
+private struct SettingsTabIcon: View {
+    let symbol: String
+    var side: CGFloat = 22
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: side * 0.52, weight: .medium))
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .frame(width: side, height: side)
+            .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: side * 0.28, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: side * 0.28, style: .continuous)
+                    .strokeBorder(.quaternary, lineWidth: 1)
+            }
+            .accessibilityHidden(true)
     }
 }
 
 struct LuminareSettingsView: View {
     @ObservedObject var settings: StudioSettings
-    @State private var tab = SettingsTab.general
+    @State private var tab = LuminareSettingsView.takeRequestedTab() ?? .general
+    @State private var ai = AISettings.load()
+    @State private var storedCrosshair = UserDefaults.standard.string(forKey: LuminareSettingsView.crosshairKey)
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let headerHeight: CGFloat = 44
+    /// Shared with `StudioViewModel`; the `studio.` prefix means Reset to Defaults clears it.
+    private static let crosshairKey = "studio.crosshairMode"
+    private static let showAITab = Notification.Name("BreadboardStudio.settings.showAITab")
+    /// Set when the window may not exist yet to hear the notification.
+    private static var requestedTab: SettingsTab?
+
+    /// Makes the settings window open on, or switch to, the AI tab.
+    static func requestAITab() {
+        requestedTab = .ai
+        NotificationCenter.default.post(name: showAITab, object: nil)
+    }
+
+    private static func takeRequestedTab() -> SettingsTab? {
+        defer { requestedTab = nil }
+        return requestedTab
+    }
 
     var body: some View {
         LuminareDividedStack {
@@ -40,15 +85,62 @@ struct LuminareSettingsView: View {
             .frame(width: 210)
             .padding(.top, 44)
 
-            LuminarePane(tab.title) {
-                LuminareForm { content }
-                    .luminareFormLayout(.stacked)
-                    .id(tab)
-            }
-            .frame(width: 590)
+            pane
+                .frame(width: 590)
         }
         .frame(height: 580)
-        .luminareTint(overridingWith: Color(red: 0.0, green: 0.478, blue: 1.0))
+        .luminareTint(overridingWith: SettingsPalette.accent)
+        .onReceive(NotificationCenter.default.publisher(for: Self.showAITab)) { _ in
+            tab = .ai
+            Self.requestedTab = nil
+        }
+        // The View menu can change the mode while this window is open.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            storedCrosshair = UserDefaults.standard.string(forKey: Self.crosshairKey)
+        }
+    }
+
+    /// Stands in for `LuminarePane`, whose header blur radius is fixed, to get a subtler blur.
+    private var pane: some View {
+        ZStack(alignment: .top) {
+            LuminareForm { content }
+                .luminareFormLayout(.stacked)
+                .id(tab)
+                .safeAreaPadding(.top, Self.headerHeight - 10)
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.25),
+                                .init(color: .black, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: Self.headerHeight + 4)
+
+                        Color.black
+                    }
+                }
+
+            HStack(spacing: 7) {
+                SettingsTabIcon(symbol: tab.symbolName, side: 16)
+                Text(tab.title)
+                    .font(.system(size: 16, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .padding(.leading, 20)
+            .frame(maxWidth: .infinity, minHeight: Self.headerHeight, maxHeight: Self.headerHeight, alignment: .leading)
+            .background {
+                HazeEffect(
+                    maskProvider: LinearGradientMaskProvider(
+                        startPoint: .top, endPoint: .bottom, startOpacity: 1, endOpacity: 0
+                    ),
+                    maxBlurRadius: 2
+                )
+                .allowsHitTesting(false)
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -59,6 +151,7 @@ struct LuminareSettingsView: View {
         case .simulation: simulation
         case .appearance: appearance
         case .export:     export
+        case .ai:         aiTab
         }
     }
 
@@ -66,9 +159,12 @@ struct LuminareSettingsView: View {
 
     @ViewBuilder private var general: some View {
         LuminareSection("Behavior") {
-            LuminareToggle("Confirm before deleting breadboards with parts", isOn: $settings.confirmBreadboardDelete)
-            LuminareToggle("Show toast notifications", isOn: $settings.showToasts)
-            LuminareToggle("Zoom to fit when loading a template", isOn: $settings.zoomToFitOnLoad)
+            toggle("Confirm before deleting breadboards with parts", $settings.confirmBreadboardDelete,
+                   hint: "Asks first when you delete a breadboard that still has components on it.")
+            toggle("Show toast notifications", $settings.showToasts,
+                   hint: "Brief pop-up messages that confirm actions such as saving or exporting.")
+            toggle("Zoom to fit when loading a template", $settings.zoomToFitOnLoad,
+                   hint: "Resizes the view so the whole template or lab circuit is visible.")
         }
         LuminareSection {
             LuminareButton("All settings", "Reset to Defaults…", role: .destructive, action: confirmReset)
@@ -76,113 +172,299 @@ struct LuminareSettingsView: View {
     }
 
     @ViewBuilder private var canvas: some View {
-        LuminareSection("Grid") {
-            menu("Grid style", $settings.gridStyle, CanvasGridStyle.allCases.map { $0 }, \.displayName)
-            menu("Major grid interval", $settings.majorGridInterval, [4, 5, 8, 10]) { "\($0)" }
-            LuminareToggle("Snap to grid", isOn: $settings.snapToGrid)
-            LuminareToggle("Allow free-form placement", isOn: $settings.allowFreeFormPlacement)
-            LuminareToggle("Show mini-map", isOn: $settings.showMiniMap)
-            LuminareToggle("Full-canvas alignment crosshairs", isOn: $settings.showFullCrosshair)
+        visualSection("Grid Style", hint: "The background pattern drawn behind your circuit.") {
+            VisualPicker(
+                values: Array(CanvasGridStyle.allCases),
+                selection: $settings.gridStyle,
+                columns: 4,
+                title: \.displayName
+            ) { style in
+                GridThumbnail(style: style, theme: canvasTheme(settings.themePreset))
+            }
+        }
+        LuminareSection("Grid & Placement") {
+            menu("Major grid interval", $settings.majorGridInterval, [4, 5, 8, 10],
+                 hint: "Every this-many grid steps is drawn stronger, to help you count distances.") { "\($0)" }
+            toggle("Snap to grid", $settings.snapToGrid,
+                   hint: "Moved parts jump to the nearest grid point so pins line up.")
+            toggle("Allow free-form placement", $settings.allowFreeFormPlacement,
+                   hint: "Lets parts sit anywhere on the canvas. When off, parts must go on a breadboard if there is one.")
+            toggle("Show mini-map", $settings.showMiniMap,
+                   hint: "A small overview of the whole circuit in the corner of the canvas.")
+            menu("Crosshair style", crosshairMode, Array(CanvasCrosshairMode.allCases),
+                 hint: "Guide lines at the pointer. Centered is a small cross; Full spans the whole canvas for lining parts up.") {
+                $0.rawValue.capitalized
+            }
         }
         LuminareSection("Labels & Hover") {
-            LuminareToggle("Pin labels", isOn: $settings.showPinLabels)
-            LuminareToggle("Reference designators", isOn: $settings.showReferenceDesignators)
-            LuminareToggle("Component values", isOn: $settings.showComponentValues)
-            LuminareToggle("Floating hover tooltips", isOn: $settings.showHoverTooltips)
-            LuminareToggle("Highlight connected net on hover", isOn: $settings.highlightConnectedNet)
+            toggle("Pin labels", $settings.showPinLabels,
+                   hint: "Names each component leg, such as anode, cathode or a pin number.")
+            toggle("Reference designators", $settings.showReferenceDesignators,
+                   hint: "Short IDs that tell parts apart, such as R1, C2 or D3.")
+            toggle("Component values", $settings.showComponentValues,
+                   hint: "Shows ratings beside parts, such as 220 Ω or 100 µF.")
+            toggle("Floating hover tooltips", $settings.showHoverTooltips,
+                   hint: "A small card with details when the pointer rests on something.")
+            toggle("Highlight connected net on hover", $settings.highlightConnectedNet,
+                   hint: "Lights up everything electrically connected to the point under the pointer.")
         }
         LuminareSection("Zoom") {
-            slider("Zoom sensitivity", $settings.zoomSensitivity, 0.5...2.0, step: 0.1, suffix: "×")
-            LuminareToggle("Invert scroll-wheel zoom", isOn: $settings.invertScrollZoom)
+            slider("Zoom sensitivity", $settings.zoomSensitivity, 0.5...2.0, step: 0.1, suffix: "×",
+                   hint: "How far each scroll or pinch zooms. Higher is faster.")
+            toggle("Invert scroll-wheel zoom", $settings.invertScrollZoom,
+                   hint: "Reverses which scroll direction zooms in.")
         }
     }
 
     @ViewBuilder private var wiring: some View {
         LuminareSection("Behavior") {
-            LuminareToggle("Auto-wire from nodes in Select mode", isOn: $settings.autoWireOnNodeClick)
+            toggle("Auto-wire from nodes in Select mode", $settings.autoWireOnNodeClick,
+                   hint: "Clicking a pin or breadboard hole starts a wire without switching to the Wire tool.")
+        }
+        visualSection("Routing Style", hint: "The path a new wire takes between its two ends.") {
+            VisualPicker(
+                values: Array(WireRoutingStyle.allCases),
+                selection: $settings.wireRoutingStyle,
+                columns: 3,
+                title: \.rawValue
+            ) { style in
+                WireThumbnail(
+                    style: style,
+                    theme: canvasTheme(settings.themePreset),
+                    color: settings.wireColor,
+                    thickness: settings.wireThickness
+                )
+            }
         }
         LuminareSection("New Wires") {
-            menu("Routing style", $settings.wireRoutingStyle, WireRoutingStyle.allCases.map { $0 }, \.rawValue)
-            menu("Wire color", $settings.wireColor, WireColor.allCases.map { $0 }, \.rawValue)
-            slider("Stroke thickness", $settings.wireThickness, 1.5...4.5, step: 0.1, suffix: " pt")
+            menu("Wire color", $settings.wireColor, Array(WireColor.allCases),
+                 hint: "Color given to wires you draw from now on.", \.rawValue)
+            slider("Stroke thickness", $settings.wireThickness, 1.5...4.5, step: 0.1, suffix: " pt",
+                   hint: "How thick wires are drawn on the canvas.")
         }
     }
 
     @ViewBuilder private var simulation: some View {
         LuminareSection("Playback") {
-            slider("Default simulation speed", $settings.defaultSimulationSpeed, 0.25...2.0, step: 0.25, suffix: "×")
+            slider("Default simulation speed", $settings.defaultSimulationSpeed, 0.25...2.0, step: 0.25, suffix: "×",
+                   hint: "How fast simulated time runs. 1× is normal speed.")
         }
         LuminareSection("Simulate Mode Overlays") {
-            LuminareToggle("Animated current flow", isOn: $settings.showCurrentFlow)
-            slider("Current flow speed", $settings.currentFlowSpeed, 0.5...2.5, step: 0.1, suffix: "×")
-            LuminareToggle("Voltage heat-map", isOn: $settings.showVoltageColors)
+            toggle("Animated current flow", $settings.showCurrentFlow,
+                   hint: "Moving dots on wires show which way current flows while simulating.")
+            slider("Current flow speed", $settings.currentFlowSpeed, 0.5...2.5, step: 0.1, suffix: "×",
+                   hint: "How fast the dots move. This is visual only and does not change the simulation.")
+            toggle("Voltage heat-map", $settings.showVoltageColors,
+                   hint: "Tints wires and holes by their voltage while simulating.")
         }
     }
 
     @ViewBuilder private var appearance: some View {
-        LuminareSection("Visual Theme") {
-            LuminarePicker(
-                elements: Array(CanvasThemePreset.allCases),
+        visualSection(
+            "Canvas Theme",
+            hint: "Colors of the circuit canvas. Some themes are only dark or only light, and override Interface Appearance."
+        ) {
+            VisualPicker(
+                values: Array(CanvasThemePreset.allCases),
                 selection: $settings.themePreset,
-                columns: 3
+                columns: 3,
+                title: \.displayName
             ) { preset in
-                themeTile(preset)
-            }
-            .luminareContentSize(hasFixedHeight: false)
-        }
-        LuminareSection("Interface") {
-            LuminareCompose {
-                LuminareCompactPicker(selection: $settings.theme) {
-                    ForEach(Array(ThemeChoice.allCases), id: \.self) { choice in
-                        Text(choice == .system ? "System" : choice == .dark ? "Dark" : "Light")
-                            .tag(choice)
-                    }
-                }
-                .luminareCompactPickerStyle(.segmented)
-            } label: {
-                Text("Appearance")
+                ThemeThumbnail(theme: canvasTheme(preset))
             }
         }
-        LuminareSection("Circuit") {
-            menu("Default breadboard finish", $settings.breadboardFinish, StudioSettings.finishes) { $0 }
-            menu("Component rendering", $settings.renderStyle, ComponentRenderStyle.allCases.map { $0 }, \.displayName)
+        visualSection(
+            "Interface Appearance",
+            hint: "Light or dark windows and controls. System follows your Mac's setting."
+        ) {
+            VisualPicker(
+                values: [ThemeChoice.system, .light, .dark],
+                selection: $settings.theme,
+                columns: 3,
+                title: { $0 == .system ? "System" : $0 == .dark ? "Dark" : "Light" }
+            ) { choice in
+                InterfaceThumbnail(choice: choice)
+            }
+        }
+        visualSection(
+            "Breadboard Finish",
+            hint: "Recolors the boards on the canvas right away and applies to new ones. Change a single board in the Inspector. Schematic rendering ignores the finish."
+        ) {
+            VisualPicker(
+                values: StudioSettings.finishes,
+                selection: $settings.breadboardFinish,
+                columns: 3,
+                title: { $0 }
+            ) { finish in
+                FinishThumbnail(finish: finish)
+            }
+        }
+        visualSection(
+            "Component Rendering",
+            hint: "Physical draws parts as they look in real life. Schematic draws circuit-diagram symbols."
+        ) {
+            VisualPicker(
+                values: Array(ComponentRenderStyle.allCases),
+                selection: $settings.renderStyle,
+                columns: 2,
+                title: \.displayName
+            ) { style in
+                RenderStyleThumbnail(style: style, theme: canvasTheme(settings.themePreset))
+            }
         }
     }
 
     @ViewBuilder private var export: some View {
         LuminareSection("Images") {
-            menu("Default PNG scale", $settings.exportScale, [1, 2, 3, 4]) { "\($0)×" }
-            LuminareToggle("Include grid", isOn: $settings.exportIncludesGrid)
-            LuminareToggle("Include simulation overlays", isOn: $settings.exportIncludesSimulation)
+            menu("Default PNG scale", $settings.exportScale, [1, 2, 3, 4],
+                 hint: "Resolution multiplier. 2× is sharp on Retina displays; larger makes bigger files.") { "\($0)×" }
+            toggle("Include grid", $settings.exportIncludesGrid,
+                   hint: "Draws the background grid in exported images, if the canvas is showing it.")
+            toggle("Include simulation overlays", $settings.exportIncludesSimulation,
+                   hint: "Keeps live results, such as lit LEDs and voltage colors, in exported images.")
         }
         LuminareSection("Bill of Materials") {
-            menu("Default BOM format", $settings.bomFormat, Array(BOMFormat.allCases), \.title)
+            menu("Default BOM format", $settings.bomFormat, Array(BOMFormat.allCases),
+                 hint: "File type for the parts list: Markdown for documents, CSV for spreadsheets.", \.title)
         }
+    }
+
+    // MARK: - AI
+
+    @ViewBuilder private var aiTab: some View {
+        LuminareSection("Model") {
+            menu("Provider", aiProvider, Array(AIProvider.allCases),
+                 hint: "The service that answers in the AI sidebar. Each keeps its own model and API key.", \.displayName)
+            field("Model", hint: "The exact model ID sent to the provider. Type any ID, or pick a preset.") {
+                TextField("Model", text: aiValue(\.model), prompt: Text(ai.provider.defaultModel))
+            }
+            HStack(spacing: 6) {
+                ForEach(ai.provider.modelPresets, id: \.self) { preset in
+                    Button(preset) { aiValue(\.model).wrappedValue = preset }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+        }
+        LuminareSection("Connection") {
+            field("API key", hint: ai.provider.requiresAPIKey
+                  ? "Your secret key from the provider. Stored in this Mac's app preferences, not in circuit files."
+                  : "Optional. Only needed if your server asks for one.") {
+                SecureField("API key", text: aiValue(\.apiKey), prompt: Text(ai.provider.requiresAPIKey ? "Required" : "Optional"))
+            }
+            if ai.provider == .ollama {
+                field("Base URL", hint: "Address of the OpenAI-compatible API, usually ending in /v1. Ollama's default is \(AISettings.defaultBaseURL).") {
+                    TextField("Base URL", text: aiValue(\.customBaseURL), prompt: Text(AISettings.defaultBaseURL))
+                }
+            }
+        }
+        LuminareSection("Privacy") {
+            toggle("Include live circuit context", aiValue(\.includeCircuitContext),
+                   hint: "Sends a summary of the open circuit with each message, so answers can refer to your parts and wiring.")
+        }
+    }
+
+    private var aiProvider: Binding<AIProvider> {
+        Binding(
+            get: { ai.provider },
+            set: {
+                ai = AISettings.load(provider: $0)
+                ai.save()
+            }
+        )
+    }
+
+    private func aiValue<Value>(_ path: WritableKeyPath<AISettings, Value>) -> Binding<Value> {
+        Binding(
+            get: { ai[keyPath: path] },
+            set: {
+                ai[keyPath: path] = $0
+                ai.save()
+            }
+        )
+    }
+
+    private func field(_ title: String, hint: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            label(title, hint)
+            content()
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+        }
+        .padding(8)
     }
 
     // MARK: - Controls
 
-    private func themeTile(_ preset: CanvasThemePreset) -> some View {
-        let colors = CanvasTheme.previewColors(for: preset)
-        return VStack(spacing: 6) {
-            Circle()
-                .fill(Color(nsColor: colors.background))
-                .stroke(Color(nsColor: colors.accent), lineWidth: 3)
-                .frame(width: 28, height: 28)
-            Text(preset.displayName)
-                .font(.caption)
-                .lineLimit(1)
+    /// The setting only knows about `.full`, so `.centered` is stored beside it. The view model
+    /// re-reads both when the setting is assigned, so the default must be written first.
+    private var crosshairMode: Binding<CanvasCrosshairMode> {
+        Binding(
+            get: {
+                if settings.showFullCrosshair { return .full }
+                return storedCrosshair == CanvasCrosshairMode.centered.rawValue ? .centered : .off
+            },
+            set: { mode in
+                storedCrosshair = mode.rawValue
+                UserDefaults.standard.set(mode.rawValue, forKey: Self.crosshairKey)
+                settings.showFullCrosshair = mode == .full
+            }
+        )
+    }
+
+    private func canvasTheme(_ preset: CanvasThemePreset) -> CanvasTheme {
+        CanvasTheme.current(
+            for: NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua),
+            accentHex: preset.accentHex,
+            themePreset: preset
+        )
+    }
+
+    private func info(_ hint: String) -> some View {
+        LuminareToolTip(systemImage: "info.circle", text: hint)
+            .accessibilityLabel(hint)
+    }
+
+    private func label(_ title: String, _ hint: String) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+            info(hint)
         }
-        .padding(.vertical, 10)
+    }
+
+    private func visualSection(
+        _ title: String,
+        hint: String,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> some View {
+        LuminareSection {
+            content()
+                .padding(8)
+        } header: {
+            label(title, hint)
+        }
+    }
+
+    private func toggle(_ title: String, _ isOn: Binding<Bool>, hint: String) -> some View {
+        LuminareToggle(isOn: isOn) { label(title, hint) }
     }
 
     private func menu<Value: Hashable>(
         _ title: String,
         _ selection: Binding<Value>,
         _ values: [Value],
+        hint: String,
         _ name: @escaping (Value) -> String
     ) -> some View {
-        LuminarePickerMenu(title, selection: selection, items: values) { Text(name($0)) }
+        LuminarePickerMenu(selection: selection, items: values) {
+            Text(name($0))
+        } label: {
+            label(title, hint)
+        }
     }
 
     private func slider(
@@ -190,7 +472,8 @@ struct LuminareSettingsView: View {
         _ value: Binding<Double>,
         _ range: ClosedRange<Double>,
         step: Double,
-        suffix: String
+        suffix: String,
+        hint: String
     ) -> some View {
         // Rounding here keeps the track free of tick marks.
         let rounded = Binding(
@@ -198,12 +481,13 @@ struct LuminareSettingsView: View {
             set: { value.wrappedValue = ($0 / step).rounded() * step }
         )
         return LuminareSlider(
-            title,
             value: rounded,
             in: range,
             format: .number.precision(.fractionLength(0...2)),
             suffix: Text(suffix)
-        )
+        ) {
+            label(title, hint)
+        }
     }
 
     private func confirmReset() {

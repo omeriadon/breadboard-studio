@@ -12,9 +12,19 @@ struct MCPBridgeError: LocalizedError {
 /// Carries out the bridge's methods on the live view model. Never shows alerts or activates the app.
 @MainActor
 struct MCPBridgeRouter {
-    let viewModel: StudioViewModel
+    /// Looked up on every use, so requests follow whichever document tab is in front.
+    private let activeViewModel: () -> StudioViewModel
+    var viewModel: StudioViewModel { activeViewModel() }
     /// Called after a change, so the app can put a window on screen behind the others.
     var didChange: () -> Void = {}
+
+    init(viewModel: StudioViewModel) {
+        activeViewModel = { viewModel }
+    }
+
+    init(activeViewModel: @escaping () -> StudioViewModel) {
+        self.activeViewModel = activeViewModel
+    }
 
     private typealias Params = [String: JSONValue]
     private var document: CircuitDocument { viewModel.document }
