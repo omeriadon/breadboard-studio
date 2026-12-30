@@ -85,7 +85,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func configureWindow(for windowScene: UIWindowScene, externalURL: URL?) {
         guard window == nil else { return }
 
-        let rootDocumentVC = BreadboardDocumentViewController()
+        let rootDocumentVC = BreadboardDocumentViewController(document: nil)
         let navigationController = UINavigationController(rootViewController: rootDocumentVC)
 
         let window = UIWindow(windowScene: windowScene)

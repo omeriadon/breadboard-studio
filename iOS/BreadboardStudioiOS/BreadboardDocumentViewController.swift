@@ -28,6 +28,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private var editorModel: EditorModel?
     private var settingsObserver: AnyCancellable?
     private var hasPresentedLegacyBrowser = false
+    private var hasConfiguredLaunchOptions = false
 
     override var document: UIDocument? {
         didSet {
@@ -39,11 +40,12 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
     override init(document: UIDocument? = nil) {
         super.init(document: document)
-        configureLaunchOptions()
+        configureLaunchOptionsIfNeeded()
     }
 
     override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
         super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+        configureLaunchOptionsIfNeeded()
     }
 
     @available(*, unavailable)
@@ -68,31 +70,37 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
     // MARK: - Launch Options (iOS 18+ / 27+)
 
-    private func configureLaunchOptions() {
+    private func configureLaunchOptionsIfNeeded() {
+        guard !hasConfiguredLaunchOptions else { return }
+        hasConfiguredLaunchOptions = true
         guard #available(iOS 18.0, *) else { return }
+
+        let options = UIDocumentViewController.LaunchOptions()
 
         // Clear the plain default title/subtitle so our custom-crafted hero lockup
         // (app icon + gradient display title + SF Mono STUDIO badge + tagline) owns the hero space.
-        launchOptions.title = ""
+        options.title = ""
         if #available(iOS 27.0, *) {
-            launchOptions.subtitle = nil
+            options.subtitle = nil
         }
 
-        launchOptions.browserViewController = browser
+        options.browserViewController = browser
 
         let newCircuitAction = UIDocumentViewController.LaunchOptions.createDocumentAction(withIntent: .newCircuit)
         newCircuitAction.title = "New Circuit"
-        launchOptions.primaryAction = newCircuitAction
+        options.primaryAction = newCircuitAction
 
         let templatesAction = UIDocumentViewController.LaunchOptions.createDocumentAction(withIntent: .fromTemplate)
         templatesAction.title = "Starter Templates"
-        launchOptions.secondaryAction = templatesAction
+        options.secondaryAction = templatesAction
 
         var backgroundConfig = UIBackgroundConfiguration.clear()
         backgroundConfig.customView = LaunchBlueprintBackgroundView()
-        launchOptions.background = backgroundConfig
+        options.background = backgroundConfig
 
-        launchOptions.foregroundAccessoryView = LaunchHeroLockupView()
+        options.foregroundAccessoryView = LaunchHeroLockupView()
+
+        self.launchOptions = options
     }
 
     private func observeThemePreference() {
