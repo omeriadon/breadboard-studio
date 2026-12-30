@@ -113,6 +113,62 @@ public enum CircuitAnalyzer {
         return FrequencySweepResult(points: points, cutoffHz: cutoff(points, gain: { point($0).gainDB }))
     }
 
+    /// The Bode response at any probe, for parametric sweeps.
+    static func frequencyResponse(
+        document: CircuitDocument,
+        sourceComponentID: UUID,
+        startHz: Double,
+        endHz: Double,
+        pointsPerDecade: Int,
+        probe: AnalysisProbe,
+        catalog: ComponentCatalog
+    ) -> [FrequencyPoint] {
+        guard startHz > 0, endHz > startHz, pointsPerDecade > 0,
+              let operatingPoint = CircuitSimulator.operatingPoint(document: document, catalog: catalog),
+              operatingPoint.elements.contains(where: { $0.flat.instance.id == sourceComponentID }) else {
+            return []
+        }
+        let netlist = operatingPoint.netlist
+        var positive: Int?
+        var negative: Int?
+        switch probe {
+        case .component(let id):
+            guard let part = document.component(id: id),
+                  let pins = document.descriptor(for: part.typeID, catalog: catalog)?.pins,
+                  let first = pins.first else {
+                return []
+            }
+            positive = netlist.net(id, first.id)
+            negative = pins.count > 1 ? netlist.net(id, pins[1].id) : nil
+        case .pin(let id, let pinID):
+            positive = netlist.net(id, pinID)
+            guard positive != nil else {
+                return []
+            }
+        case .net(let name):
+            guard let label = document.netLabels.first(where: { $0.netName == NetLabel(name: name, position: .zero).netName }) else {
+                return []
+            }
+            positive = netlist.netOfKey[.point(scope: NetlistBuilder.rootScope, label.position)]
+        }
+        let positiveNode = positive.flatMap { operatingPoint.nodeOfNet[$0] }
+        let negativeNode = negative.flatMap { operatingPoint.nodeOfNet[$0] }
+        let solver = ACSolver(operatingPoint: operatingPoint, sourceID: sourceComponentID)
+
+        let decades = log10(endHz / startHz)
+        let count = max(Int((decades * Double(pointsPerDecade)).rounded(.up)), 1)
+        return (0...count).map { index in
+            let frequency = startHz * pow(10, decades * Double(index) / Double(count))
+            let voltages = solver.solve(frequencyHz: frequency)
+            let output = (positiveNode.map { voltages[$0] } ?? .zero) - (negativeNode.map { voltages[$0] } ?? .zero)
+            return FrequencyPoint(
+                frequencyHz: frequency,
+                gainDB: 20 * log10(max(output.magnitude, 1e-12)),
+                phaseDegrees: output.phaseDegrees
+            )
+        }
+    }
+
     /// Finds the first crossing of the half-power level, then narrows it down by bisection.
     private static func cutoff(_ points: [FrequencyPoint], gain: (Double) -> Double) -> Double? {
         guard let peak = points.map(\.gainDB).max() else {
