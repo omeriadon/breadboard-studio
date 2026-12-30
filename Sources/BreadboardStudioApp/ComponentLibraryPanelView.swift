@@ -95,19 +95,19 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         let boards = BreadboardKind.allCases.filter {
             matches([$0.displayName, $0.shortName, "breadboard", "protoboard"])
         }
-        section("breadboards", "Breadboards", ComponentCategory.breadboards.systemImage,
+        section("breadboards", "Breadboards", StudioTheme.breadboardSymbol,
                 StudioTheme.categoryTint(.breadboards), boards.map { .breadboard($0) })
 
         for category in categories {
             let items = ComponentCatalog.shared.descriptors(in: category).filter {
                 matches([$0.displayName, $0.typeID, $0.summary, category.rawValue])
             }
-            section(category.rawValue, category.rawValue, category.systemImage,
+            section(category.rawValue, category.rawValue, StudioTheme.categorySymbol(category),
                     StudioTheme.categoryTint(category), items.map { .component($0) })
         }
 
         let ics = custom.filter { matches([$0.displayName, $0.summary, "custom"]) }
-        section("custom_ics", "Custom ICs", ComponentCategory.customICs.systemImage,
+        section("custom_ics", "Custom ICs", StudioTheme.categorySymbol(.customICs),
                 StudioTheme.categoryTint(.customICs), ics.map { .component($0) },
                 emptyNote: query.isEmpty ? "Select parts and choose “Package as Custom IC…” to build reusable chips." : nil)
 
@@ -238,7 +238,7 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
         case .breadboard(let kind):
             title = kind.shortName
             subtitle = "\(kind.spec.holes.count) tie-points • \(kind.spec.columns) cols"
-            symbol = "square.grid.3x3.fill"
+            symbol = StudioTheme.breadboardSymbol
             tint = StudioTheme.categoryTint(.breadboards)
             help = kind.displayName
         case .component(let descriptor):

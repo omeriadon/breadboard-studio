@@ -29,6 +29,9 @@ ditto "$BIN/SFGiant.framework" "$CONTENTS/Frameworks/SFGiant.framework"
 install_name_tool -add_rpath @executable_path/../Frameworks "$CONTENTS/MacOS/BreadboardStudio"
 ditto "$BIN/BreadboardStudio_BreadboardStudioApp.bundle" "$RESOURCES/BreadboardStudio_BreadboardStudioApp.bundle"
 
+mkdir -p "$RESOURCES/Symbols"
+cp "$ROOT"/Assets/Symbols/*.pdf "$RESOURCES/Symbols/"
+
 # Compile the Liquid Glass Icon Composer bundle (Assets.car + .icns).
 rm -f "$ICON_PLIST"
 "$ACTOOL" --compile "$RESOURCES" \

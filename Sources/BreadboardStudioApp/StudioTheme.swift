@@ -69,23 +69,25 @@ enum StudioTheme {
         return categoryTint(descriptor.category)
     }
 
+    /// The SF Symbol name for a part, or a `custom:` name for the bundled SF Builder symbols.
     static func symbolName(for kind: SymbolKind) -> String {
         switch kind {
+        case .resistor, .potentiometer: return custom("resistor")
+        case .capacitorElectrolytic, .capacitorCeramic: return custom("capacitor")
+        case .diode, .zenerDiode:    return custom("diode")
+        case .npnTransistor, .pnpTransistor, .nMosfet: return custom("transistor")
+        case .inductor:              return custom("inductor")
+        case .ground:                return custom("ground")
+        case .timer555, .ic74HC00, .ic74HC04, .ic74HC08, .ic74HC32, .ic74HC86, .ic74HC02,
+             .ic74HC74, .ic74HC595, .ic74HC161, .ic74HC138, .cd4511, .l293d, .pc817, .customIC:
+            return custom("dip_ic")
         case .voltageSource:         return "bolt.fill"
         case .battery9V:             return "battery.100percent.bolt"
         case .batteryPackAA:         return "bolt.batteryblock.fill"
         case .coinCell:              return "circle.circle.fill"
         case .usbPower:              return "cable.connector"
-        case .ground:                return "arrow.down.to.line.compact"
         case .functionGenerator:     return "waveform.path.ecg"
-        case .resistor:              return "line.horizontal.3.decrease"
-        case .potentiometer:         return "dial.medium.fill"
-        case .capacitorElectrolytic: return "pause.rectangle.fill"
-        case .capacitorCeramic:      return "pause"
-        case .inductor:              return "waveform"
         case .fuse:                  return "flame.fill"
-        case .diode:                 return "arrowtriangle.right.fill"
-        case .zenerDiode:            return "arrowtriangle.right.square.fill"
         case .led:                   return "lightbulb.led.fill"
         case .rgbLed:                return "sparkle"
         case .sevenSegment:          return "8.square.fill"
@@ -93,11 +95,7 @@ enum StudioTheme {
         case .pushbutton:            return "button.programmable"
         case .switchSPDT:            return "arrow.triangle.branch"
         case .dipSwitch4:            return "slider.vertical.3"
-        case .npnTransistor:         return "cpu"
-        case .pnpTransistor:         return "cpu.fill"
-        case .nMosfet:               return "square.stack.3d.up.fill"
         case .opAmp:                 return "triangle.fill"
-        case .timer555:              return "timer"
         case .raspberryPiHeader:     return "memorychip.fill"
         case .raspberryPiPico:       return "memorychip"
         case .buzzer:                return "speaker.wave.2.fill"
@@ -105,15 +103,12 @@ enum StudioTheme {
         case .voltmeter:             return "gauge.with.dots.needle.67percent"
         case .ammeter:               return "gauge.with.dots.needle.33percent"
         case .oscilloscopeProbe:     return "waveform.path"
-        case .customIC:              return "shippingbox.fill"
         case .arduinoUno:            return "memorychip.fill"
         case .esp32DevKit:           return "wifi"
         case .photoresistor:         return "sun.max.fill"
         case .thermistor:            return "thermometer.medium"
         case .relaySPDT:             return "arrow.left.arrow.right"
         case .servoMotor:            return "gearshape.fill"
-        case .ic74HC00:              return "cpu"
-        case .ic74HC04:              return "cpu"
         case .lm7805:               return "bolt.square.fill"
         case .ams1117:              return "bolt.square"
         case .lipoPack:             return "battery.100percent"
@@ -131,23 +126,44 @@ enum StudioTheme {
         case .oledDisplay:          return "display"
         case .stepperMotor:         return "gearshape.2.fill"
         case .speaker:              return "speaker.wave.3.fill"
-        case .l293d:                return "arrow.left.arrow.right.square"
-        case .pc817:                return "light.beacon.max"
         case .levelShifter:         return "arrow.up.arrow.down.square"
         case .crystal:              return "metronome"
-        case .ic74HC08:             return "cpu"
-        case .ic74HC32:             return "cpu"
-        case .ic74HC86:             return "cpu"
-        case .ic74HC02:             return "cpu"
-        case .ic74HC74:             return "cpu"
-        case .ic74HC595:            return "cpu"
-        case .ic74HC161:            return "cpu"
-        case .ic74HC138:            return "cpu"
-        case .cd4511:               return "cpu"
         case .lcd1602:              return "textformat"
         case .logicProbe:           return "waveform.path"
         case .clockGenerator:       return "clock.fill"
         }
+    }
+
+    static let breadboardSymbol = custom("breadboard")
+    static let multimeterSymbol = custom("multimeter")
+    static let oscilloscopeSymbol = custom("oscilloscope")
+
+    static func categorySymbol(_ category: ComponentCategory) -> String {
+        switch category {
+        case .breadboards: return breadboardSymbol
+        case .customICs:   return custom("dip_ic")
+        default:           return category.systemImage
+        }
+    }
+
+    private static let customPrefix = "custom:"
+    private static func custom(_ name: String) -> String { customPrefix + name }
+    private static var customCache: [String: NSImage] = [:]
+
+    /// A bundled SF Builder symbol as a square template image.
+    static func customSymbol(_ name: String, pointSize: CGFloat = 15) -> NSImage? {
+        let key = "\(name)@\(pointSize)"
+        if let cached = customCache[key] { return cached }
+        // Unbundled builds (`swift run`) read straight from the source tree.
+        let url = Bundle.main.url(forResource: name, withExtension: "pdf", subdirectory: "Symbols")
+            ?? URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Assets/Symbols/\(name).pdf")
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        image.isTemplate = true
+        image.size = NSSize(width: pointSize, height: pointSize)
+        customCache[key] = image
+        return image
     }
 
     static func ledColor(named name: String) -> NSColor {
@@ -180,6 +196,12 @@ enum StudioTheme {
     // MARK: - Factories
 
     static func symbol(_ name: String, size: CGFloat = 12, weight: NSFont.Weight = .medium, description: String? = nil) -> NSImage {
+        if name.hasPrefix(customPrefix) {
+            // The frame is the whole glyph, so it needs to be larger than an SF Symbol's point size.
+            let image = customSymbol(String(name.dropFirst(customPrefix.count)), pointSize: (size * 1.25).rounded())?.copy() as? NSImage
+            image?.accessibilityDescription = description
+            return image ?? NSImage()
+        }
         let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
         return NSImage(systemSymbolName: name, accessibilityDescription: description)?
             .withSymbolConfiguration(configuration) ?? NSImage()

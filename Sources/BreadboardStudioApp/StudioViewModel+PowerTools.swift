@@ -177,6 +177,13 @@ extension StudioViewModel {
         }
     }
 
+    func showCircuitAnalyzer() {
+        let controller = analyzerController ?? CircuitAnalyzerWindowController(viewModel: self)
+        analyzerController = controller
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+    }
+
     public func showEngineering(_ tab: EngineeringTab) {
         engineeringTab = tab
         showEngineeringSheet = true
