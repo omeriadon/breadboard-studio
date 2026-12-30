@@ -196,6 +196,16 @@ public enum SymbolKind: String, Codable, Hashable, Sendable {
     case lcd1602
     case logicProbe
     case clockGenerator
+    case cd4017
+    case ic74HC14
+    case lm358
+    case lm339
+    case lm386
+    case bridgeRectifier
+    case transformer
+    case solidStateRelay
+    case quadSevenSegment
+    case electretMicrophone
 }
 
 /// Modular, data-driven definition of a circuit component.
