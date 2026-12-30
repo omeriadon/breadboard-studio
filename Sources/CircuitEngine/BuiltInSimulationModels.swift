@@ -192,16 +192,42 @@ struct FuseModel: ComponentSimulationModel {
     func stamp(_ c: inout StampContext) {
         // Editing the "blown" property (replacing the fuse) clears a tripped state.
         let flag: Double = c.bool("blown", false) ? 1 : 0
-        if let last = c.state["flag"], last != flag { c.state["tripped"] = 0 }
+        if let last = c.state["flag"], last != flag {
+            c.state["tripped"] = 0
+            c.state["i2t"] = 0
+        }
         c.state["flag"] = flag
         c.resistor("a", "b", isBlown(c) ? 1e9 : closedResistance)
     }
+    /// The melting integral in A²s: the property if set, else 20 ms at the rated current squared.
+    static func meltingIntegral(_ c: StampContext) -> Double {
+        let given = c.double("meltingI2t", 0)
+        let rating = c.double("maxCurrent", 0.5)
+        return given > 0 ? given : 0.02 * rating * rating
+    }
+
+    /// The integral of `I² - Irated²` after this substep. It drains away while under the rating.
+    private func accumulated(_ c: StampContext) -> Double {
+        let current = c.pinCurrent("a")
+        let rating = c.double("maxCurrent", 0.5)
+        let previous = c.state["i2t"] ?? 0
+        guard abs(current) > rating else {
+            return previous * exp(-c.dt)
+        }
+        return previous + (current * current - rating * rating) * c.dt
+    }
+
     func postSolve(_ c: inout StampContext) -> Bool {
         guard !isBlown(c), abs(c.pinCurrent("a")) > c.double("maxCurrent", 0.5) else { return false }
+        // A DC operating point holds for ever, so any overload blows the fuse.
+        guard c.isDC || accumulated(c) >= Self.meltingIntegral(c) else { return false }
         c.state["tripped"] = 1
         return true
     }
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
+        if !c.isDC && !isBlown(c) {
+            c.state["i2t"] = accumulated(c)
+        }
         var t = twoTerminal(c, "a", "b")
         t.isBlown = isBlown(c)
         t.isActive = !t.isBlown && abs(t.current) > 1e-6

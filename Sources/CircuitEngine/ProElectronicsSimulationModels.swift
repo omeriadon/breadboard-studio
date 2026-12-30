@@ -232,7 +232,7 @@ struct DarlingtonModel: ComponentSimulationModel {
 
 /// Piecewise-linear clamp: a diode forward, and a stiff source past the breakdown voltage.
 struct SuppressorModel: ComponentSimulationModel {
-    let modelID = "tvs"
+    var modelID = "tvs"
 
     func stamp(_ c: inout StampContext) {
         let reverse = c.voltage("cathode", "anode")
@@ -434,7 +434,7 @@ struct CurrentSourceModel: ComponentSimulationModel {
 /// A thermal fuse. Heat settles at (I / trip current)², trips at 1 and clears after the voltage
 /// across the tripped part is removed. The DC operating point trips at once.
 struct PolyfuseModel: ComponentSimulationModel {
-    let modelID = "polyfuse"
+    var modelID = "polyfuse"
     private static let trippedResistance = 1_000.0
 
     func stamp(_ c: inout StampContext) {

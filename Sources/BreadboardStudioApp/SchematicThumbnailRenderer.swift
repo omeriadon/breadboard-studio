@@ -503,10 +503,214 @@ private struct Pen {
             line([(35, 16), (38.5, 16)])
             text("D/A", 19, 13, size: 7)
             line([(10, 23), (13, 23), (13, 21), (16, 21), (16, 19), (19, 19)], width: 1)
+        case "opamp_tl072": dualOpAmp("072")
+        case "opamp_ne5532": dualOpAmp("5532")
+        case "ota_lm13700":
+            // An OTA: the amplifier triangle with a current output and a bias pin underneath.
+            line([(9, 3), (26, 13), (9, 23)], closed: true)
+            line([(3, 8), (9, 8)])
+            line([(3, 18), (9, 18)])
+            minus(13, 8.5, ink, r: 1.8)
+            plus(13, 17.5, ink, r: 1.8)
+            line([(26, 13), (27, 13)])
+            circle(30, 13, 3, width: 1.2)
+            circle(33.5, 13, 3, width: 1.2)
+            line([(36.5, 13), (38.5, 13)], width: 1.2)
+            arrow(18, 30, 18, 19, head: 4)
+            text("Iabc", 28, 26.5, size: 5.5)
+        case "dac_mcp4725":
+            converterBlock(outputOnRight: true)
+            text("DAC", 19, 12.5, size: 7)
+            // A staircase: the analog output of successive codes.
+            line([(11, 24), (14, 24), (14, 22), (17, 22), (17, 20), (20, 20), (20, 18), (23, 18)], width: 1)
+        case "adc_ads1115":
+            converterBlock(outputOnRight: false)
+            text("ADC", 21, 12.5, size: 7)
+            text("16b", 21, 21.5, size: 6)
+        case "analog_mux_cd4051":
+            line([(13, 2), (27, 9), (27, 23), (13, 30)], closed: true)
+            for index in 0..<8 {
+                let y = 5 + CGFloat(index) * 3.1
+                line([(5, y), (13, y)], width: 0.9)
+            }
+            line([(27, 16), (37, 16)])
+            // The wiper, set to one of the inputs.
+            line([(16, 11.2), (24, 16)], width: 1.2)
+            dot(16, 11.2, 1.2)
+            dot(24, 16, 1.2)
+            text("4051", 31, 27, size: 5)
+        case "buck_lm2596_regulator": powerStage("2596", stepsUp: false)
+        case "boost_mt3608_ic": powerStage("3608", stepsUp: true)
+        case "lipo_charger_tp4056":
+            // A cell being charged.
+            rect(14, 7, 13, 17, radius: 2)
+            line([(18, 7), (18, 4.5), (23, 4.5), (23, 7)], width: 1.2)
+            solid([(22, 9.5), (17, 16.5), (20.3, 16.5), (18.8, 22), (24, 14.5), (20.7, 14.5)], yellow)
+            arrow(2, 15.5, 13, 15.5, head: 4)
+            line([(27, 15.5), (37, 15.5)])
+            plus(32, 9)
+            text("4.2V", 20, 28, size: 5.5)
+        case "load_switch_tps22919":
+            line([(2, 11), (11, 11)])
+            line([(28, 11), (38, 11)])
+            circle(12.5, 11, 1.8)
+            circle(26.5, 11, 1.8)
+            line([(14, 10), (26, 4)], width: 1.7)
+            rect(11, 17, 18, 10, radius: 1.5, width: 1.1)
+            line([(20, 17), (20, 8)], width: 0.8)
+            line([(3, 22), (11, 22)], width: 1.1)
+            text("ON", 20, 22, size: 6)
+        case "hbridge_drv8833": hBridge()
+        case "stepper_driver_a4988":
+            rect(8, 3, 24, 26, radius: 2)
+            // STEP pulses in, two coil phases out.
+            line([(2, 12), (4, 12), (4, 8), (6, 8), (6, 12), (8, 12)], width: 1)
+            line([(2, 22), (8, 22)], width: 1.1)
+            for y in [CGFloat(8), 13, 19, 24] { line([(32, y), (37, y)], width: 1.1) }
+            text("STEP", 20, 11, size: 6)
+            text("DIR", 20, 21, size: 6)
+        case "stepper_motor_nema17":
+            // The square NEMA flange with its four screws and shaft.
+            rect(7, 3, 26, 26, radius: 3)
+            for x in [CGFloat(10.5), 29.5] {
+                for y in [CGFloat(6.5), 25.5] { circle(x, y, 1.3, width: 0.9) }
+            }
+            circle(20, 16, 8, width: 1.2)
+            dot(20, 16, 2.6)
+            line([(2, 11), (7, 11)], width: 1.1)
+            line([(2, 21), (7, 21)], width: 1.1)
+            line([(33, 11), (38, 11)], width: 1.1)
+            line([(33, 21), (38, 21)], width: 1.1)
+        case "temp_sensor_tmp36":
+            // A thermometer beside its analog output.
+            line([(11, 20.5), (11, 6)], width: 1.3)
+            arc(14, 6, 3, 180, 360, width: 1.3)
+            line([(17, 6), (17, 20.5)], width: 1.3)
+            circle(14, 24, 4.5, width: 1.3)
+            dot(14, 24, 2.4, red)
+            line([(14, 23), (14, 10)], red, width: 1.8)
+            line([(21, 22), (24, 19), (27, 19), (33, 11), (37, 11)], width: 1.2)
+            text("°C", 29, 26, size: 6.5)
+        case "imu_mpu6050":
+            // Three axes with rotation about the vertical one.
+            dot(15, 20, 1.8)
+            arrow(15, 20, 33, 20, head: 4)
+            arrow(15, 20, 15, 3, head: 4)
+            arrow(15, 20, 5, 29, head: 4)
+            arc(15, 9, 6, -40, 220, width: 1)
+            text("IMU", 29, 10, size: 6.5)
+        case "env_sensor_bme280":
+            // Vented sensor lid, a humidity drop and a pressure wave.
+            rect(4, 5, 18, 18, radius: 2)
+            circle(13, 14, 2.2, width: 1.1)
+            let drop = CGMutablePath()
+            drop.move(to: pt(30, 3))
+            drop.addCurve(to: pt(30, 16), control1: pt(38, 12), control2: pt(35, 16))
+            drop.addCurve(to: pt(30, 3), control1: pt(25, 16), control2: pt(22, 12))
+            stroke(drop, blue, width: 1.2)
+            line([(25, 22), (28, 19.5), (31, 22), (34, 19.5), (37, 22)], width: 1)
+            text("BME", 13, 28, size: 5.5)
+        case "rotary_encoder_ec11":
+            // A detented knob over its two quadrature channels.
+            circle(20, 10, 7)
+            line([(20, 10), (24, 5)], width: 1.8)
+            line([(5, 23), (10, 23), (10, 19), (18, 19), (18, 23), (26, 23), (26, 19), (34, 19)], width: 1)
+            line([(5, 29), (14, 29), (14, 25), (22, 25), (22, 29), (30, 29), (30, 25), (34, 25)], width: 1)
+        case "hall_effect_sensor":
+            // A horseshoe magnet approaching the switch.
+            arc(10, 14, 7, 90, 270, width: 3)
+            line([(10, 7), (14, 7)], red, width: 3)
+            line([(10, 21), (14, 21)], blue, width: 3)
+            for y in [CGFloat(11), 17] { line([(16, y), (20, y)], width: 0.9) }
+            rect(22, 7, 14, 15, radius: 2)
+            text("H", 29, 14.5, size: 8)
+            line([(29, 22), (29, 29)], width: 1.2)
+        case "current_sensor_ina219":
+            // A shunt in the supply line, read differentially.
+            line([(2, 7), (11, 7), (13, 4), (17, 10), (21, 4), (25, 10), (27, 7), (38, 7)], width: 1.2)
+            line([(9, 7), (9, 14), (14, 14)], width: 1)
+            line([(30, 7), (30, 14), (26, 14)], width: 1)
+            line([(11, 14), (29, 14), (20, 29)], closed: true)
+            text("I", 20, 19, size: 7)
+        case "can_transceiver_mcp2551": transceiver("CAN")
+        case "rs485_max485": transceiver("485")
         default:
             return false
         }
         return true
+    }
+
+    /// Two amplifiers sharing a package.
+    private func dualOpAmp(_ number: String) {
+        for y in [CGFloat(9), 23] {
+            line([(12, y - 7), (27, y), (12, y + 7)], closed: true)
+            line([(5, y - 3.5), (12, y - 3.5)], width: 1.1)
+            line([(5, y + 3.5), (12, y + 3.5)], width: 1.1)
+            line([(27, y), (32, y)], width: 1.2)
+            minus(15.5, y - 3, ink, r: 1.5)
+            plus(15.5, y + 3, ink, r: 1.5)
+        }
+        text(number, 32.5, 16, size: 5)
+    }
+
+    /// The arrow-shaped block of a data converter, pointing from digital to analog or back.
+    private func converterBlock(outputOnRight: Bool) {
+        if outputOnRight {
+            line([(7, 4), (26, 4), (35, 16), (26, 28), (7, 28)], closed: true)
+            line([(35, 16), (38.5, 16)])
+            for y in [CGFloat(10), 22] { line([(2, y), (7, y)], width: 1.1) }
+        } else {
+            line([(33, 4), (14, 4), (5, 16), (14, 28), (33, 28)], closed: true)
+            line([(1.5, 16), (5, 16)])
+            for y in [CGFloat(10), 22] { line([(33, y), (38, y)], width: 1.1) }
+        }
+    }
+
+    /// A bare switching regulator IC: its waveform, voltage step and part number.
+    private func powerStage(_ number: String, stepsUp: Bool) {
+        rect(6, 3, 28, 26, radius: 2)
+        line([(1.5, 10), (6, 10)])
+        line([(34, 10), (38.5, 10)])
+        line([(1.5, 22), (6, 22)], width: 1.1)
+        line([(34, 22), (38.5, 22)], width: 1.1)
+        line([(10, 14), (13, 14), (13, 7), (18, 7), (18, 14), (22, 14)], width: 1.1)
+        if stepsUp {
+            arrow(28, 15, 28, 6, head: 4)
+        } else {
+            arrow(28, 6, 28, 15, head: 4)
+        }
+        text(number, 20, 22.5, size: 6.5)
+    }
+
+    /// Four switches around a motor.
+    private func hBridge() {
+        line([(9, 3), (31, 3)], width: 1.2)
+        line([(9, 29), (31, 29)], width: 1.2)
+        for x in [CGFloat(9), 31] {
+            line([(x, 3), (x, 7)], width: 1.2)
+            line([(x, 7), (x + 3.5, 11.5)], width: 1.4)
+            line([(x, 12), (x, 20)], width: 1.2)
+            line([(x, 20), (x + 3.5, 24.5)], width: 1.4)
+            line([(x, 25), (x, 29)], width: 1.2)
+        }
+        line([(9, 16), (14.5, 16)], width: 1.2)
+        line([(25.5, 16), (31, 16)], width: 1.2)
+        circle(20, 16, 5.5, width: 1.3)
+        text("M", 20, 16.2, size: 7)
+    }
+
+    /// A bus transceiver: driver and receiver sharing a differential pair.
+    private func transceiver(_ bus: String) {
+        line([(15, 3), (27, 9), (15, 15)], closed: true)
+        line([(27, 17), (15, 23), (27, 29)], closed: true)
+        line([(3, 9), (15, 9)], width: 1.2)
+        line([(3, 23), (15, 23)], width: 1.2)
+        line([(27, 9), (37, 9)], width: 1.2)
+        line([(30, 13), (37, 13)], width: 1.2)
+        circle(28.8, 12, 1.4, width: 1)
+        line([(33, 9), (33, 20), (27, 20)], width: 0.9)
+        line([(36, 13), (36, 26), (27, 26)], width: 0.9)
+        text(bus, 8, 16.2, size: 5.5)
     }
 
     private func jfet(pChannel: Bool) {

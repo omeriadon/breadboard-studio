@@ -378,6 +378,29 @@ public final class CircuitSimulator {
 
         func voltage(ofNet net: Int) -> Double { nodeOfNet[net].map { voltages[$0] } ?? 0 }
 
+        var temperatures: [UUID: Double] = [:]
+        var failures: [UUID: ComponentFailureState] = [:]
+        for element in elements {
+            guard let profile = ThermalPhysicsEngine.profile(for: element.context) else {
+                continue
+            }
+            // A DC operating point is what the circuit looks like once it has warmed up.
+            let temperature = isDC
+                ? ThermalPhysicsEngine.steadyTemperature(
+                    power: ThermalPhysicsEngine.stress(for: element.context).power,
+                    profile: profile,
+                    ambientC: options.ambientTemperatureC
+                )
+                : element.context.state["tj"] ?? options.ambientTemperatureC
+            let state = ThermalPhysicsEngine.failureState(of: element.context, temperatureC: temperature, profile: profile)
+            let owner = element.flat.ownerID
+            temperatures[owner] = max(temperatures[owner] ?? temperature, temperature)
+            failures[owner] = max(failures[owner] ?? state, state)
+            if state == .thermalShutdown && profile.shutdownTemperatureC != nil {
+                diagnostics.append(.make(.warning, "\(element.flat.instance.label) has shut down to protect itself from overheating.", owner))
+            }
+        }
+
         for (instance, descriptor) in netlist.subcircuitInstances {
             var total = telemetry[instance.id] ?? ComponentTelemetry()
             for pin in descriptor.pins {
@@ -427,7 +450,9 @@ public final class CircuitSimulator {
             totalPowerWatts: totalPower,
             isConverged: converged,
             wireCurrents: wireCurrents,
-            componentPowers: componentPowers
+            componentPowers: componentPowers,
+            componentTemperaturesC: temperatures,
+            componentFailureStates: failures
         )
     }
 
@@ -580,6 +605,9 @@ public final class CircuitSimulator {
             }
 
             substeps += 1
+            if heat(&elements, dt: step) {
+                attempt.switched = true
+            }
             problems.failed = problems.failed || attempt.failed
             problems.oscillating = problems.oscillating || attempt.oscillating
             problems.singular.formUnion(attempt.singular)
@@ -609,6 +637,35 @@ public final class CircuitSimulator {
             }
         }
         time = end
+    }
+
+    /// Advances every part's temperature over an accepted substep.
+    ///
+    /// Returns `true` if a part shut down or restarted, which changes the circuit for the next substep.
+    private func heat(_ elements: inout [Element], dt: Double) -> Bool {
+        var switched = false
+        let ambient = options.ambientTemperatureC
+        for i in elements.indices {
+            guard let profile = ThermalPhysicsEngine.profile(for: elements[i].context) else {
+                continue
+            }
+            let temperature = ThermalPhysicsEngine.advance(
+                temperatureC: elements[i].context.state["tj"] ?? ambient,
+                power: ThermalPhysicsEngine.stress(for: elements[i].context).power,
+                dt: dt,
+                profile: profile,
+                ambientC: ambient
+            )
+            elements[i].context.state["tj"] = temperature
+            guard profile.shutdownTemperatureC != nil else {
+                continue
+            }
+            let was = elements[i].context.state["tsd"] == 1
+            let isShutDown = ThermalPhysicsEngine.isShutDown(temperatureC: temperature, wasShutDown: was, profile: profile)
+            elements[i].context.state["tsd"] = isShutDown ? 1 : 0
+            switched = switched || isShutDown != was
+        }
+        return switched
     }
 
     private func nextEvent(_ elements: [Element], after time: Double) -> Double? {

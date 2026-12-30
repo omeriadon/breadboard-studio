@@ -377,7 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 viewModel.revertToSaved()
             },
             .separator(),
-            command("Import SPICE Netlist (.cir)…", available: unblocked) { [unowned self] in
+            command("Import SPICE Netlist or Model…", available: unblocked) { [unowned self] in
                 showStudio()
                 viewModel.importSPICENetlist()
             },

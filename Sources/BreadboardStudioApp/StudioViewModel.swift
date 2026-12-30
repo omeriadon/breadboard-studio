@@ -1704,31 +1704,47 @@ public final class StudioViewModel: ObservableObject {
 
     public func importSPICENetlist() {
         let panel = NSOpenPanel()
-        panel.title = "Import SPICE Netlist"
-        panel.allowedContentTypes = ["cir", "sp", "spice", "net"].compactMap { UTType(filenameExtension: $0) } + [.plainText]
+        panel.title = "Import SPICE Netlist or Model"
+        panel.allowedContentTypes = ["cir", "sp", "spice", "net", "lib", "mod", "sub", "subckt", "model"]
+            .compactMap { UTType(filenameExtension: $0) } + [.plainText]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let text = try String(contentsOf: url, encoding: .utf8)
-            let result = SPICEImporter.importNetlist(text, title: url.deletingPathExtension().lastPathComponent)
-            guard !result.document.components.isEmpty else {
-                presentError(title: "Nothing to Import", message: result.warnings.prefix(12).joined(separator: "\n"))
-                return
-            }
-            guard confirmDiscardIfNeeded(actionTitle: "importing a netlist") else { return }
-            replaceDocument(result.document, url: nil, isSaved: false)
-            scheduleZoomToFit()
-            showToast("Imported \(url.lastPathComponent)")
-            if !result.warnings.isEmpty {
-                let extra = result.warnings.count - 12
-                presentError(
-                    title: "Imported with \(result.warnings.count) Warning\(result.warnings.count == 1 ? "" : "s")",
-                    message: result.warnings.prefix(12).joined(separator: "\n") + (extra > 0 ? "\n…and \(extra) more." : "")
-                )
+            // Vendor libraries are often Latin-1 rather than UTF-8.
+            let text = try (try? String(contentsOf: url, encoding: .utf8)) ?? String(contentsOf: url, encoding: .isoLatin1)
+            switch SPICESubcircuitEngine.load(text, title: url.deletingPathExtension().lastPathComponent) {
+            case .nothing(let warnings):
+                presentError(title: "Nothing to Import", message: warnings.prefix(12).joined(separator: "\n"))
+            case .circuit(let imported, let warnings):
+                guard confirmDiscardIfNeeded(actionTitle: "importing a netlist") else { return }
+                replaceDocument(imported, url: nil, isSaved: false)
+                scheduleZoomToFit()
+                showToast("Imported \(url.lastPathComponent)")
+                presentImportWarnings(warnings)
+            case .parts(let definitions, let warnings):
+                addImportedParts(definitions)
+                showToast("Added \(definitions.count) part\(definitions.count == 1 ? "" : "s") from \(url.lastPathComponent) to the library")
+                presentImportWarnings(warnings)
             }
         } catch {
             presentError(title: "Failed to Import Netlist", message: error.localizedDescription)
         }
+    }
+
+    /// Adds imported SPICE parts to the document's custom ICs as one undoable step.
+    func addImportedParts(_ definitions: [SubcircuitDefinition]) {
+        var updated = document
+        updated.subcircuits += definitions
+        applyDocumentChange(updated)
+    }
+
+    private func presentImportWarnings(_ warnings: [String]) {
+        guard !warnings.isEmpty else { return }
+        let extra = warnings.count - 12
+        presentError(
+            title: "Imported with \(warnings.count) Warning\(warnings.count == 1 ? "" : "s")",
+            message: warnings.prefix(12).joined(separator: "\n") + (extra > 0 ? "\n…and \(extra) more." : "")
+        )
     }
 
     @discardableResult

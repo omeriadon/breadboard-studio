@@ -168,6 +168,14 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                 form.value("Voltage") { EngineeringFormatter.format(telemetry().voltageDrop, unit: "V") }
                 form.value("Current") { EngineeringFormatter.format(telemetry().current, unit: "A") }
                 form.value("Power") { EngineeringFormatter.format(telemetry().power, unit: "W") }
+                let temperature = UI.label("", digits: true)
+                temperature.isSelectable = true
+                let temperatureRow = form.row("Junction Temp", temperature)
+                form.onUpdate {
+                    let reading = viewModel.snapshot.temperatureLabel(for: id)
+                    temperature.stringValue = reading ?? ""
+                    temperatureRow.isHidden = reading == nil
+                }
                 if descriptor?.symbolKind == .led {
                     let bar = NSProgressIndicator()
                     bar.isIndeterminate = false
@@ -201,8 +209,13 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             let statusRow = form.row("Status", status)
             form.onUpdate { [weak self] in
                 var problems: [String] = []
-                if self?.isBlown(id) == true { problems.append("Fuse blown") }
+                let isBlown = self?.isBlown(id) == true
+                if isBlown { problems.append("Blown Fuse") }
                 if telemetry().isOvercurrent { problems.append("⚠ Overcurrent") }
+                if let failure = viewModel.isSimulating ? viewModel.snapshot.failureLabel(for: id) : nil,
+                   !(isBlown && viewModel.snapshot.componentFailureStates[id] == .blown) {
+                    problems.append(failure)
+                }
                 status.stringValue = problems.joined(separator: " · ")
                 statusRow.isHidden = problems.isEmpty
             }
