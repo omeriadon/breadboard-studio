@@ -477,3 +477,50 @@ public enum PCBSyncEngine {
         )
     }
 }
+
+extension PCBSyncEngine {
+    /// Gets a board ready to look at: when nothing is placed yet, makes an outline big enough for
+    /// the circuit (unless one exists) and places every footprint. Returns whether it changed anything.
+    @discardableResult
+    public static func prepareBoard(document: inout CircuitDocument, catalog: ComponentCatalog = .shared) -> Bool {
+        // Hand-routed copper belongs to parts drawn straight on a board; placing footprints would strand it.
+        guard document.pcbFootprints.isEmpty, document.pcbTraces.isEmpty else { return false }
+        let planned = computeECO(document: document, catalog: catalog).compactMap(\.placement)
+        guard !planned.isEmpty else { return false }
+        if !document.pcbBoards.isEmpty {
+            smartSync(document: &document, catalog: catalog)
+            return true
+        }
+
+        let pitch = PCBGeometry.millimetresPerGridUnit
+        let area = planned.reduce(0.0) { total, placement in
+            let corners = placement.courtyard()
+            let width = (corners.map(\.x).max() ?? 0) - (corners.map(\.x).min() ?? 0)
+            let height = (corners.map(\.y).max() ?? 0) - (corners.map(\.y).min() ?? 0)
+            return total + (width + pitch) * (height + pitch)
+        }
+        // Room to route between parts, then grown until everything lands on the board.
+        var width = max(20, Int((area * 3.5).squareRoot() / pitch))
+        var attempt = document
+        for _ in 0..<8 {
+            attempt = document
+            let board = PCBBoardInstance(
+                label: "PCB1",
+                position: .zero,
+                size: GridSize(width: width, height: max(14, width * 2 / 3))
+            )
+            attempt.pcbBoards = [board]
+            smartSync(document: &attempt, catalog: catalog)
+            let allFit = attempt.pcbFootprints.allSatisfy { placement in
+                placement.courtyard().allSatisfy {
+                    $0.x >= 0 && $0.y >= 0
+                        && $0.x <= Double(board.size.width) * pitch && $0.y <= Double(board.size.height) * pitch
+                }
+            }
+            if allFit { break }
+            width += width / 3
+        }
+        document = attempt
+        return true
+    }
+}

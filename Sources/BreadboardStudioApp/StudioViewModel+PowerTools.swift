@@ -55,8 +55,11 @@ extension StudioViewModel {
     public var canDistributeSelection: Bool { selection.componentIDs.count >= 3 }
 
     private func selectedFootprints() -> [Footprint] {
-        document.components.indices.compactMap { index in
-            let component = document.components[index]
+        // The board has its own footprints; aligning there would move parts in another view.
+        guard partViewMode != .pcb else { return [] }
+        let view = document.projected(for: partViewMode)
+        return view.components.indices.compactMap { index in
+            let component = view.components[index]
             guard selection.componentIDs.contains(component.id),
                   let descriptor = document.descriptor(for: component.typeID) else { return nil }
             let corners = [.zero, GridPoint(x: descriptor.bodySize.width, y: descriptor.bodySize.height)]
@@ -78,7 +81,7 @@ extension StudioViewModel {
               let minX = items.map(\.minX).min(), let maxX = items.map(\.maxX).max(),
               let minY = items.map(\.minY).min(), let maxY = items.map(\.maxY).max() else { return }
 
-        var updated = document
+        var updated = document.projected(for: partViewMode)
         for item in items {
             var dx = 0, dy = 0
             switch alignment {
@@ -91,7 +94,7 @@ extension StudioViewModel {
             }
             updated.components[item.index].position = updated.components[item.index].position + GridPoint(x: dx, y: dy)
         }
-        applyDocumentChange(updated, recordUndo: true)
+        applyDocumentChange(document.mergingViewEdit(updated, from: partViewMode), recordUndo: true)
     }
 
     /// Equalizes the gaps between neighbours, keeping the two outermost parts in place.
@@ -105,7 +108,7 @@ extension StudioViewModel {
         let occupied = inner.reduce(0) { $0 + high($1) - low($1) }
         let gap = Double(low(last) - high(first) - occupied) / Double(items.count - 1)
 
-        var updated = document
+        var updated = document.projected(for: partViewMode)
         var cursor = Double(high(first)) + gap
         for item in inner {
             let delta = gridRound(cursor) - low(item)
@@ -113,7 +116,7 @@ extension StudioViewModel {
             updated.components[item.index].position = updated.components[item.index].position + offset
             cursor += Double(high(item) - low(item)) + gap
         }
-        applyDocumentChange(updated, recordUndo: true)
+        applyDocumentChange(document.mergingViewEdit(updated, from: partViewMode), recordUndo: true)
     }
 
     private func gridRound(_ value: Double) -> Int {
