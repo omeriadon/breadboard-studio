@@ -206,14 +206,19 @@ public final class CircuitSimulator {
         var telemetry: [UUID: ComponentTelemetry] = [:]
         var pinInjections: [NodeKey: Double] = [:]
         var totalPower = 0.0
+        var componentPowers: [UUID: Double] = [:]
         for i in elements.indices {
             let flat = elements[i].flat
             let model = elements[i].model
 
-            // Current each pin pushes into its net.
+            // Current each pin pushes into its net, and the power the part takes from its nets.
+            var absorbed = 0.0
             for pin in flat.descriptor.pins {
-                pinInjections[.pin(flat.instance.id, pin.id), default: 0] -= elements[i].context.pinCurrent(pin.id)
+                let current = elements[i].context.pinCurrent(pin.id)
+                pinInjections[.pin(flat.instance.id, pin.id), default: 0] -= current
+                absorbed += current * elements[i].context.voltage(pin.id)
             }
+            componentPowers[flat.ownerID, default: 0] += absorbed
 
             // `run` already advanced each part's state once per substep.
             var copy = elements[i].context
@@ -275,6 +280,12 @@ public final class CircuitSimulator {
             }
         }
 
+        for label in document.netLabels {
+            if let net = netlist.netOfKey[.point(scope: NetlistBuilder.rootScope, label.position)] {
+                nodeVoltages[label.position] = voltage(ofNet: net)
+            }
+        }
+
         let wireCurrents = wireCurrents(netlist, pinInjections)
         var wireTelemetry: [UUID: WireTelemetry] = [:]
         for wire in netlist.wires {
@@ -297,7 +308,9 @@ public final class CircuitSimulator {
             oscilloscopeHistory: history,
             diagnostics: diagnostics,
             totalPowerWatts: totalPower,
-            isConverged: converged
+            isConverged: converged,
+            wireCurrents: wireCurrents,
+            componentPowers: componentPowers
         )
     }
 
@@ -808,54 +821,91 @@ public final class CircuitSimulator {
         }
     }
 
-    /// Estimates wire currents from a spanning tree of each net: the current in a tree edge equals
-    /// the sum of pin currents beyond it. Copper links are preferred; redundant wires carry 0.
+    /// Wire currents from Kirchhoff's current law on each net.
+    ///
+    /// Copper (strips, overlaps, net labels, internal links) has no resistance, so points it joins are
+    /// one node and a wire across them carries nothing. Each wire is then an equal small resistance,
+    /// which shares the current between parallel wires and around loops.
     private func wireCurrents(_ netlist: Netlist, _ injections: [NodeKey: Double]) -> [UUID: Double] {
         var index: [NodeKey: Int] = [:]
-        var keys: [NodeKey] = []
-        var sets = UnionFind()
-        var adjacency: [[(to: Int, wire: UUID?, forward: Bool)]] = []
+        var copper = UnionFind()
 
         func id(_ key: NodeKey) -> Int {
-            if let i = index[key] { return i }
-            let i = sets.makeSet()
+            if let i = index[key] {
+                return i
+            }
+            let i = copper.makeSet()
             index[key] = i
-            keys.append(key)
-            adjacency.append([])
             return i
         }
-        func add(_ a: NodeKey, _ b: NodeKey, _ wire: UUID?) {
-            let i = id(a), j = id(b)
-            guard sets.union(i, j) else { return }
-            adjacency[i].append((j, wire, true))
-            adjacency[j].append((i, wire, false))
+        for (a, b) in netlist.links {
+            copper.union(id(a), id(b))
         }
-        for (a, b) in netlist.links { add(a, b, nil) }
-        for wire in netlist.wires { add(wire.start, wire.end, wire.id) }
+        for wire in netlist.wires {
+            _ = id(wire.start)
+            _ = id(wire.end)
+        }
 
-        var result: [UUID: Double] = [:]
-        var visited = [Bool](repeating: false, count: keys.count)
-        // Root at ground first, so any return current drains there.
-        let roots = (index[.ground].map { [$0] } ?? []) + Array(keys.indices)
-        for root in roots where !visited[root] {
-            var order: [(node: Int, parent: Int, wire: UUID?, forward: Bool)] = [(root, -1, nil, true)]
-            visited[root] = true
+        var injected: [Int: Double] = [:]
+        for (key, amps) in injections {
+            if let i = index[key] {
+                injected[copper.find(i), default: 0] += amps
+            }
+        }
+
+        var neighbours: [Int: [Int]] = [:]
+        var ends: [(id: UUID, start: Int, end: Int)] = []
+        for wire in netlist.wires {
+            let start = copper.find(id(wire.start))
+            let end = copper.find(id(wire.end))
+            ends.append((wire.id, start, end))
+            if start != end {
+                neighbours[start, default: []].append(end)
+                neighbours[end, default: []].append(start)
+            }
+        }
+
+        var potential: [Int: Double] = [:]
+        var visited: Set<Int> = []
+        let ground = index[.ground].map { copper.find($0) }
+        // Ground is the first reference, so any return current drains there.
+        let roots = (ground.map { [$0] } ?? []) + neighbours.keys.sorted()
+        for root in roots where !visited.contains(root) {
+            var group = [root]
+            visited.insert(root)
             var head = 0
-            while head < order.count {
-                let node = order[head].node
+            while head < group.count {
+                for next in neighbours[group[head]] ?? [] where !visited.contains(next) {
+                    visited.insert(next)
+                    group.append(next)
+                }
                 head += 1
-                for edge in adjacency[node] where !visited[edge.to] {
-                    visited[edge.to] = true
-                    order.append((edge.to, node, edge.wire, edge.forward))
+            }
+            // The first node is the 0 V reference; solve the Laplacian for the others.
+            let unknowns = Array(group.dropFirst())
+            guard !unknowns.isEmpty else {
+                continue
+            }
+            let position = Dictionary(uniqueKeysWithValues: unknowns.enumerated().map { ($0.element, $0.offset) })
+            var a = [[Double]](repeating: [Double](repeating: 0, count: unknowns.count), count: unknowns.count)
+            var b = unknowns.map { injected[$0] ?? 0 }
+            for (row, node) in unknowns.enumerated() {
+                for next in neighbours[node] ?? [] {
+                    a[row][row] += 1
+                    if let column = position[next] {
+                        a[row][column] -= 1
+                    }
                 }
             }
-            var subtree: [Int: Double] = [:]
-            for entry in order.reversed() where entry.parent >= 0 {
-                let total = subtree[entry.node, default: 0] + (injections[keys[entry.node]] ?? 0)
-                subtree[entry.parent, default: 0] += total
-                // `total` flows from the child toward the parent; `forward` means start = parent.
-                if let wire = entry.wire { result[wire] = entry.forward ? -total : total }
+            let solution = LinearSolver.solve(&a, &b).values
+            for (row, node) in unknowns.enumerated() {
+                potential[node] = solution[row]
             }
+        }
+
+        var result: [UUID: Double] = [:]
+        for wire in ends {
+            result[wire.id] = wire.start == wire.end ? 0 : (potential[wire.start] ?? 0) - (potential[wire.end] ?? 0)
         }
         return result
     }

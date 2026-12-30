@@ -128,6 +128,10 @@ public struct SimulationSnapshot: Sendable {
     public var diagnostics: [SimulationDiagnostic]
     public var totalPowerWatts: Double
     public var isConverged: Bool
+    /// Signed current in amps in each wire, positive from `Wire.start` to `Wire.end`.
+    public var wireCurrents: [UUID: Double] = [:]
+    /// Instantaneous `V × I` in watts absorbed by each component. A source delivering power is negative.
+    public var componentPowers: [UUID: Double] = [:]
 
     public init(
         time: Double = 0,
@@ -137,7 +141,9 @@ public struct SimulationSnapshot: Sendable {
         oscilloscopeHistory: [OscilloscopeSample] = [],
         diagnostics: [SimulationDiagnostic] = [],
         totalPowerWatts: Double = 0,
-        isConverged: Bool = true
+        isConverged: Bool = true,
+        wireCurrents: [UUID: Double] = [:],
+        componentPowers: [UUID: Double] = [:]
     ) {
         self.time = time
         self.nodeVoltages = nodeVoltages
@@ -147,6 +153,8 @@ public struct SimulationSnapshot: Sendable {
         self.diagnostics = diagnostics
         self.totalPowerWatts = totalPowerWatts
         self.isConverged = isConverged
+        self.wireCurrents = wireCurrents
+        self.componentPowers = componentPowers
     }
 
     public static let empty = SimulationSnapshot()
