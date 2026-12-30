@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 public enum DrawerTab: String, CaseIterable, Identifiable {
     case oscilloscope = "Oscilloscope"
-    case diagnostics = "Diagnostics"
+    case logicAnalyzer = "Logic Analyzer"
 
     public var id: String { rawValue }
 }
@@ -136,6 +136,8 @@ public final class StudioViewModel: ObservableObject {
     var openInTab: ((URL) -> Bool)?
     /// Set by the window to show the `E` inline quick-edit value popover.
     var onRequestInlineValueEdit: (() -> Void)?
+    /// Set by the window to open the issue pill's list.
+    var onShowDiagnostics: (() -> Void)?
     /// Document state from before an in-progress drag or slider edit, recorded on its first change.
     private var pendingUndoSnapshot: CircuitDocument?
     /// Names the text field an open group belongs to, so consecutive typing stays one step.
@@ -1019,9 +1021,8 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func runRulesCheck() {
-        drawerTab = .diagnostics
-        showOscilloscopeDrawer = true
-        let found = snapshot.diagnostics.filter { $0.severity != .info }.count
+        onShowDiagnostics?()
+        let found = IssueList.issues(in: snapshot.diagnostics).count
         showToast(found == 0 ? "ERC: no problems found" : "ERC: \(found) issue\(found == 1 ? "" : "s")")
     }
 

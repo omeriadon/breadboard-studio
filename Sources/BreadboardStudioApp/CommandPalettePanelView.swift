@@ -261,7 +261,7 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
                 viewModel.openAddComponentPalette()
             },
             action("Zoom to Fit", "arrow.up.left.and.arrow.down.right", "⌘9") { viewModel.zoomToFit() },
-            action("Toggle Oscilloscope", StudioTheme.oscilloscopeSymbol, "⌘3", keywords: "scope diagnostics") {
+            action("Toggle Oscilloscope", StudioTheme.oscilloscopeSymbol, "⌘3", keywords: "scope instruments logic analyzer vcd") {
                 viewModel.showOscilloscopeDrawer.toggle()
             },
             action("View Bill of Materials", "list.bullet.rectangle", keywords: "bom parts csv markdown viewer") {

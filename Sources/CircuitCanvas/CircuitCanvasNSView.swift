@@ -536,6 +536,16 @@ public final class CircuitCanvasNSView: NSView {
         )
     }
 
+    /// Pans, without zooming, so a part sits in the middle of the area the panels leave clear.
+    public func reveal(componentID: UUID) {
+        guard let component = document.components.first(where: { $0.id == componentID }) else { return }
+        let target = component.position.toCanvasPoint()
+        let visibleX = (leftSidebarInset + bounds.width - rightSidebarInset) / 2
+        let visibleY = (bounds.height - bottomPanelInset) / 2
+        panOffset = CGPoint(x: visibleX - target.x * zoom, y: visibleY - target.y * zoom)
+        needsDisplay = true
+    }
+
     public func zoomToFit(animated: Bool = false) {
         guard bounds.width > 10 && bounds.height > 10 else { return }
         let content = CircuitExporter.contentBounds(for: document).insetBy(dx: -56, dy: -56)

@@ -57,8 +57,8 @@ final class GuidedTourController: NSWindowController {
         ),
         TourStep(
             title: "Lab Instruments, Analyzer & ERC",
-            body: "Use the multimeter, oscilloscope and Circuit Analyzer, and check the diagnostics "
-                + "for electrical rules problems.",
+            body: "Use the multimeter, oscilloscope, logic analyzer and Circuit Analyzer. Electrical "
+                + "rules problems appear as a pill at the top right.",
             symbol: StudioTheme.oscilloscopeSymbol,
             reveal: { $0.showOscilloscopeDrawer = true }
         ),
