@@ -35,7 +35,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         ) { [weak self] notification in
             guard let scene = notification.object as? UIScene else { return }
             MainActor.assumeIsolated {
-                self?.adoptedSceneDelegates.removeValue(forKey: scene.session.persistentIdentifier)
+                _ = self?.adoptedSceneDelegates.removeValue(forKey: scene.session.persistentIdentifier)
             }
         }
 

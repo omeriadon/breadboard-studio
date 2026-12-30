@@ -1,4 +1,5 @@
 import CircuitCore
+import CircuitSync
 import Combine
 import SwiftUI
 import UIKit
@@ -22,6 +23,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         browser.allowsDocumentCreation = true
         browser.allowsPickingMultipleItems = false
         browser.delegate = self
+        browser.additionalTrailingNavigationBarButtonItems = [joinNetworkItem()]
         return browser
     }()
     private var workspaceHost: UIHostingController<AdaptiveWorkspaceView>?
@@ -29,6 +31,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private var settingsObserver: AnyCancellable?
     private var hasPresentedLegacyBrowser = false
     private var hasConfiguredLaunchOptions = false
+    /// A session that joined a host, waiting for its file to open.
+    private var pendingJoin: DocumentSyncSession?
 
     override var document: UIDocument? {
         didSet {
@@ -57,6 +61,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         observeThemePreference()
+        navigationItem.rightBarButtonItem = joinNetworkItem()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -130,7 +135,14 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
         teardownActiveWorkspace()
 
-        let model = EditorModel(file: breadboardDoc)
+        let joined = pendingJoin?.documentID == breadboardDoc.circuit.id ? pendingJoin : nil
+        if joined != nil { pendingJoin = nil }
+        navigationItem.rightBarButtonItem = nil
+        let model = EditorModel(file: breadboardDoc, joined: joined)
+        model.sync.presenter = { [weak self] in
+            guard let self, view.window != nil else { return nil }
+            return topmostViewController(from: self)
+        }
         breadboardDoc.onStateChange = { [weak self, weak breadboardDoc] state in
             guard let self, let breadboardDoc else { return }
             if state.contains(.inConflict) {
@@ -145,6 +157,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             showsNavigationChrome: false,
             onClose: { [weak self] in
                 self?.closeCurrentDocument()
+            },
+            onJoined: { [weak self] session in
+                self?.openJoined(session)
             }
         )
 
@@ -202,6 +217,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
     private func closeCurrentDocument() {
         teardownActiveWorkspace()
+        navigationItem.rightBarButtonItem = joinNetworkItem()
         if let current = document {
             current.close { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -229,6 +245,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
                 guard let self else { return }
                 if !success {
                     self.document = nil
+                    self.pendingJoin?.stop()
+                    self.pendingJoin = nil
                     self.showError("“\(url.lastPathComponent)” couldn’t be opened.")
                 }
             }
@@ -247,6 +265,73 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
                 }
             }
         }
+    }
+
+    // MARK: - Join Network
+
+    private func joinNetworkItem() -> UIBarButtonItem {
+        let item = UIBarButtonItem(
+            title: "Join Network",
+            image: nil,
+            primaryAction: UIAction(title: "Join Network") { [weak self] _ in self?.presentJoinNetwork() }
+        )
+        item.accessibilityLabel = "Join Network"
+        return item
+    }
+
+    private func presentJoinNetwork() {
+        var sheetHost: UIHostingController<JoinNetworkSheet>?
+        let sheet = JoinNetworkSheet(
+            onJoined: { [weak self] session in
+                sheetHost?.dismiss(animated: true) {
+                    MainActor.assumeIsolated { self?.openJoined(session) }
+                }
+                sheetHost = nil
+            },
+            onCancel: {
+                sheetHost?.dismiss(animated: true)
+                sheetHost = nil
+            }
+        )
+        let host = UIHostingController(rootView: sheet)
+        host.modalPresentationStyle = .formSheet
+        sheetHost = host
+        topmostViewController(from: self).present(host, animated: true)
+    }
+
+    /// The host's circuit opens as a file of its own, so it stays after the session ends.
+    private func openJoined(_ session: DocumentSyncSession) {
+        do {
+            let url = try writeSharedDocument(session.document)
+            pendingJoin?.stop()
+            pendingJoin = session
+            guard let current = document else { return openDocument(at: url) }
+            teardownActiveWorkspace()
+            current.close { [weak self] _ in
+                MainActor.assumeIsolated { self?.openDocument(at: url) }
+            }
+        } catch {
+            session.stop()
+            showError(error.localizedDescription)
+        }
+    }
+
+    /// Reuses the earlier copy of the same circuit, and never overwrites any other file.
+    private func writeSharedDocument(_ circuit: CircuitDocument) throws -> URL {
+        let title = circuit.title
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = (title.isEmpty ? "Shared Circuit" : title) + " (Shared)"
+        var url = URL.documentsDirectory.appending(path: base + ".breadboard")
+        var number = 2
+        while FileManager.default.fileExists(atPath: url.path),
+              (try? CircuitDocument.decodeJSON(Data(contentsOf: url)))?.id != circuit.id {
+            url = URL.documentsDirectory.appending(path: "\(base) \(number).breadboard")
+            number += 1
+        }
+        try circuit.encodeJSON().write(to: url, options: .atomic)
+        return url
     }
 
     // MARK: - Template Picker & File Creation

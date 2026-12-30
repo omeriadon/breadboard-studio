@@ -369,15 +369,15 @@ final class LaunchHeroLockupView: UIView {
         accentTraceRule.translatesAutoresizingMaskIntoConstraints = false
 
         contentStack.addArrangedSubview(appIconView)
-        contentStack.setCustomSpacing(18, after: appIconView)
+        contentStack.setCustomSpacing(12, after: appIconView)
         contentStack.addArrangedSubview(titleRow)
-        contentStack.setCustomSpacing(9, after: titleRow)
+        contentStack.setCustomSpacing(6, after: titleRow)
         contentStack.addArrangedSubview(taglineLabel)
-        contentStack.setCustomSpacing(14, after: taglineLabel)
+        contentStack.setCustomSpacing(10, after: taglineLabel)
         contentStack.addArrangedSubview(accentTraceRule)
 
-        let iconW = appIconView.widthAnchor.constraint(equalToConstant: 88)
-        let iconH = appIconView.heightAnchor.constraint(equalToConstant: 88)
+        let iconW = appIconView.widthAnchor.constraint(equalToConstant: 64)
+        let iconH = appIconView.heightAnchor.constraint(equalToConstant: 64)
         iconWidthConstraint = iconW
         iconHeightConstraint = iconH
 
@@ -414,7 +414,9 @@ final class LaunchHeroLockupView: UIView {
         let isDark = traitCollection.userInterfaceStyle == .dark
         let isRegular = traitCollection.horizontalSizeClass == .regular
 
-        let iconSize: CGFloat = isRegular ? 100 : 86
+        let iconSize: CGFloat = isRegular ? 100 : 64
+        // A phone has little room above the Recents sheet.
+        accentTraceRule.isHidden = !isRegular
         iconWidthConstraint?.constant = iconSize
         iconHeightConstraint?.constant = iconSize
 

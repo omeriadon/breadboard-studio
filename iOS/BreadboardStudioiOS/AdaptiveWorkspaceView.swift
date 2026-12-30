@@ -1,5 +1,6 @@
 import CircuitCanvas
 import CircuitCore
+import CircuitSync
 import SwiftUI
 
 /// One screen for every window size: a full editor when there is room, otherwise a clean viewer
@@ -9,6 +10,7 @@ struct AdaptiveWorkspaceView: View {
     @ObservedObject var settings: StudioSettings
     var showsNavigationChrome: Bool = true
     let onClose: () -> Void
+    var onJoined: (DocumentSyncSession) -> Void = { _ in }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
@@ -18,6 +20,7 @@ struct AdaptiveWorkspaceView: View {
     @State private var showsOutline = false
     @State private var showsSettings = false
     @State private var showsSync = false
+    @State private var joined: DocumentSyncSession?
     @State private var mode: WorkspaceMode?
 
     var body: some View {
@@ -68,6 +71,19 @@ struct AdaptiveWorkspaceView: View {
         // The keyboard must not shrink the window into view-only mid-typing.
         .ignoresSafeArea(.keyboard)
         .preferredColorScheme(colorScheme)
+        // The circuit is swapped only once the sheet is gone.
+        .sheet(isPresented: $showsSync, onDismiss: {
+            if let session = joined {
+                joined = nil
+                onJoined(session)
+            }
+        }) {
+            LiveSyncSheet(sync: model.sync) { session in
+                joined = session
+                showsSync = false
+            }
+            .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: $showsOutline) { OutlineView(model: model) }
         .sheet(isPresented: $showsSettings) { SettingsView(model: model, settings: settings) }
         .onChange(of: scenePhase) { _, phase in model.setActive(phase != .background) }
@@ -118,7 +134,10 @@ struct AdaptiveWorkspaceView: View {
                     .disabled(!model.canRedo)
                     .keyboardShortcut("z", modifiers: [.command, .shift])
             }
-            SyncBadge(sync: model.sync, isPresented: $showsSync)
+            SyncBadge(sync: model.sync) {
+                if mode == .viewOnly { model.showsProbe = false }
+                showsSync = true
+            }
             Button("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") {
                 handle.view?.zoomToFit()
             }
@@ -235,12 +254,12 @@ private struct SimulationPill: View {
 
 private struct SyncBadge: View {
     @ObservedObject var sync: LiveSyncController
-    @Binding var isPresented: Bool
+    let action: () -> Void
 
     var body: some View {
         Button {
             sync.refresh()
-            isPresented = true
+            action()
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: sync.errorMessage != nil ? "exclamationmark.triangle"
@@ -251,24 +270,46 @@ private struct SyncBadge: View {
             .foregroundStyle(sync.peers.isEmpty ? Color.secondary : Color.green)
         }
         .accessibilityLabel(sync.summary)
-        .popover(isPresented: $isPresented) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Live LAN Sync").font(.headline)
-                Text(sync.summary)
-                ForEach(sync.peers, id: \.self) { Label($0, systemImage: "desktopcomputer") }
-                if let roundTrip = sync.roundTrip {
-                    Text("Round trip \(Int(roundTrip * 1000)) ms").foregroundStyle(.secondary)
+    }
+}
+
+private struct LiveSyncSheet: View {
+    @ObservedObject var sync: LiveSyncController
+    let onJoined: (DocumentSyncSession) -> Void
+    @StateObject private var join = NearbyJoinModel()
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(sync.summary)
+                    ForEach(sync.peers, id: \.self) { Label($0, systemImage: "desktopcomputer") }
+                    if let error = sync.errorMessage { Text(error).foregroundStyle(.red) }
                 }
-                if let lastReceived = sync.lastReceived {
-                    Text("Last change received \(lastReceived, style: .time)").foregroundStyle(.secondary)
+                NearbyJoinSections(model: join, connected: sync.connectedPeerIDs)
+                Section("Activity") {
+                    if let roundTrip = sync.roundTrip {
+                        LabeledContent("Round trip", value: "\(Int(roundTrip * 1000)) ms")
+                    }
+                    if let lastReceived = sync.lastReceived {
+                        LabeledContent("Last change received") { Text(lastReceived, style: .time) }
+                    }
+                    LabeledContent(
+                        "Changes sent / received",
+                        value: "\(sync.diagnostics.deltasSent) / \(sync.diagnostics.deltasReceived)")
                 }
-                Text("Sent \(sync.diagnostics.deltasSent) · Received \(sync.diagnostics.deltasReceived)")
-                    .foregroundStyle(.secondary)
-                if let error = sync.errorMessage { Text(error).foregroundStyle(.red) }
             }
-            .padding()
-            .frame(minWidth: 280, alignment: .leading)
-            .presentationCompactAdaptation(.popover)
+            .navigationTitle("Live LAN Sync")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
+        .onAppear {
+            join.onJoined = onJoined
+            join.start()
+        }
+        .onDisappear { join.stop() }
     }
 }

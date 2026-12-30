@@ -51,8 +51,14 @@ final class EditorModel: ObservableObject {
     private var observers: Set<AnyCancellable> = []
     private var isActive = true
 
-    init(file: BreadboardUIDocument) {
+    /// - Parameter joined: a session that has already joined a host, whose circuit this file holds.
+    init(file: BreadboardUIDocument, joined: DocumentSyncSession? = nil) {
         self.file = file
+        if let joined {
+            // The host may have edited since the file was written.
+            file.circuit = joined.document
+            file.updateChangeCount(.done)
+        }
         var document = file.circuit
         // Byte-identical copies of a file saved without an identity arrive at the same one.
         if document.id == nil, (try? DocumentIdentity.ensureIdentity(of: &document)) != nil {
@@ -72,6 +78,7 @@ final class EditorModel: ObservableObject {
                 self?.onChange?()
             }
             .store(in: &observers)
+        if let joined { sync.adopt(joined) }
         refreshReadings()
         updateSync()
     }
