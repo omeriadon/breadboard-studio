@@ -93,11 +93,11 @@ let glyph: (wire: CGPath, terminals: [(center: CGPoint, radius: CGFloat)], strok
 /// The glyph as one filled outline, scaled about its centre. Small icons get a much heavier,
 /// taller stroke so it survives at 16 and 32 pixels.
 func emblemPath(small: Bool) -> CGPath {
-    let scale: CGFloat = small ? 0.9 : 0.92
+    let scale: CGFloat = small ? 0.9 : 0.72
     var map = CGAffineTransform(translationX: 512, y: small ? 600 : 626)
         .scaledBy(x: scale, y: scale * (small ? 1.5 : 1))
         .translatedBy(x: -512, y: -512)
-    let width = small ? 62 : glyph.strokeWidth * scale * 1.45
+    let width = small ? 62 : glyph.strokeWidth * scale
     func outline(_ path: CGPath) -> CGPath {
         path.copy(strokingWithWidth: width, lineCap: .butt, lineJoin: .round, miterLimit: 4)
     }

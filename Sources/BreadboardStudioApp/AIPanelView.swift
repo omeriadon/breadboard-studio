@@ -196,7 +196,7 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
 
         let history = messages
         let files = attachments
-        let context = settings.includeCircuitContext ? circuitContextProvider?() : nil
+        let context = circuitContextProvider?()
         request = Task { [weak self, client] in
             do {
                 let reply = try await client.send(messages: history, attachments: files, circuitContext: context, settings: settings)
