@@ -1,11 +1,57 @@
 import CircuitCore
 import UIKit
 
-/// One `.breadboard` file, with coordinated reads, autosave and iCloud Drive support from `UIDocument`.
+/// One `.breadboard` file, with coordinated reads, autosave, conflict observation,
+/// and iCloud Drive support from `UIDocument`.
 final class BreadboardUIDocument: UIDocument {
     var circuit = CircuitDocument()
-    /// Called when the file was read again because something else changed it.
+
+    /// Called on the main actor when the file reloads from disk (e.g. via iCloud Drive).
     var onReload: (@MainActor (CircuitDocument) -> Void)?
+
+    /// Called on the main actor whenever `documentState` changes (conflicts, saving errors, etc.).
+    var onStateChange: (@MainActor (UIDocument.State) -> Void)?
+
+    private var stateObserver: NSObjectProtocol?
+
+    override init(fileURL url: URL) {
+        super.init(fileURL: url)
+        nonisolated(unsafe) weak let weakSelf = self
+        stateObserver = NotificationCenter.default.addObserver(
+            forName: UIDocument.stateChangedNotification,
+            object: self,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                guard let doc = weakSelf else { return }
+                doc.onStateChange?(doc.documentState)
+            }
+        }
+    }
+
+    deinit {
+        if let stateObserver {
+            NotificationCenter.default.removeObserver(stateObserver)
+        }
+    }
+
+    /// Updates the in-memory circuit and marks the document dirty for autosave.
+    func applyCircuitChange(_ updated: CircuitDocument) {
+        circuit = updated
+        updateChangeCount(.done)
+    }
+
+    /// Resolves iCloud / file-provider conflicts by keeping the current in-memory version.
+    func resolveConflictsKeepingCurrent() {
+        guard documentState.contains(.inConflict) else { return }
+        if let conflictVersions = NSFileVersion.unresolvedConflictVersionsOfItem(at: fileURL) {
+            for version in conflictVersions {
+                version.isResolved = true
+            }
+        }
+        try? NSFileVersion.removeOtherVersionsOfItem(at: fileURL)
+        updateChangeCount(.done)
+    }
 
     override func contents(forType typeName: String) throws -> Any {
         try circuit.encodeJSON()

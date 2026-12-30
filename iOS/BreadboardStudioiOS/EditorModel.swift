@@ -79,10 +79,20 @@ final class EditorModel: ObservableObject {
     var title: String { file.fileURL.deletingPathExtension().lastPathComponent }
 
     func close() {
+        detach()
+        file.close(completionHandler: nil)
+    }
+
+    /// Stops sync and flushes pending edits without closing the `UIDocument` (used when
+    /// `UIDocumentViewController` owns the document lifecycle).
+    func detach() {
         commitUndoGroup()
         sync.stop()
         file.onReload = nil
-        file.close(completionHandler: nil)
+        file.onStateChange = nil
+        if file.hasUnsavedChanges {
+            file.autosave(completionHandler: nil)
+        }
     }
 
     /// Stops the network and the clock in the background.
