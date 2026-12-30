@@ -304,6 +304,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 perform(.templates)
             },
             command("Keyboard Shortcuts", "/") { [unowned self] in showShortcuts() },
+            studio("Shortcut Cheat Sheet", "?", [], when: { [unowned self] in focusedTextView == nil && isUnblocked }) {
+                [unowned self] in viewModel.showCheatSheet.toggle()
+            },
             .separator(),
             command("Breadboard Studio on GitHub") {
                 if let url = URL(string: "https://github.com/omeriadon/breadboard-studio") {
@@ -512,6 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Add Net Label", "l", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
                 viewModel.addNetLabel()
             },
+            studio("Add Equation Block") { [unowned self] in viewModel.addEquationBlock() },
             studio("Quick Edit Value…", "e", [], when: { [unowned self] in
                 focusedTextView == nil && viewModel.primaryEditableProperty != nil
             }) { [unowned self] in

@@ -239,6 +239,12 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             },
             action("Add Label", "textformat", "T", keywords: "text annotation note") { viewModel.addLabel() },
             action("Add Net Label", "tag", "L", keywords: "net name power port ground flag") { viewModel.addNetLabel() },
+            action("Add Equation Block", "function", keywords: "math formula live readout gain db insert") {
+                viewModel.addEquationBlock()
+            },
+            action("Shortcut Cheat Sheet", "keyboard", "?", keywords: "hotkeys keys help") {
+                viewModel.showCheatSheet = true
+            },
             action("Flip Horizontal", "arrow.left.and.right", "X", keywords: "mirror") {
                 viewModel.flipSelected(horizontal: true)
             },

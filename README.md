@@ -10,7 +10,7 @@
 ![Liquid Glass on macOS 26+](https://img.shields.io/badge/Liquid%20Glass-macOS%2026%2B-0A84FF)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![Pure AppKit](https://img.shields.io/badge/UI-Pure%20AppKit-5856D6)
-![466 tests](https://img.shields.io/badge/tests-466-34C759)
+![485 tests](https://img.shields.io/badge/tests-485-34C759)
 
 </div>
 
@@ -58,4 +58,4 @@ Full documentation and support guides live on the [Breadboard Studio Wiki](https
 | [Tutorials & Projects](https://github.com/omeriadon/breadboard-studio/wiki/Tutorials-and-Projects) | 5 hands-on projects: LED + Resistor, NPN Switch, RC Filter + Bode Plot, 555 Timer Blinker, Scripted Pico PWM |
 | [Keyboard Shortcuts](https://github.com/omeriadon/breadboard-studio/wiki/Keyboard-Shortcuts) | Complete macOS keyboard shortcut and trackpad/mouse gesture cheat sheet |
 | [Troubleshooting & Support](https://github.com/omeriadon/breadboard-studio/wiki/Troubleshooting-and-Support) | FAQ, fixing ERC/convergence errors, Quick Look cache reset, CLI auth renewal, macOS 14–27 notes |
-| [Architecture & Contributing](https://github.com/omeriadon/breadboard-studio/wiki/Architecture-and-Contributing) | SwiftPM package layout, Swift 6 concurrency, pure AppKit rules, 466-test suite, and adding custom components |
+| [Architecture & Contributing](https://github.com/omeriadon/breadboard-studio/wiki/Architecture-and-Contributing) | SwiftPM package layout, Swift 6 concurrency, pure AppKit rules, 485-test suite, and adding custom components |

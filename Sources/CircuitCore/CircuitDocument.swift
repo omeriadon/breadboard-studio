@@ -278,4 +278,62 @@ public final class CircuitHistory {
         undoStack.removeAll()
         redoStack.removeAll()
     }
+
+    /// Applies `transform` to every snapshot, then drops the steps that no longer change anything.
+    public func rewrite(current: CircuitDocument, _ transform: (CircuitDocument) -> CircuitDocument) {
+        func rewritten(_ stack: [CircuitDocument]) -> [CircuitDocument] {
+            // Walked from the newest, the step nearest `current`.
+            var result: [CircuitDocument] = []
+            for snapshot in stack.reversed().map(transform) where snapshot != (result.last ?? current) {
+                result.append(snapshot)
+            }
+            return result.reversed()
+        }
+        undoStack = rewritten(undoStack)
+        redoStack = rewritten(redoStack)
+    }
+}
+
+extension CircuitDocument {
+    /// This document with everything that changed between `old` and `new` applied to it. Used to
+    /// carry another device's edits into undo snapshots, so undo never takes them back.
+    ///
+    /// Anything that did not change between `old` and `new` is left exactly as it is here.
+    public func rebasing(from old: CircuitDocument, to new: CircuitDocument) -> CircuitDocument {
+        var result = self
+        if old.title != new.title { result.title = new.title }
+        if old.notes != new.notes { result.notes = new.notes }
+        if old.schemaVersion != new.schemaVersion { result.schemaVersion = new.schemaVersion }
+
+        func apply<T: Identifiable & Equatable>(_ path: WritableKeyPath<CircuitDocument, [T]>) where T.ID == UUID {
+            let before = old[keyPath: path], after = new[keyPath: path]
+            guard before != after else { return }
+            let beforeByID = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let afterIDs = Set(after.map(\.id))
+            var items = result[keyPath: path]
+            items.removeAll { beforeByID[$0.id] != nil && !afterIDs.contains($0.id) }
+            var indexByID = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for item in after where beforeByID[item.id] != item {
+                if let index = indexByID[item.id] {
+                    items[index] = item
+                } else {
+                    indexByID[item.id] = items.count
+                    items.append(item)
+                }
+            }
+            result[keyPath: path] = items
+        }
+
+        apply(\.breadboards)
+        apply(\.components)
+        apply(\.wires)
+        apply(\.subcircuits)
+        apply(\.pcbBoards)
+        apply(\.pcbTraces)
+        apply(\.pcbVias)
+        apply(\.pcbFootprints)
+        apply(\.labels)
+        apply(\.netLabels)
+        return result
+    }
 }

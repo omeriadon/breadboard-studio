@@ -69,6 +69,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var rightHandle: ResizeHandleView!
 
     private var palette: CommandPalettePanelView?
+    private var cheatSheet: HotkeyCheatSheetController?
+    private let liveSync: LiveSyncManager
+    private var liveSyncPopover: LiveSyncPopoverController?
+    private var liveSyncSetting: AnyCancellable?
+    private var quitObserver: AnyCancellable?
     private let inlineValuePopover = InlineValuePopoverController()
     private var documentPopover: DocumentPopoverController?
     private var sheet: (kind: SheetKind, controller: StudioSheetController)?
@@ -82,11 +87,13 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private enum SheetKind { case templates, createIC, engineering, customBreadboard }
 
-    init(viewModel: StudioViewModel, showSettings: @escaping () -> Void) {
+    /// - Parameter liveSync: replaces the Bonjour sessions, e.g. in tests.
+    init(viewModel: StudioViewModel, liveSync: LiveSyncManager? = nil, showSettings: @escaping () -> Void) {
         let first = DocumentTab(viewModel: viewModel)
         tabs = [first]
         tab = first
         self.showSettings = showSettings
+        self.liveSync = liveSync ?? LiveSyncManager(isEnabled: viewModel.settings.liveLANSync)
         toolbarController = StudioToolbarController(viewModel: viewModel)
         toolRail = ToolRailView(viewModel: viewModel)
         library = ComponentLibraryPanelView(viewModel: viewModel)
@@ -127,6 +134,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window.tabbingMode = .disallowed
         window.toolbar = toolbarController.toolbar
         toolbarController.onShowDocumentPopover = { [weak self] in self?.showDocumentPopover() }
+        toolbarController.onShowLiveSync = { [weak self] view in self?.showLiveSync(from: view) }
 
         buildViewHierarchy()
         window.contentView = root
@@ -136,6 +144,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         wireSidebars()
         connect(viewModel)
+        startLiveSync(for: first)
         observeActiveTab()
         refresh()
         refreshLive()
@@ -203,6 +212,50 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         viewModel.onRequestInlineValueEdit = { [weak self] in self?.presentInlineValuePopover() }
     }
 
+    // MARK: - Live Sync
+
+    private func startLiveSync(for tab: DocumentTab) {
+        if liveSync.onStatusChange == nil {
+            liveSync.onStatusChange = { [weak self] in self?.refreshLiveSync() }
+            liveSyncSetting = settings.$liveLANSync.dropFirst().sink { [weak self] enabled in
+                self?.liveSync.setEnabled(enabled)
+            }
+            // Sends any edit still waiting on the debounce.
+            quitObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+                .sink { [weak self] _ in MainActor.assumeIsolated { self?.liveSync.stopAll() } }
+        }
+        liveSync.attach(tab.viewModel) { [weak canvas = tab.canvas] document in
+            canvas?.document = document
+        }
+    }
+
+    private func refreshLiveSync() {
+        toolbarController.updateLiveSync(liveSync.status(for: viewModel))
+        if liveSyncPopover?.isShown == true { liveSyncPopover?.rebuild() }
+    }
+
+    private func showLiveSync(from view: NSView) {
+        liveSyncPopover?.close()
+        let popover = LiveSyncPopoverController(manager: liveSync, viewModel: viewModel)
+        liveSyncPopover = popover
+        popover.show(relativeTo: view)
+    }
+
+    private func syncCheatSheet() {
+        if viewModel.showCheatSheet {
+            guard cheatSheet == nil else { return }
+            let controller = HotkeyCheatSheetController { [weak self] in self?.viewModel.showCheatSheet = false }
+            controller.view.frame = root.bounds
+            root.addSubview(controller.view)
+            cheatSheet = controller
+            window?.makeFirstResponder(controller.view)
+        } else if let controller = cheatSheet {
+            cheatSheet = nil
+            controller.view.removeFromSuperview()
+            window?.makeFirstResponder(canvas)
+        }
+    }
+
     private func presentInlineValuePopover() {
         guard let target = viewModel.primaryEditableProperty else { return }
         let leftWidth = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) + sidebarInset : 0
@@ -236,7 +289,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private func makeTab(_ viewModel: StudioViewModel) -> DocumentTab {
         connect(viewModel)
-        return DocumentTab(viewModel: viewModel)
+        let tab = DocumentTab(viewModel: viewModel)
+        startLiveSync(for: tab)
+        return tab
     }
 
     /// Opens a file in its own tab, reusing a lone blank one or a tab already showing it.
@@ -251,7 +306,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             return viewModel.openDocument(at: url)
         }
         let new = makeTab(StudioViewModel())
-        guard new.viewModel.openDocument(at: url) else { return false }
+        guard new.viewModel.openDocument(at: url) else {
+            liveSync.detach(new.viewModel)
+            return false
+        }
         tabs.append(new)
         activate(new)
         return true
@@ -266,8 +324,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         old.viewModel.showEngineeringSheet = false
         old.viewModel.showCustomBreadboardSheet = false
         old.viewModel.showCommandPalette = false
+        old.viewModel.showCheatSheet = false
         syncSheet()
         syncPalette()
+        syncCheatSheet()
+        liveSyncPopover?.close()
+        liveSyncPopover = nil
         inlineValuePopover.dismiss()
         documentPopover?.close()
         old.canvas.cancelInteractivePlacement()
@@ -345,6 +407,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
         tabs = remaining
         for old in closing {
+            liveSync.detach(old.viewModel)
             old.viewModel.setSimulating(false, announce: false)
             old.viewModel.analyzerController?.close()
             old.viewModel.analyzerController = nil
@@ -547,6 +610,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             : top
         toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height)
         palette?.frame = bounds
+        cheatSheet?.view.frame = bounds
 
         viewModel.canvasSize = bounds.size
         viewModel.unobstructedCanvasSize = CGSize(
@@ -603,6 +667,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         tuningPill.isHidden = !tuningPill.update()
         syncPalette()
         syncSheet()
+        syncCheatSheet()
+        refreshLiveSync()
         root.needsLayout = true
     }
 

@@ -341,6 +341,9 @@ public struct CanvasInteractionCallbacks {
     /// Fired when the user places a component via interactive keyboard-to-cursor placement, preserving live rotation.
     public var onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)?
 
+    /// Fired when `?` is pressed, to show or hide the shortcut overlay.
+    public var onToggleCheatSheet: (() -> Void)?
+
     /// Fired when the user double-clicks a standalone canvas label to edit its text.
     public var onEditLabel: ((UUID) -> Void)?
 
