@@ -206,6 +206,16 @@ public enum SymbolKind: String, Codable, Hashable, Sendable {
     case solidStateRelay
     case quadSevenSegment
     case electretMicrophone
+    case lm317
+    case schottkyDiode
+    case tl431
+    case acs712
+    case ic74HC4051
+    case ic74HC165
+    case irLED
+    case irPhotodiode
+    case eeprom24LC256
+    case ds3231
 }
 
 /// Modular, data-driven definition of a circuit component.

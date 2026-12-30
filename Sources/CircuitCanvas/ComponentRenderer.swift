@@ -524,7 +524,8 @@ public enum ComponentRenderer {
         case .raspberryPiHeader, .raspberryPiPico, .customIC, .timer555, .sevenSegment,
              .arduinoUno, .esp32DevKit, .ic74HC00, .ic74HC04, .l293d, .levelShifter,
              .ic74HC08, .ic74HC32, .ic74HC86, .ic74HC02, .ic74HC74, .ic74HC595, .ic74HC161, .ic74HC138, .cd4511,
-             .cd4017, .ic74HC14, .lm358, .lm339, .lm386, .quadSevenSegment:
+             .cd4017, .ic74HC14, .lm358, .lm339, .lm386, .quadSevenSegment,
+             .ic74HC4051, .ic74HC165, .eeprom24LC256, .ds3231, .acs712:
             return true
         case .pc817, .ledBarGraph, .rotaryEncoder, .joystick, .pirSensor,
              .ultrasonicSensor, .oledDisplay, .stepperMotor:
@@ -607,6 +608,8 @@ public enum ComponentRenderer {
             return nil
         case .transformer, .solidStateRelay, .electretMicrophone:
             return AnalogCommRenderer.subtitle(component, descriptor: descriptor, telemetry: telemetry, isSimulating: isSimulating)
+        case .lm317, .schottkyDiode, .tl431, .acs712, .ic74HC4051, .ic74HC165, .irLED, .irPhotodiode, .eeprom24LC256, .ds3231:
+            return PowerInterfaceRenderer.subtitle(component, descriptor: descriptor, telemetry: telemetry, isSimulating: isSimulating)
         case .lcd1602, .logicProbe, .clockGenerator:
             return DigitalLogicRenderer.subtitle(component, descriptor: descriptor, telemetry: telemetry, isSimulating: isSimulating)
         default:
@@ -729,6 +732,8 @@ public enum ComponentRenderer {
             DigitalLogicRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .physical)
         case .cd4017, .ic74HC14, .lm358, .lm339, .lm386, .bridgeRectifier, .transformer, .solidStateRelay, .quadSevenSegment, .electretMicrophone:
             AnalogCommRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .physical)
+        case .lm317, .schottkyDiode, .tl431, .acs712, .ic74HC4051, .ic74HC165, .irLED, .irPhotodiode, .eeprom24LC256, .ds3231:
+            PowerInterfaceRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .physical)
         }
     }
 
@@ -1074,6 +1079,8 @@ public enum ComponentRenderer {
             DigitalLogicRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .schematic)
         case .cd4017, .ic74HC14, .lm358, .lm339, .lm386, .bridgeRectifier, .transformer, .solidStateRelay, .quadSevenSegment, .electretMicrophone:
             AnalogCommRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .schematic)
+        case .lm317, .schottkyDiode, .tl431, .acs712, .ic74HC4051, .ic74HC165, .irLED, .irPhotodiode, .eeprom24LC256, .ds3231:
+            PowerInterfaceRenderer.draw(component, descriptor: descriptor, rect: rect, telemetry: telemetry, in: ctx, theme: theme, isSimulating: isSimulating, renderStyle: .schematic)
 
         case .buzzer:
             let active = isSimulating && (telemetry?.isActive == true)
