@@ -17,7 +17,13 @@ extension UIDocument.CreationIntent {
 /// when a `.breadboard` circuit is open.
 @MainActor
 final class BreadboardDocumentViewController: UIDocumentViewController {
-    private let browser: UIDocumentBrowserViewController
+    private lazy var browser: UIDocumentBrowserViewController = {
+        let browser = UIDocumentBrowserViewController(forOpening: [.breadboard])
+        browser.allowsDocumentCreation = true
+        browser.allowsPickingMultipleItems = false
+        browser.delegate = self
+        return browser
+    }()
     private var workspaceHost: UIHostingController<AdaptiveWorkspaceView>?
     private var editorModel: EditorModel?
     private var settingsObserver: AnyCancellable?
@@ -31,14 +37,13 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         }
     }
 
-    init() {
-        let browser = UIDocumentBrowserViewController(forOpening: [.breadboard])
-        browser.allowsDocumentCreation = true
-        browser.allowsPickingMultipleItems = false
-        self.browser = browser
-        super.init(document: nil)
-        browser.delegate = self
+    override init(document: UIDocument? = nil) {
+        super.init(document: document)
         configureLaunchOptions()
+    }
+
+    override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
     }
 
     @available(*, unavailable)
