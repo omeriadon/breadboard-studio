@@ -7,9 +7,6 @@
 **Design, breadboard and simulate electronic circuits, natively on the Mac.**
 
 ![macOS 27+](https://img.shields.io/badge/macOS-27%2B-000000?logo=apple&logoColor=white)
-![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
-![AppKit](https://img.shields.io/badge/UI-AppKit-0A84FF)
-![143 tests](https://img.shields.io/badge/Swift%20Testing-143%20tests-34C759)
 
 </div>
 
