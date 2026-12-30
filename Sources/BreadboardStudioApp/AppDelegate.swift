@@ -304,6 +304,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 perform(.templates)
             },
             command("Keyboard Shortcuts", "/") { [unowned self] in showShortcuts() },
+            studio("Shortcut Cheat Sheet", "?", [], when: { [unowned self] in focusedTextView == nil && isUnblocked }) {
+                [unowned self] in viewModel.showCheatSheet.toggle()
+            },
             .separator(),
             command("Breadboard Studio on GitHub") {
                 if let url = URL(string: "https://github.com/omeriadon/breadboard-studio") {
@@ -512,6 +515,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Add Net Label", "l", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
                 viewModel.addNetLabel()
             },
+            studio("Add Power Port…", "p", .shift, when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
+                viewModel.requestPowerPort()
+            },
+            studio("Add Equation Block") { [unowned self] in viewModel.addEquationBlock() },
             studio("Quick Edit Value…", "e", [], when: { [unowned self] in
                 focusedTextView == nil && viewModel.primaryEditableProperty != nil
             }) { [unowned self] in
@@ -547,6 +554,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Reset Selected Wire Waypoints", when: { [unowned self] in
                 !viewModel.selection.wireIDs.isEmpty
             }) { [unowned self] in viewModel.resetSelectedWaypoints() },
+            studio("Auto-Route Wires") { [unowned self] in
+                viewModel.canvasController.canvasView?.autoRouteSelectedWires()
+            },
+            studio("Clean Up Wires") { [unowned self] in
+                viewModel.canvasController.canvasView?.cleanUpWires()
+            },
+            studio("Bundle / Unbundle Bus", "b", when: { [unowned self] in
+                viewModel.canBundleSelection || viewModel.selectionHasBus
+            }) { [unowned self] in viewModel.toggleBundleSelection() },
         ])
     }
 

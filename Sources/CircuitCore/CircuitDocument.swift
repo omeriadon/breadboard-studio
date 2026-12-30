@@ -58,6 +58,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var pcbFootprints: [PCBFootprintPlacement] = []
     public var labels: [CanvasLabel]
     public var netLabels: [NetLabel] = []
+    public var wireBuses: [WireBus] = []
 
     public init(
         schemaVersion: Int = CircuitDocument.currentSchemaVersion,
@@ -73,7 +74,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         labels: [CanvasLabel] = [],
         pcbFootprints: [PCBFootprintPlacement] = [],
         netLabels: [NetLabel] = [],
-        id: UUID? = nil
+        id: UUID? = nil,
+        wireBuses: [WireBus] = []
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -89,11 +91,12 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         self.labels = labels
         self.pcbFootprints = pcbFootprints
         self.netLabels = netLabels
+        self.wireBuses = wireBuses
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
-        case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels
+        case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels, wireBuses
     }
 
     /// Files saved before labels, net labels or PCB layout existed lack those keys; they decode as empty.
@@ -113,6 +116,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbVias = try values.decodeIfPresent([PCBVia].self, forKey: .pcbVias) ?? []
         pcbFootprints = try values.decodeIfPresent([PCBFootprintPlacement].self, forKey: .pcbFootprints) ?? []
         netLabels = try values.decodeIfPresent([NetLabel].self, forKey: .netLabels) ?? []
+        wireBuses = try values.decodeIfPresent([WireBus].self, forKey: .wireBuses) ?? []
     }
 
     public func encodeJSON() throws -> Data {
@@ -201,6 +205,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
             }
             return false
         }
+        pruneWireBuses()
     }
 
     /// Removes breadboards and any wires explicitly attached to their holes.
@@ -217,6 +222,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
             }
             return false
         }
+        pruneWireBuses()
     }
 
     public func label(id: UUID) -> CanvasLabel? {
@@ -231,6 +237,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     /// Removes wires by ID.
     public mutating func removeWires(ids: Set<UUID>) {
         wires.removeAll { ids.contains($0.id) }
+        pruneWireBuses()
     }
 }
 
@@ -277,5 +284,64 @@ public final class CircuitHistory {
     public func clear() {
         undoStack.removeAll()
         redoStack.removeAll()
+    }
+
+    /// Applies `transform` to every snapshot, then drops the steps that no longer change anything.
+    public func rewrite(current: CircuitDocument, _ transform: (CircuitDocument) -> CircuitDocument) {
+        func rewritten(_ stack: [CircuitDocument]) -> [CircuitDocument] {
+            // Walked from the newest, the step nearest `current`.
+            var result: [CircuitDocument] = []
+            for snapshot in stack.reversed().map(transform) where snapshot != (result.last ?? current) {
+                result.append(snapshot)
+            }
+            return result.reversed()
+        }
+        undoStack = rewritten(undoStack)
+        redoStack = rewritten(redoStack)
+    }
+}
+
+extension CircuitDocument {
+    /// This document with everything that changed between `old` and `new` applied to it. Used to
+    /// carry another device's edits into undo snapshots, so undo never takes them back.
+    ///
+    /// Anything that did not change between `old` and `new` is left exactly as it is here.
+    public func rebasing(from old: CircuitDocument, to new: CircuitDocument) -> CircuitDocument {
+        var result = self
+        if old.title != new.title { result.title = new.title }
+        if old.notes != new.notes { result.notes = new.notes }
+        if old.schemaVersion != new.schemaVersion { result.schemaVersion = new.schemaVersion }
+
+        func apply<T: Identifiable & Equatable>(_ path: WritableKeyPath<CircuitDocument, [T]>) where T.ID == UUID {
+            let before = old[keyPath: path], after = new[keyPath: path]
+            guard before != after else { return }
+            let beforeByID = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let afterIDs = Set(after.map(\.id))
+            var items = result[keyPath: path]
+            items.removeAll { beforeByID[$0.id] != nil && !afterIDs.contains($0.id) }
+            var indexByID = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for item in after where beforeByID[item.id] != item {
+                if let index = indexByID[item.id] {
+                    items[index] = item
+                } else {
+                    indexByID[item.id] = items.count
+                    items.append(item)
+                }
+            }
+            result[keyPath: path] = items
+        }
+
+        apply(\.breadboards)
+        apply(\.components)
+        apply(\.wires)
+        apply(\.subcircuits)
+        apply(\.pcbBoards)
+        apply(\.pcbTraces)
+        apply(\.pcbVias)
+        apply(\.pcbFootprints)
+        apply(\.labels)
+        apply(\.netLabels)
+        apply(\.wireBuses)
+        return result
     }
 }

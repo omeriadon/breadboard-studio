@@ -635,6 +635,14 @@ public enum ComponentRenderer {
         }
         ctx.restoreGState()
 
+        if isSimulating, let liveTelemetry {
+            drawEnergyCue(
+                descriptor.symbolKind, telemetry: liveTelemetry, origin: origin, rotation: component.rotation,
+                mirror: mirror, size: localRect.size, renderStyle: renderStyle, phase: effectivePhase,
+                theme: theme, in: ctx
+            )
+        }
+
         // Draw pins in world coordinates so pads & labels stay crisp and upright
         for pin in descriptor.pins {
             let wp = component.worldPosition(for: pin)
@@ -706,6 +714,136 @@ public enum ComponentRenderer {
         }
 
         ctx.restoreGState()
+    }
+
+    // MARK: - Stored Energy
+
+    /// How charged a capacitor looks, 0...1. Rises quickly over the first few volts, then eases.
+    public static func capacitorChargeLevel(voltage: Double) -> Double {
+        voltage.isFinite ? tanh(abs(voltage) / 6) : 0
+    }
+
+    /// How strong an inductor's field looks, 0...1. Logarithmic, so milliamps and amps both show.
+    public static func inductorFieldLevel(current: Double) -> Double {
+        current.isFinite ? min(1, log10(1 + abs(current) / 0.001) / 3) : 0
+    }
+
+    /// A translucent charge level on capacitors and a breathing magnetic field around inductors,
+    /// drawn over the artwork in the part's own coordinates.
+    private static func drawEnergyCue(
+        _ kind: SymbolKind, telemetry: ComponentTelemetry, origin: CGPoint, rotation: Rotation,
+        mirror: MirrorState, size: CGSize, renderStyle: ComponentRenderStyle, phase: Double,
+        theme: CanvasTheme, in ctx: CGContext
+    ) {
+        let isCapacitor = kind == .capacitorCeramic || kind == .capacitorElectrolytic
+        guard isCapacitor || kind == .inductor else { return }
+        let level = CGFloat(isCapacitor
+            ? capacitorChargeLevel(voltage: telemetry.voltageDrop)
+            : inductorFieldLevel(current: telemetry.current))
+        guard level > 0.02 else { return }
+
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        applyTransform(origin: origin, rotation: rotation, to: ctx)
+        applyMirror(mirror, to: ctx)
+        let center = CGPoint(x: size.width / 2, y: pitch)
+        func tint(_ color: CGColor, _ alpha: CGFloat) -> CGColor { color.copy(alpha: alpha) ?? color }
+
+        if isCapacitor {
+            let plates: CGRect = renderStyle == .schematic
+                ? CGRect(x: center.x - 4.5, y: center.y - 15, width: 9, height: 30)
+                : (kind == .capacitorElectrolytic
+                    ? CGRect(x: center.x - 23, y: center.y - 14, width: 46, height: 28)
+                    : CGRect(x: center.x - 16, y: center.y - 16, width: 32, height: 32))
+            let shape = kind == .capacitorCeramic && renderStyle != .schematic
+                ? CGPath(ellipseIn: plates, transform: nil)
+                : CGPath(roundedRect: plates, cornerWidth: 3, cornerHeight: 3, transform: nil)
+
+            ctx.saveGState()
+            ctx.setShadow(offset: .zero, blur: 4 + 10 * level, color: tint(theme.electricCyan, 0.85 * level))
+            ctx.addPath(shape)
+            ctx.setStrokeColor(tint(theme.electricCyan, 0.5 * level))
+            ctx.setLineWidth(1.2)
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            ctx.addPath(shape)
+            ctx.clip()
+            ctx.setFillColor(tint(theme.electricCyan, 0.16 + 0.22 * level))
+            let height = plates.height * level
+            ctx.fill(CGRect(x: plates.minX, y: plates.maxY - height, width: plates.width, height: height))
+        } else {
+            let breath = 1 + 0.08 * CGFloat(sin(phase * 3))
+            ctx.setLineWidth(1.4)
+            for ring in 0..<3 {
+                let spread = CGFloat(ring) * 7 * (0.4 + 0.6 * level)
+                let width = (size.width - 24 + spread * 2) * breath
+                let height = (34 + spread * 1.6) * breath
+                ctx.setStrokeColor(tint(theme.accentBlue, level * (0.5 - 0.14 * CGFloat(ring))))
+                ctx.strokeEllipse(in: CGRect(
+                    x: center.x - width / 2, y: center.y - 4 - height / 2, width: width, height: height
+                ))
+            }
+        }
+    }
+
+    // MARK: - Equation Cards
+
+    private static var equationExpressionFont: NSFont { cachedMonospacedFont(size: 10, weight: .medium) }
+    private static var equationValueFont: NSFont { cachedMonospacedDigitFont(size: 15, weight: .semibold) }
+
+    private static func equationStrings(_ expression: String, _ result: Result<Double, EquationError>) -> (title: String, value: String) {
+        let title = expression.count > 60 ? String(expression.prefix(59)) + "…" : expression
+        switch result {
+        case .success(let value): return (title, "= " + EquationEvaluator.format(value))
+        case .failure(let error): return (title, "⚠ " + error.message)
+        }
+    }
+
+    /// World-space box of a live equation card. It is at least wide enough for a typical value,
+    /// so it does not jitter as the reading changes.
+    public static func equationCardWorldRect(
+        _ label: CanvasLabel, expression: String, result: Result<Double, EquationError>
+    ) -> CGRect {
+        let text = equationStrings(expression, result)
+        func width(_ string: String, _ font: NSFont) -> CGFloat {
+            (string as NSString).size(withAttributes: [.font: retained(font)]).width
+        }
+        let inner = max(96, width(text.title, equationExpressionFont), width(text.value, equationValueFont))
+        let size = CGSize(width: (inner + 20).rounded(.up), height: 44)
+        let center = label.position.toCanvasPoint()
+        return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
+    }
+
+    public static func drawEquationCard(
+        _ label: CanvasLabel, expression: String, result: Result<Double, EquationError>,
+        isSelected: Bool = false, theme: CanvasTheme, in ctx: CGContext
+    ) {
+        let rect = equationCardWorldRect(label, expression: expression, result: result)
+        let text = equationStrings(expression, result)
+        let failed = if case .failure = result { true } else { false }
+        let path = CGPath(roundedRect: rect, cornerWidth: 9, cornerHeight: 9, transform: nil)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 8, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.28))
+        ctx.addPath(path)
+        ctx.setFillColor(theme.isDark
+            ? CGColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 0.94)
+            : CGColor(red: 0.99, green: 0.99, blue: 1.0, alpha: 0.95))
+        ctx.fillPath()
+        ctx.restoreGState()
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setStrokeColor(isSelected ? theme.selectionRing : (failed ? theme.dangerRed : theme.accentBlue))
+        ctx.setLineWidth(isSelected ? 2 : 1)
+        ctx.strokePath()
+        ctx.restoreGState()
+        let accent = label.colorHex.map { CanvasTheme.color(fromHex: $0, fallback: theme.textPrimary) } ?? theme.textPrimary
+        drawText(text.title, at: CGPoint(x: rect.midX, y: rect.minY + 12), font: equationExpressionFont, color: theme.textSecondary, in: ctx)
+        drawText(
+            text.value, at: CGPoint(x: rect.midX, y: rect.minY + 30),
+            font: failed ? equationExpressionFont : equationValueFont,
+            color: failed ? theme.dangerRed : accent, in: ctx
+        )
     }
 
     /// A soft amber-to-red glow behind a part that is past its rating, breathing with the frame phase.
@@ -931,13 +1069,19 @@ public enum ComponentRenderer {
 
     // MARK: - Net Labels
 
-    private enum NetLabelShape { case flag, power, ground }
+    private enum NetLabelShape {
+        /// Signal flag, supply bar, supply arrow, negative rail bar, three-bar ground.
+        case flag, power, arrow, negative, ground
+    }
 
     private static var netLabelFont: NSFont { cachedMonospacedFont(size: 9.5, weight: .bold) }
 
     private static func netLabelShape(_ label: NetLabel) -> NetLabelShape {
         if label.isGround { return .ground }
-        return label.style == .globalPower || label.isGlobalPower ? .power : .flag
+        guard label.isPowerPort else { return .flag }
+        let name = label.normalizedName.uppercased()
+        if name.hasPrefix("-") || name.hasPrefix("−") || name == "VEE" { return .negative }
+        return name == "VCC" || name == "VDD" ? .arrow : .power
     }
 
     private static func netLabelText(_ label: NetLabel) -> String {
@@ -952,7 +1096,8 @@ public enum ComponentRenderer {
         let dot = label.position.toCanvasPoint()
         switch netLabelShape(label) {
         case .flag: return CGRect(x: dot.x + 6, y: dot.y - height / 2, width: width + 6, height: height)
-        case .power: return CGRect(x: dot.x - width / 2, y: dot.y - 12 - height, width: width, height: height)
+        case .power, .arrow: return CGRect(x: dot.x - width / 2, y: dot.y - 12 - height, width: width, height: height)
+        case .negative: return CGRect(x: dot.x - width / 2, y: dot.y + 13, width: width, height: height)
         case .ground: return CGRect(x: dot.x - width / 2, y: dot.y + 18, width: width, height: height)
         }
     }
@@ -977,7 +1122,8 @@ public enum ComponentRenderer {
         let tint: CGColor
         switch shape {
         case .flag: tint = theme.accentBlue
-        case .power: tint = theme.dangerRed
+        case .power, .arrow: tint = theme.dangerRed
+        case .negative: tint = theme.accentBlue
         case .ground: tint = theme.textPrimary
         }
 
@@ -1015,6 +1161,20 @@ public enum ComponentRenderer {
             ctx.addLine(to: CGPoint(x: dot.x, y: badge.maxY + 3))
             ctx.move(to: CGPoint(x: dot.x - 7, y: badge.maxY + 3))
             ctx.addLine(to: CGPoint(x: dot.x + 7, y: badge.maxY + 3))
+            body.addRoundedRect(in: badge, cornerWidth: 4, cornerHeight: 4)
+        case .arrow:
+            let tip = badge.maxY + 1
+            ctx.move(to: dot)
+            ctx.addLine(to: CGPoint(x: dot.x, y: tip))
+            ctx.move(to: CGPoint(x: dot.x - 5, y: tip + 5))
+            ctx.addLine(to: CGPoint(x: dot.x, y: tip))
+            ctx.addLine(to: CGPoint(x: dot.x + 5, y: tip + 5))
+            body.addRoundedRect(in: badge, cornerWidth: 4, cornerHeight: 4)
+        case .negative:
+            ctx.move(to: dot)
+            ctx.addLine(to: CGPoint(x: dot.x, y: badge.minY - 3))
+            ctx.move(to: CGPoint(x: dot.x - 7, y: badge.minY - 3))
+            ctx.addLine(to: CGPoint(x: dot.x + 7, y: badge.minY - 3))
             body.addRoundedRect(in: badge, cornerWidth: 4, cornerHeight: 4)
         case .ground:
             ctx.move(to: dot)

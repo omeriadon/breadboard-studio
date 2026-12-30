@@ -69,8 +69,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var rightHandle: ResizeHandleView!
 
     private var palette: CommandPalettePanelView?
+    private var cheatSheet: HotkeyCheatSheetController?
+    private let liveSync: LiveSyncManager
+    private var liveSyncPopover: LiveSyncPopoverController?
+    private var liveSyncSetting: AnyCancellable?
+    private var quitObserver: AnyCancellable?
     private let inlineValuePopover = InlineValuePopoverController()
+    private let powerPortPicker = PowerPortPickerController()
     private var documentPopover: DocumentPopoverController?
+    private let issuePill = IssuePillView()
     private var sheet: (kind: SheetKind, controller: StudioSheetController)?
     private var modelObserver: Coalescer?
     private var liveObserver: Coalescer?
@@ -79,14 +86,19 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let inset: CGFloat = 10
     private let sidebarInset: CGFloat = 6
     private let playbackGap: CGFloat = 6
+    private let drawerHeight: CGFloat = 250
+    /// How much of the canvas the open drawer and the gap above it cover.
+    private var drawerInset: CGFloat { viewModel.showOscilloscopeDrawer ? drawerHeight + 8 : 0 }
 
     private enum SheetKind { case templates, createIC, engineering, customBreadboard }
 
-    init(viewModel: StudioViewModel, showSettings: @escaping () -> Void) {
+    /// - Parameter liveSync: replaces the Bonjour sessions, e.g. in tests.
+    init(viewModel: StudioViewModel, liveSync: LiveSyncManager? = nil, showSettings: @escaping () -> Void) {
         let first = DocumentTab(viewModel: viewModel)
         tabs = [first]
         tab = first
         self.showSettings = showSettings
+        self.liveSync = liveSync ?? LiveSyncManager(isEnabled: viewModel.settings.liveLANSync)
         toolbarController = StudioToolbarController(viewModel: viewModel)
         toolRail = ToolRailView(viewModel: viewModel)
         library = ComponentLibraryPanelView(viewModel: viewModel)
@@ -127,6 +139,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window.tabbingMode = .disallowed
         window.toolbar = toolbarController.toolbar
         toolbarController.onShowDocumentPopover = { [weak self] in self?.showDocumentPopover() }
+        toolbarController.onShowLiveSync = { [weak self] view in self?.showLiveSync(from: view) }
 
         buildViewHierarchy()
         window.contentView = root
@@ -136,6 +149,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         wireSidebars()
         connect(viewModel)
+        startLiveSync(for: first)
         observeActiveTab()
         refresh()
         refreshLive()
@@ -168,7 +182,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         )
         if #available(macOS 26.0, *) { inspector.prefersCompactControlSizeMetrics = true }
 
-        for view in [canvas, toolbarHaze, tabGlass, statusGlass, drawerGlass, meterGlass, tuningPill, toolRail, toastGlass,
+        for view in [canvas, toolbarHaze, tabGlass, statusGlass, drawerGlass, meterGlass, tuningPill, toolRail, issuePill, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
@@ -178,6 +192,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         leftHandle.alphaValue = 0
         rightHandle.alphaValue = 0
         installPlaybackPill()
+        issuePill.onSelect = { [weak self] id in
+            guard let self else { return }
+            select(CanvasSelection(componentIDs: [id]))
+            canvas.selection = viewModel.selection
+            viewModel.canvasController.reveal(componentID: id)
+        }
         root.onLayout = { [weak self] in self?.layoutPanels() }
     }
 
@@ -201,6 +221,79 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         viewModel.onStatusTextChange = { [weak self] in self?.statusBar.updateStatusText() }
         viewModel.openInTab = { [weak self] url in self?.open(url) ?? false }
         viewModel.onRequestInlineValueEdit = { [weak self] in self?.presentInlineValuePopover() }
+        viewModel.onRequestPowerPortPicker = { [weak self] in self?.presentPowerPortPicker() }
+        viewModel.onShowDiagnostics = { [weak self] in
+            // After the refresh that shows the pill and gives it a frame.
+            DispatchQueue.main.async {
+                self?.root.layoutSubtreeIfNeeded()
+                self?.issuePill.showList()
+            }
+        }
+    }
+
+    /// At the pointer when it is over the canvas, so the port lands there; otherwise mid-canvas.
+    private func presentPowerPortPicker() {
+        guard let canvasView = viewModel.canvasController.canvasView else { return }
+        let pointer = canvasView.pointerGridPoint
+        let anchor = canvasView.viewRect(for: pointer ?? canvasView.visibleCenterGridPoint)
+        let options = viewModel.displayOptions
+        powerPortPicker.present(
+            theme: CanvasTheme.current(
+                for: canvasView.effectiveAppearance,
+                override: options.appearanceOverride,
+                accentHex: options.accentHex,
+                themePreset: options.themePreset
+            ),
+            relativeTo: anchor,
+            of: canvasView,
+            restoreResponder: canvasView
+        ) { [weak self] rail in
+            self?.viewModel.addPowerPort(rail, at: pointer)
+        }
+    }
+
+    // MARK: - Live Sync
+
+    private func startLiveSync(for tab: DocumentTab) {
+        if liveSync.onStatusChange == nil {
+            liveSync.onStatusChange = { [weak self] in self?.refreshLiveSync() }
+            liveSyncSetting = settings.$liveLANSync.dropFirst().sink { [weak self] enabled in
+                self?.liveSync.setEnabled(enabled)
+            }
+            // Sends any edit still waiting on the debounce.
+            quitObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+                .sink { [weak self] _ in MainActor.assumeIsolated { self?.liveSync.stopAll() } }
+        }
+        liveSync.attach(tab.viewModel) { [weak canvas = tab.canvas] document in
+            canvas?.document = document
+        }
+    }
+
+    private func refreshLiveSync() {
+        toolbarController.updateLiveSync(liveSync.status(for: viewModel))
+        if liveSyncPopover?.isShown == true { liveSyncPopover?.rebuild() }
+    }
+
+    private func showLiveSync(from view: NSView) {
+        liveSyncPopover?.close()
+        let popover = LiveSyncPopoverController(manager: liveSync, viewModel: viewModel)
+        liveSyncPopover = popover
+        popover.show(relativeTo: view)
+    }
+
+    private func syncCheatSheet() {
+        if viewModel.showCheatSheet {
+            guard cheatSheet == nil else { return }
+            let controller = HotkeyCheatSheetController { [weak self] in self?.viewModel.showCheatSheet = false }
+            controller.view.frame = root.bounds
+            root.addSubview(controller.view)
+            cheatSheet = controller
+            window?.makeFirstResponder(controller.view)
+        } else if let controller = cheatSheet {
+            cheatSheet = nil
+            controller.view.removeFromSuperview()
+            window?.makeFirstResponder(canvas)
+        }
     }
 
     private func presentInlineValuePopover() {
@@ -236,7 +329,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private func makeTab(_ viewModel: StudioViewModel) -> DocumentTab {
         connect(viewModel)
-        return DocumentTab(viewModel: viewModel)
+        let tab = DocumentTab(viewModel: viewModel)
+        startLiveSync(for: tab)
+        return tab
     }
 
     /// Opens a file in its own tab, reusing a lone blank one or a tab already showing it.
@@ -251,7 +346,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             return viewModel.openDocument(at: url)
         }
         let new = makeTab(StudioViewModel())
-        guard new.viewModel.openDocument(at: url) else { return false }
+        guard new.viewModel.openDocument(at: url) else {
+            liveSync.detach(new.viewModel)
+            return false
+        }
         tabs.append(new)
         activate(new)
         return true
@@ -266,10 +364,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         old.viewModel.showEngineeringSheet = false
         old.viewModel.showCustomBreadboardSheet = false
         old.viewModel.showCommandPalette = false
+        old.viewModel.showCheatSheet = false
         syncSheet()
         syncPalette()
+        syncCheatSheet()
+        liveSyncPopover?.close()
+        liveSyncPopover = nil
         inlineValuePopover.dismiss()
         documentPopover?.close()
+        issuePill.closeList()
         old.canvas.cancelInteractivePlacement()
         old.canvas.multimeterProbes.placementMode = .none
         old.viewModel.isWindowOccluded = true
@@ -345,6 +448,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
         tabs = remaining
         for old in closing {
+            liveSync.detach(old.viewModel)
             old.viewModel.setSimulating(false, announce: false)
             old.viewModel.analyzerController?.close()
             old.viewModel.analyzerController = nil
@@ -494,7 +598,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         canvas.leftSidebarInset = leftWidth > 0 ? leftWidth + 10 : 0
         canvas.rightSidebarInset = rightWidth > 0 ? rightWidth + 10 : 0
 
-        canvas.bottomPanelInset = viewModel.showOscilloscopeDrawer ? 213 : 0
+        canvas.bottomPanelInset = drawerInset
 
         toolbarHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: root.safeAreaInsets.top)
         libraryGlass.frame = NSRect(x: edge, y: sidebarTop, width: leftWidth, height: height)
@@ -513,8 +617,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         statusGlass.frame = NSRect(x: minX, y: bottom - 30, width: width, height: 30)
         bottom -= 38
         if viewModel.showOscilloscopeDrawer {
-            drawerGlass.frame = NSRect(x: minX, y: bottom - 205, width: width, height: 205)
-            bottom -= 213
+            drawerGlass.frame = NSRect(x: minX, y: bottom - drawerHeight, width: width, height: drawerHeight)
+            bottom -= drawerInset
         }
         if !tuningPill.isHidden {
             let pillSize = tuningPill.fittingSize
@@ -547,11 +651,25 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             : top
         toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height)
         palette?.frame = bounds
+        cheatSheet?.view.frame = bounds
+
+        // Top right of the middle column, dropping below the playback pill if they would meet.
+        if issuePill.isHidden {
+            issuePill.frame = .zero
+        } else {
+            let pillWidth = min(issuePill.fittingSize.width, width)
+            let meetsPlayback = isPlaybackShown
+                && maxX - pillWidth < playbackPill.frame.maxX + 8
+            let pillY = meetsPlayback
+                ? visibleTop + playbackGap + SimulationPlaybackPillView.height + 8
+                : visibleTop + playbackGap
+            issuePill.frame = NSRect(x: maxX - pillWidth, y: pillY, width: pillWidth, height: IssuePillView.height)
+        }
 
         viewModel.canvasSize = bounds.size
         viewModel.unobstructedCanvasSize = CGSize(
             width: bounds.width - leftWidth - rightWidth - inset * 4,
-            height: bounds.height - top - (viewModel.showOscilloscopeDrawer ? 213 : 0) - 60
+            height: bounds.height - top - drawerInset - 60
         )
     }
 
@@ -600,15 +718,19 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         meter?.update()
 
         syncPlaybackPill()
+        issuePill.update(viewModel.snapshot.diagnostics)
         tuningPill.isHidden = !tuningPill.update()
         syncPalette()
         syncSheet()
+        syncCheatSheet()
+        refreshLiveSync()
         root.needsLayout = true
     }
 
     /// Solver ticks only touch the views that show readings.
     private func refreshLive() {
         canvas.snapshot = viewModel.snapshot
+        if issuePill.update(viewModel.snapshot.diagnostics) { root.needsLayout = true }
         if isOutlineVisible, viewModel.isSimulating { updateOutlineRows() }
         if isPlaybackShown { playbackPill.update() }
         if !tuningPill.isHidden { tuningPill.update() }

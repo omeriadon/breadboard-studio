@@ -39,6 +39,7 @@ public struct NetLabel: Identifiable, Hashable, Codable, Equatable, Sendable {
 
     public var isGround: Bool {
         style == .ground || normalizedName == Self.groundName || normalizedName == "0"
+            || (isPowerPort && normalizedName.uppercased() == Self.groundName)
     }
 
     /// The net this label joins, or `nil` when it has no name and joins nothing.
@@ -46,7 +47,11 @@ public struct NetLabel: Identifiable, Hashable, Codable, Equatable, Sendable {
         if isGround {
             return Self.groundName
         }
-        return normalizedName.isEmpty ? nil : normalizedName
+        if normalizedName.isEmpty {
+            return nil
+        }
+        // Power rails are one net however they are capitalised; signal names keep their case.
+        return isPowerPort ? normalizedName.uppercased() : normalizedName
     }
 
     private enum CodingKeys: String, CodingKey {

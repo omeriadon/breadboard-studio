@@ -101,6 +101,10 @@ cat > "$PLIST" <<'PLIST'
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAccentColorName</key><string>AccentColor</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Breadboard Studio finds your other devices on the local network to keep open circuits in sync.</string>
+    <key>NSBonjourServices</key>
+    <array><string>_breadboard-sync._tcp</string></array>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

@@ -2,7 +2,7 @@ import AppKit
 import CircuitCore
 import CircuitEngine
 
-/// Hover readout, cursor hole, mode, total power and the diagnostics badge.
+/// Hover readout, cursor hole, mode, total power.
 @MainActor
 final class StatusBarPanelView: FlippedView {
     private let viewModel: StudioViewModel
@@ -11,21 +11,11 @@ final class StatusBarPanelView: FlippedView {
     private let dot = BoxView(fill: .secondaryLabelColor, radius: 3)
     private let state = UI.label("", size: 10.5, weight: .semibold)
     private let power = UI.label("", size: 10.5, weight: .medium, color: .secondaryLabelColor, mono: true)
-    private var badge: ActionButton!
     private var freeForm: ActionButton!
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
         super.init(frame: .zero)
-
-        badge = ActionButton("OK") { [weak viewModel] in
-            viewModel?.drawerTab = .diagnostics
-            viewModel?.showOscilloscopeDrawer = true
-        }
-        badge.bezelStyle = .accessoryBarAction
-        badge.controlSize = .small
-        badge.imagePosition = .imageLeading
-        badge.toolTip = "Open Diagnostics"
 
         freeForm = ActionButton("Free-Form", symbol: "square.dashed") { [weak viewModel] in
             guard let viewModel else { return }
@@ -46,7 +36,7 @@ final class StatusBarPanelView: FlippedView {
         }
         let modeGroup = UI.stack([dot, state], spacing: 5)
         modeGroup.setHuggingPriority(.required, for: .horizontal)
-        let row = UI.stack([message, UI.spacer(), cursor, freeForm, modeGroup, power, badge], spacing: 12)
+        let row = UI.stack([message, UI.spacer(), cursor, freeForm, modeGroup, power], spacing: 12)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
@@ -95,12 +85,5 @@ final class StatusBarPanelView: FlippedView {
         let snapshot = viewModel.snapshot
         power.stringValue = "P = \(EngineeringFormatter.format(snapshot.totalPowerWatts, unit: "W"))"
 
-        let errors = snapshot.diagnostics.filter { $0.severity == .error }.count
-        let warnings = snapshot.diagnostics.filter { $0.severity == .warning }.count
-        let title = errors > 0 ? "\(errors)" : (warnings > 0 ? "\(warnings)" : "OK")
-        let symbol = errors > 0 ? "xmark.octagon.fill" : (warnings > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-        if badge.title != title { badge.title = title }
-        badge.image = StudioTheme.symbol(symbol, size: 11, description: "Diagnostics")
-        badge.contentTintColor = errors > 0 ? .systemRed : (warnings > 0 ? .systemOrange : .systemGreen)
     }
 }

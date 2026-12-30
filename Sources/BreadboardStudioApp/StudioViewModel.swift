@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 public enum DrawerTab: String, CaseIterable, Identifiable {
     case oscilloscope = "Oscilloscope"
-    case diagnostics = "Diagnostics"
+    case logicAnalyzer = "Logic Analyzer"
 
     public var id: String { rawValue }
 }
@@ -19,6 +19,7 @@ private struct ClipboardPayload {
     var wires: [Wire]
     var labels: [CanvasLabel]
     var netLabels: [NetLabel]
+    var wireBuses: [WireBus]
 }
 
 /// Live solver output, kept apart from `StudioViewModel` so the 30 Hz ticks
@@ -34,7 +35,16 @@ public final class SimulationStore: ObservableObject {
 public final class StudioViewModel: ObservableObject {
     // MARK: - Published State
 
-    @Published public var document: CircuitDocument
+    @Published public var document: CircuitDocument {
+        didSet {
+            if !isReplacingDocument { onDocumentEdited?() }
+        }
+    }
+    /// Set by live sync: called after every change to the open circuit.
+    var onDocumentEdited: (() -> Void)?
+    /// Set by live sync: called after a different circuit takes this one's place.
+    var onDocumentReplaced: (() -> Void)?
+    private var isReplacingDocument = false
     @Published public var selection = CanvasSelection() {
         didSet {
             // The outline selects every annotation through `labelIDs`; net labels live in `netLabelIDs`.
@@ -93,6 +103,8 @@ public final class StudioViewModel: ObservableObject {
     @Published public var showTemplatesSheet: Bool = false
     @Published public var showCreateICSheet: Bool = false
     @Published public var showCommandPalette: Bool = false
+    /// The `?` shortcut overlay.
+    @Published public var showCheatSheet: Bool = false
     @Published public var commandPaletteMode: CommandPaletteMode = .all
     @Published public private(set) var recentComponentIDs: [String] = []
     @Published public var showEngineeringSheet: Bool = false
@@ -135,6 +147,8 @@ public final class StudioViewModel: ObservableObject {
     var openInTab: ((URL) -> Bool)?
     /// Set by the window to show the `E` inline quick-edit value popover.
     var onRequestInlineValueEdit: (() -> Void)?
+    /// Set by the window to open the issue pill's list.
+    var onShowDiagnostics: (() -> Void)?
     /// Document state from before an in-progress drag or slider edit, recorded on its first change.
     private var pendingUndoSnapshot: CircuitDocument?
     /// Names the text field an open group belongs to, so consecutive typing stays one step.
@@ -429,6 +443,9 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool = true) {
+        var updated = updated
+        // An edit built from an older copy is still the same circuit to live sync.
+        if updated.id == nil { updated.id = document.id }
         guard updated != document else { return }
         if recordUndo {
             commitUndoGroup()
@@ -438,6 +455,41 @@ public final class StudioViewModel: ObservableObject {
             pendingUndoSnapshot = document
         }
         document = updated
+        documentDidChange()
+    }
+
+    // MARK: - Live Sync
+
+    /// Gives the open circuit its sync identity without making it look edited.
+    func adoptSyncIdentity(_ id: UUID) {
+        guard document.id != id else { return }
+        savedDocument?.id = id
+        pendingUndoSnapshot?.id = id
+        history.rewrite(current: document) { var copy = $0; copy.id = id; return copy }
+        document.id = id
+    }
+
+    /// Takes a document holding another device's edits.
+    ///
+    /// Undo stays snapshot based, so those edits are first replayed onto every undo and redo
+    /// snapshot. Undo then only reverts what was done here; anything the other device added,
+    /// changed or removed keeps the other device's version. Steps that end up changing nothing
+    /// are dropped.
+    func applyRemoteDocument(_ merged: CircuitDocument) {
+        let before = document
+        guard merged != before else { return }
+        pendingUndoSnapshot = pendingUndoSnapshot?.rebasing(from: before, to: merged)
+        history.rewrite(current: merged) { $0.rebasing(from: before, to: merged) }
+        document = merged
+        pruneSelection()
+        documentDidChange()
+    }
+
+    /// Takes sync's tidied form of an edit made here, leaving history alone.
+    func applySyncNormalization(_ merged: CircuitDocument) {
+        guard merged != document else { return }
+        document = merged
+        pruneSelection()
         documentDidChange()
     }
 
@@ -689,6 +741,13 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Net Labels
 
     /// Adds a net label at `position`, or else in the middle of the visible canvas, and selects it.
+    /// Adds a label that reads out a live expression while simulating, then asks for the expression.
+    public func addEquationBlock() {
+        addLabel(text: "= V(OUT) / V(IN)")
+        guard let id = singleSelectedLabel?.id else { return }
+        DispatchQueue.main.async { [weak self] in self?.promptForLabelText(id: id) }
+    }
+
     public func addNetLabel(name: String? = nil, at position: GridPoint? = nil) {
         var target = position
             ?? canvasController.canvasView?.visibleCenterGridPoint
@@ -754,6 +813,57 @@ public final class StudioViewModel: ObservableObject {
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         renameNetLabel(id: id, name: field.stringValue)
+    }
+
+    // MARK: - Power Ports & Buses
+
+    /// Set by the window, which knows where to anchor the picker.
+    var onRequestPowerPortPicker: (() -> Void)?
+
+    public func requestPowerPort() {
+        onRequestPowerPortPicker?()
+    }
+
+    /// Places a supply or ground symbol; on a pin or hole it connects to it.
+    public func addPowerPort(_ rail: PowerRail, at position: GridPoint? = nil) {
+        var target = position
+            ?? canvasController.canvasView?.visibleCenterGridPoint
+            ?? freePlacementPoint(for: GridRect(minX: -2, minY: -2, maxX: 3, maxY: 2))
+        while position == nil, document.netLabels.contains(where: { $0.position == target }) {
+            target = target + GridPoint(x: 3, y: 0)
+        }
+        let port = rail.makePort(at: target)
+        if let existing = document.netLabels.first(where: { $0.position == target && $0.netName == port.netName }) {
+            selection = CanvasSelection(netLabelIDs: [existing.id])
+            return
+        }
+        var updated = document
+        updated.netLabels.append(port)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(netLabelIDs: [port.id])
+        showToast("Added \(rail.name) power port")
+    }
+
+    var canBundleSelection: Bool {
+        selection.wireIDs.count >= 2 && !document.wireBuses.contains { selection.wireIDs.isSubset(of: $0.wireIDs) }
+    }
+
+    var selectionHasBus: Bool {
+        !document.wireBuses(containing: selection.wireIDs).isEmpty
+    }
+
+    /// `⌘B`: bundles the selected wires, or unbundles the buses they are already in.
+    func toggleBundleSelection() {
+        var updated = document
+        if canBundleSelection {
+            guard let bus = updated.bundleWires(selection.wireIDs) else { return }
+            showToast("Bundled \(bus.wireIDs.count) wires into \(bus.name)")
+        } else {
+            for bus in document.wireBuses(containing: selection.wireIDs) {
+                updated.unbundle(busID: bus.id)
+            }
+        }
+        applyDocumentChange(updated, recordUndo: true)
     }
 
     // MARK: - Mirroring
@@ -967,9 +1077,8 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func runRulesCheck() {
-        drawerTab = .diagnostics
-        showOscilloscopeDrawer = true
-        let found = snapshot.diagnostics.filter { $0.severity != .info }.count
+        onShowDiagnostics?()
+        let found = IssueList.issues(in: snapshot.diagnostics).count
         showToast(found == 0 ? "ERC: no problems found" : "ERC: \(found) issue\(found == 1 ? "" : "s")")
     }
 
@@ -1005,7 +1114,10 @@ public final class StudioViewModel: ObservableObject {
         let labels = document.labels.filter { selection.labelIDs.contains($0.id) }
         let netLabels = document.netLabels.filter { selection.netLabelIDs.contains($0.id) }
         return ClipboardPayload(
-            components: comps, breadboards: boards, wires: internalWires, labels: labels, netLabels: netLabels
+            components: comps, breadboards: boards, wires: internalWires, labels: labels, netLabels: netLabels,
+            wireBuses: document.wireBuses.filter { bus in
+                Set(bus.wireIDs).isSubset(of: internalWires.map(\.id))
+            }
         )
     }
 
@@ -1042,8 +1154,10 @@ public final class StudioViewModel: ObservableObject {
             newCompIDs.insert(newID)
         }
 
+        var wireMap: [UUID: UUID] = [:]
         for wire in payload.wires {
             let newID = UUID()
+            wireMap[wire.id] = newID
             let mappedStart = remapEndpoint(wire.start, compMap: compMap, boardMap: boardMap, offset: offset)
             let mappedEnd = remapEndpoint(wire.end, compMap: compMap, boardMap: boardMap, offset: offset)
             updated.wires.append(Wire(
@@ -1057,6 +1171,14 @@ public final class StudioViewModel: ObservableObject {
             ))
             newWireIDs.insert(newID)
         }
+
+        for bus in payload.wireBuses {
+            var copy = bus
+            copy.id = UUID()
+            copy.wireIDs = bus.wireIDs.compactMap { wireMap[$0] }
+            updated.wireBuses.append(copy)
+        }
+        updated.pruneWireBuses()
 
         var newLabelIDs: Set<UUID> = []
         for label in payload.labels {
@@ -1444,7 +1566,9 @@ public final class StudioViewModel: ObservableObject {
     func replaceDocument(_ newDocument: CircuitDocument, url: URL?, isSaved: Bool = true) {
         pendingUndoSnapshot = nil
         pendingUndoKey = nil
+        isReplacingDocument = true
         document = newDocument
+        isReplacingDocument = false
         savedDocument = isSaved ? newDocument : nil
         currentFileURL = url
         isRenamed = false
@@ -1457,6 +1581,7 @@ public final class StudioViewModel: ObservableObject {
         updateHistoryFlags()
         resetEngine()
         refreshReadings()
+        onDocumentReplaced?()
     }
 
     func scheduleZoomToFit() {
@@ -1625,6 +1750,13 @@ public final class StudioViewModel: ObservableObject {
         panel.nameFieldStringValue = "\(sanitizedFilename(document.title)).breadboard"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        // A copy is a separate circuit: it must not keep syncing with the original.
+        if let old = currentFileURL, old.standardizedFileURL != url.standardizedFileURL, document.id != nil {
+            adoptSyncIdentity(UUID())
+            writeDocument(to: url)
+            onDocumentReplaced?()
+            return
+        }
         writeDocument(to: url)
     }
 
@@ -1816,6 +1948,9 @@ public final class StudioViewModel: ObservableObject {
         callbacks.onProbe = { [weak self] quantity in
             self?.addProbeChannel(quantity)
         }
+        callbacks.onToggleCheatSheet = { [weak self] in
+            self?.showCheatSheet.toggle()
+        }
         callbacks.onRepeatPlacement = { [weak self] in
             self?.repeatLastPlacement()
         }
@@ -1833,6 +1968,13 @@ public final class StudioViewModel: ObservableObject {
         callbacks.onEditLabel = { [weak self] id in
             // A turn later, so the modal prompt does not run inside the canvas's mouse handling.
             DispatchQueue.main.async { self?.promptForLabelText(id: id) }
+        }
+        callbacks.onRequestPowerPort = { [weak self] in
+            self?.requestPowerPort()
+        }
+        callbacks.symbolImage = { name in
+            // Canvas drawing always happens on the main thread.
+            MainActor.assumeIsolated { StudioTheme.symbol(name, size: 11, weight: .semibold) }
         }
         callbacks.onEditNetLabel = { [weak self] id in
             DispatchQueue.main.async { self?.promptForNetLabelName(id: id) }

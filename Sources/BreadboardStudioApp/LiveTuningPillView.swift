@@ -13,6 +13,10 @@ public struct LiveTunableTarget: Equatable, Sendable {
     public let unit: String
     public let currentValue: Double
     public let isLogarithmic: Bool
+    /// An on/off stimulus, shown as two segments instead of a slider. Its value is 0 or 1.
+    public var isToggle: Bool = false
+    /// Multiplies the stored value for the readout, such as 0…1 light level to lux.
+    public var displayScale: Double = 1
 
     /// True for 0…1 normalized percentage parameters (wiper, sunlight, lightLevel).
     public var isPercentageFraction: Bool {
@@ -27,6 +31,8 @@ public struct LiveTunableTarget: Equatable, Sendable {
         switch unit {
         case "V", "Hz", "Ω", "A", "W":
             return EngineeringFormatter.format(v, unit: unit, precision: 2)
+        case "lux":
+            return String(format: "%.0f lux", v * displayScale)
         case "°C":
             return String(format: "%.0f °C", v)
         case "cm":
@@ -85,6 +91,7 @@ public enum LiveTunableResolver {
         "hcsr04_ultrasonic": "distanceCm",
         "photoresistor": "lightLevel",
         "photoresistor_ldr": "lightLevel",
+        "sensor_pir": "motionDetected",
     ]
 
     @MainActor
@@ -104,8 +111,19 @@ public enum LiveTunableResolver {
             })
         guard let spec else { return nil }
 
-        let range: ClosedRange<Double>
-        let unit: String
+        if case .toggle = spec.control {
+            let isOn = component.properties[spec.key]?.boolValue ?? spec.defaultValue.boolValue ?? false
+            return LiveTunableTarget(
+                componentID: component.id, typeID: component.typeID, designator: component.label,
+                propertyKey: spec.key, propertyLabel: spec.label,
+                symbolName: StudioTheme.symbolName(for: descriptor.symbolKind),
+                range: 0...1, unit: "", currentValue: isOn ? 1 : 0, isLogarithmic: false, isToggle: true
+            )
+        }
+
+        var range: ClosedRange<Double>
+        var unit: String
+        var displayScale = 1.0
         switch spec.control {
         case .slider(let low, let high, let u):
             range = low...max(low, high)
@@ -115,6 +133,14 @@ public enum LiveTunableResolver {
             unit = u
         case .toggle, .picker, .text, .code:
             return nil
+        }
+
+        // Stimulus ranges in real-world terms.
+        if spec.key == "lightLevel" {
+            unit = "lux"
+            displayScale = 1000
+        } else if component.typeID == "thermistor_ntc" || spec.key == "temperatureC" {
+            range = -20...120
         }
 
         let current = component.properties[spec.key]?.doubleValue
@@ -132,7 +158,8 @@ public enum LiveTunableResolver {
             range: range,
             unit: unit,
             currentValue: current,
-            isLogarithmic: isLog
+            isLogarithmic: isLog,
+            displayScale: displayScale
         )
     }
 }
@@ -151,6 +178,9 @@ final class LiveTuningPillView: NSView {
     private let propertyLabel = UI.label("", size: 11, weight: .medium, color: .secondaryLabelColor)
     private let slider = ActionSlider(value: 0.5, range: 0...1) { _ in }
     private let readoutLabel = UI.label("", size: 11.5, weight: .semibold, color: .labelColor, mono: true)
+    private let stimulus = NSSegmentedControl(
+        labels: ["Idle", "Triggered"], trackingMode: .selectOne, target: nil, action: nil)
+    private var sliderGroup: [NSView] = []
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
@@ -183,8 +213,15 @@ final class LiveTuningPillView: NSView {
         readoutLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
         readoutLabel.setContentHuggingPriority(.required, for: .horizontal)
 
+        stimulus.controlSize = .small
+        stimulus.target = self
+        stimulus.action = #selector(stimulusChanged)
+        stimulus.isHidden = true
+        let trailing = divider()
+        sliderGroup = [slider, trailing, readoutLabel]
+
         let row = UI.stack(
-            [iconView, designatorLabel, propertyLabel, divider(), slider, divider(), readoutLabel],
+            [iconView, designatorLabel, propertyLabel, divider(), slider, stimulus, trailing, readoutLabel],
             spacing: 8,
             insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
         )
@@ -223,6 +260,13 @@ final class LiveTuningPillView: NSView {
             designatorLabel.stringValue = target.designator
             propertyLabel.stringValue = target.propertyLabel
             slider.setAccessibilityLabel("\(target.designator) \(target.propertyLabel)")
+            stimulus.setAccessibilityLabel("\(target.designator) \(target.propertyLabel)")
+            sliderGroup.forEach { $0.isHidden = target.isToggle }
+            stimulus.isHidden = !target.isToggle
+        }
+        if target.isToggle {
+            stimulus.selectedSegment = target.currentValue > 0.5 ? 1 : 0
+            return true
         }
 
         if !slider.isTracking {
@@ -241,6 +285,15 @@ final class LiveTuningPillView: NSView {
             key: target.propertyKey,
             value: .double(newValue),
             recordUndo: false
+        )
+    }
+
+    @objc private func stimulusChanged() {
+        guard let target = currentTarget else { return }
+        viewModel.updateComponentProperty(
+            componentID: target.componentID,
+            key: target.propertyKey,
+            value: .bool(stimulus.selectedSegment == 1)
         )
     }
 

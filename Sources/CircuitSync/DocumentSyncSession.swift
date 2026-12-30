@@ -49,6 +49,8 @@ public struct SyncDiagnostics: Equatable, Sendable {
     public var resyncsTriggered = 0
     public var corruptFramesDropped = 0
     public var authFailures = 0
+
+    public init() {}
 }
 
 public struct SyncSessionConfiguration: Sendable {
@@ -80,6 +82,8 @@ public final class DocumentSyncSession {
         didSet { if state != oldValue { onStateChange?(state) } }
     }
     public private(set) var diagnostics = SyncDiagnostics()
+    /// Seconds between sending the latest acknowledged delta and hearing it was applied.
+    public private(set) var lastRoundTrip: TimeInterval?
 
     public var onRemoteDocumentApplied: ((CircuitDocument) -> Void)?
     public var onSyncEvent: ((SyncSessionEvent) -> Void)?
@@ -108,6 +112,8 @@ public final class DocumentSyncSession {
         var closingSince: TimeInterval?
 
         var sendSequence: UInt64 = 0
+        /// When each unacknowledged delta left.
+        var sentAt: [UInt64: TimeInterval] = [:]
         var highestReceived: UInt64 = 0
         var missing: [UInt64: TimeInterval] = [:]
 
@@ -244,7 +250,11 @@ public final class DocumentSyncSession {
         dirty = []
         let message = StateMessage(records: records, digest: stateDigest)
         for id in links.keys where links[id]?.isReady == true {
-            if send(.delta, message, on: id) { diagnostics.deltasSent += 1 }
+            guard send(.delta, message, on: id) else { continue }
+            diagnostics.deltasSent += 1
+            guard let sequence = links[id]?.sendSequence else { continue }
+            if (links[id]?.sentAt.count ?? 0) >= 64 { links[id]?.sentAt = [:] }
+            links[id]?.sentAt[sequence] = now()
         }
     }
 
@@ -565,7 +575,10 @@ public final class DocumentSyncSession {
                 }
             }
         case .ack:
-            _ = try SyncCoding.decode(AckMessage.self, from: payload)
+            let message = try SyncCoding.decode(AckMessage.self, from: payload)
+            if let sent = links[id]?.sentAt.removeValue(forKey: message.sequence) {
+                lastRoundTrip = max(0, now() - sent)
+            }
         case .error:
             onSyncEvent?(.errorOccurred(.transport("peer reported an error")))
         case .hello, .challenge, .authOK, .authReject:

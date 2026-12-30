@@ -203,6 +203,7 @@ struct LuminareSettingsView: View {
     // MARK: - Tabs
 
     @ViewBuilder private var general: some View {
+        liveSync
         LuminareSection("Behavior") {
             toggle("Confirm before deleting breadboards with parts", $settings.confirmBreadboardDelete,
                    setting: .confirmBreadboardDelete, hint: "Asks first when you delete a breadboard that still has components on it.")
@@ -351,6 +352,19 @@ struct LuminareSettingsView: View {
                    setting: .currentFlowSpeed, hint: "How fast the dots move. This is visual only and does not change the simulation.")
             toggle("Voltage heat-map", $settings.showVoltageColors,
                    setting: .showVoltageColors, hint: "Tints wires and holes by their voltage while simulating.")
+        }
+    }
+
+    @ViewBuilder private var liveSync: some View {
+        LuminareSection("Live Sync") {
+            LuminareToggle(isOn: $settings.liveLANSync) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Live LAN Sync")
+                    Text("Keeps a circuit that is open on your other devices in step over the local network.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 

@@ -120,6 +120,12 @@ public final class StudioSettings: ObservableObject {
     @Published public var currentFlowSpeed: Double { didSet { save(currentFlowSpeed, "currentFlowSpeed") } }
     @Published public var showVoltageColors: Bool { didSet { save(showVoltageColors, "showVoltageColors") } }
 
+    // Network. Kept out of iCloud sync: it is a choice about this device's network.
+    @Published public var liveLANSync: Bool {
+        didSet { if !isResetting { defaults.set(liveLANSync, forKey: Self.liveLANSyncKey) } }
+    }
+    private static let liveLANSyncKey = prefix + "liveLANSync"
+
     // Appearance
     @Published public var themePreset: CanvasThemePreset { didSet { save(themePreset.rawValue, "themePreset") } }
     @Published public var theme: ThemeChoice { didSet { save(theme.rawValue, "theme") } }
@@ -193,6 +199,8 @@ public final class StudioSettings: ObservableObject {
         showCurrentFlow = value("showCurrentFlow", true)
         currentFlowSpeed = value("currentFlowSpeed", 1.0)
         showVoltageColors = value("showVoltageColors", false)
+
+        liveLANSync = defaults.object(forKey: Self.liveLANSyncKey) as? Bool ?? true
 
         themePreset = choice("themePreset", .xcodeBlue)
         theme = choice("theme", .system)
@@ -293,6 +301,7 @@ public final class StudioSettings: ObservableObject {
         showCurrentFlow = fresh.showCurrentFlow
         currentFlowSpeed = fresh.currentFlowSpeed
         showVoltageColors = fresh.showVoltageColors
+        liveLANSync = fresh.liveLANSync
         themePreset = fresh.themePreset
         theme = fresh.theme
         breadboardFinish = fresh.breadboardFinish

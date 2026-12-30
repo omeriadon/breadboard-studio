@@ -341,11 +341,20 @@ public struct CanvasInteractionCallbacks {
     /// Fired when the user places a component via interactive keyboard-to-cursor placement, preserving live rotation.
     public var onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)?
 
+    /// Fired when `?` is pressed, to show or hide the shortcut overlay.
+    public var onToggleCheatSheet: (() -> Void)?
+
     /// Fired when the user double-clicks a standalone canvas label to edit its text.
     public var onEditLabel: ((UUID) -> Void)?
 
     /// Fired when the user double-clicks a net label to rename it.
     public var onEditNetLabel: ((UUID) -> Void)?
+
+    /// `⇧P` on the canvas.
+    public var onRequestPowerPort: (() -> Void)?
+
+    /// Supplies the app's symbol artwork for the pills the canvas draws.
+    public var symbolImage: ((_ name: String) -> NSImage?)?
 
     public init(
         onDocumentChange: @escaping (_ document: CircuitDocument, _ recordUndo: Bool) -> Void = { _, _ in },
