@@ -279,6 +279,10 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
     public var properties: [String: PropertyValue]
     /// Grid offset of the reference / value text from its default spot above the component.
     public var labelOffset: GridPoint?
+    /// Mirrors the pins left to right within the area they cover, before rotation.
+    public var flippedHorizontal: Bool = false
+    /// Mirrors the pins top to bottom within the area they cover, before rotation.
+    public var flippedVertical: Bool = false
 
     public init(
         id: UUID = UUID(),
@@ -287,7 +291,9 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         position: GridPoint,
         rotation: Rotation = .deg0,
         properties: [String: PropertyValue] = [:],
-        labelOffset: GridPoint? = nil
+        labelOffset: GridPoint? = nil,
+        flippedHorizontal: Bool = false,
+        flippedVertical: Bool = false
     ) {
         self.id = id
         self.typeID = typeID
@@ -296,10 +302,50 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         self.rotation = rotation
         self.properties = properties
         self.labelOffset = labelOffset
+        self.flippedHorizontal = flippedHorizontal
+        self.flippedVertical = flippedVertical
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, typeID, label, position, rotation, properties, labelOffset
+        case flippedHorizontal, flippedVertical
+    }
+
+    /// Files saved before mirroring existed lack the flip keys; they decode as not flipped.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        typeID = try values.decode(String.self, forKey: .typeID)
+        label = try values.decode(String.self, forKey: .label)
+        position = try values.decode(GridPoint.self, forKey: .position)
+        rotation = try values.decode(Rotation.self, forKey: .rotation)
+        properties = try values.decode([String: PropertyValue].self, forKey: .properties)
+        labelOffset = try values.decodeIfPresent(GridPoint.self, forKey: .labelOffset)
+        flippedHorizontal = try values.decodeIfPresent(Bool.self, forKey: .flippedHorizontal) ?? false
+        flippedVertical = try values.decodeIfPresent(Bool.self, forKey: .flippedVertical) ?? false
     }
 
     public func worldPosition(for pin: PinDefinition) -> GridPoint {
-        position + pin.offset.rotated(by: rotation)
+        position + localOffset(for: pin).rotated(by: rotation)
+    }
+
+    /// The pin's offset after mirroring and before rotation.
+    ///
+    /// The mirror axis is the middle of the area covered by the part's pins, so a flipped part keeps
+    /// its footprint. Only parts in the shared catalog can be mirrored; custom ICs ignore the flags.
+    public func localOffset(for pin: PinDefinition) -> GridPoint {
+        guard flippedHorizontal || flippedVertical,
+              let pins = ComponentCatalog.shared.descriptor(for: typeID)?.pins else {
+            return pin.offset
+        }
+        var offset = pin.offset
+        if flippedHorizontal, let low = pins.map(\.offset.x).min(), let high = pins.map(\.offset.x).max() {
+            offset.x = low + high - offset.x
+        }
+        if flippedVertical, let low = pins.map(\.offset.y).min(), let high = pins.map(\.offset.y).max() {
+            offset.y = low + high - offset.y
+        }
+        return offset
     }
 
     public func doubleProperty(_ key: String, default fallback: Double) -> Double {
