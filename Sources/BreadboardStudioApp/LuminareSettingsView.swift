@@ -42,13 +42,13 @@ struct LuminareSettingsView: View {
 
             LuminarePane(tab.title) {
                 LuminareForm { content }
-                    .luminareFormLayout(.form)
+                    .luminareFormLayout(.stacked)
                     .id(tab)
             }
             .frame(width: 590)
         }
         .frame(height: 580)
-        .luminareTint(overridingWith: Color(nsColor: StudioTheme.accent))
+        .luminareTint(overridingWith: Color(red: 0.0, green: 0.478, blue: 1.0))
     }
 
     @ViewBuilder private var content: some View {
@@ -71,8 +71,7 @@ struct LuminareSettingsView: View {
             LuminareToggle("Zoom to fit when loading a template", isOn: $settings.zoomToFitOnLoad)
         }
         LuminareSection {
-            Button("Reset to Defaults…", action: confirmReset)
-                .frame(height: 34)
+            LuminareButton("All settings", "Reset to Defaults…", role: .destructive, action: confirmReset)
         }
     }
 
@@ -123,23 +122,23 @@ struct LuminareSettingsView: View {
     @ViewBuilder private var appearance: some View {
         LuminareSection("Visual Theme") {
             LuminarePicker(
-                elements: CanvasThemePreset.allCases.map { $0 },
+                elements: Array(CanvasThemePreset.allCases),
                 selection: $settings.themePreset,
                 columns: 3
             ) { preset in
-                ThemePreviewTile(preset: preset)
+                themeTile(preset)
             }
+            .luminareContentSize(hasFixedHeight: false)
         }
         LuminareSection("Interface") {
             LuminareCompose {
                 LuminareCompactPicker(selection: $settings.theme) {
-                    ForEach(Array(ThemeChoice.allCases)) { choice in
+                    ForEach(Array(ThemeChoice.allCases), id: \.self) { choice in
                         Text(choice == .system ? "System" : choice == .dark ? "Dark" : "Light")
                             .tag(choice)
                     }
                 }
                 .luminareCompactPickerStyle(.segmented)
-                .frame(width: 220)
             } label: {
                 Text("Appearance")
             }
@@ -162,6 +161,20 @@ struct LuminareSettingsView: View {
     }
 
     // MARK: - Controls
+
+    private func themeTile(_ preset: CanvasThemePreset) -> some View {
+        let colors = CanvasTheme.previewColors(for: preset)
+        return VStack(spacing: 6) {
+            Circle()
+                .fill(Color(nsColor: colors.background))
+                .stroke(Color(nsColor: colors.accent), lineWidth: 3)
+                .frame(width: 28, height: 28)
+            Text(preset.displayName)
+                .font(.caption)
+                .lineLimit(1)
+        }
+        .padding(.vertical, 10)
+    }
 
     private func menu<Value: Hashable>(
         _ title: String,
@@ -204,55 +217,5 @@ struct LuminareSettingsView: View {
                 if response == .alertFirstButtonReturn { settings.resetToDefaults() }
             }
         }
-    }
-}
-
-/// A miniature canvas drawn in a theme's own colors.
-private struct ThemePreviewTile: View {
-    let preset: CanvasThemePreset
-
-    var body: some View {
-        let colors = CanvasTheme.previewColors(for: preset)
-        VStack(spacing: 5) {
-            Canvas { context, size in
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(nsColor: colors.background)))
-
-                var grid = Path()
-                for x in stride(from: 10.0, to: size.width, by: 12) {
-                    grid.move(to: CGPoint(x: x, y: 0))
-                    grid.addLine(to: CGPoint(x: x, y: size.height))
-                }
-                for y in stride(from: 10.0, to: size.height, by: 12) {
-                    grid.move(to: CGPoint(x: 0, y: y))
-                    grid.addLine(to: CGPoint(x: size.width, y: y))
-                }
-                context.stroke(grid, with: .color(Color(nsColor: colors.grid)), lineWidth: 0.5)
-
-                let start = CGPoint(x: 16, y: size.height - 16)
-                let end = CGPoint(x: size.width - 16, y: 24)
-                var wire = Path()
-                wire.move(to: start)
-                wire.addLine(to: CGPoint(x: size.width / 2, y: start.y))
-                wire.addLine(to: CGPoint(x: size.width / 2, y: end.y))
-                wire.addLine(to: end)
-                context.stroke(wire, with: .color(Color(nsColor: colors.wire)),
-                               style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                for point in [start, end] {
-                    context.fill(Path(ellipseIn: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)),
-                                 with: .color(Color(nsColor: colors.label)))
-                }
-                context.fill(Path(roundedRect: CGRect(x: 9, y: 9, width: 30, height: 6), cornerRadius: 3),
-                             with: .color(Color(nsColor: colors.accent)))
-            }
-            .frame(height: 68)
-            .clipShape(.rect(cornerRadius: 7))
-
-            Text(preset.displayName)
-                .font(.system(size: 11))
-                .lineLimit(1)
-        }
-        .padding(6)
-        .accessibilityElement()
-        .accessibilityLabel("\(preset.displayName) theme")
     }
 }

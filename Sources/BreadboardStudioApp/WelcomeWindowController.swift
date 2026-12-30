@@ -15,6 +15,8 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     private var recents: [URL] = []
 
     private static let size = NSSize(width: 760, height: 580)
+    private static let buttonHeight: CGFloat = 40
+    private static let xcodeBlue = NSColor(srgbRed: 0, green: 0.478, blue: 1, alpha: 1)
 
     init(perform: @escaping (WelcomeAction) -> Void) {
         self.perform = perform
@@ -67,7 +69,6 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         let frost = BoxView(fill: NSColor.windowBackgroundColor.withAlphaComponent(0.08), radius: 0)
         UI.pin(frost, to: content)
 
-        let glow = GlowView(color: StudioTheme.accent)
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
         let title = UI.label("Breadboard Studio", size: 28, weight: .bold)
@@ -85,7 +86,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         ], spacing: 8)
 
         let left = FlippedView()
-        for view in [glow, icon, title, version, rows] as [NSView] {
+        for view in [icon, title, version, rows] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             left.addSubview(view)
         }
@@ -140,10 +141,6 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
             icon.centerXAnchor.constraint(equalTo: left.centerXAnchor),
             icon.widthAnchor.constraint(equalToConstant: 128),
             icon.heightAnchor.constraint(equalToConstant: 128),
-            glow.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
-            glow.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
-            glow.widthAnchor.constraint(equalToConstant: 250),
-            glow.heightAnchor.constraint(equalToConstant: 250),
 
             title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 12),
             title.centerXAnchor.constraint(equalTo: left.centerXAnchor),
@@ -166,14 +163,32 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     private func row(_ title: String, _ symbol: String, _ action: WelcomeAction) -> NSView {
         let row = WelcomeRowView()
         row.onClick = { [weak self] in self?.perform(action) }
-        let icon = UI.image(symbol, size: 15, color: StudioTheme.accent)
+        let icon = UI.image(symbol, size: 15, color: Self.xcodeBlue)
         icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
         UI.pin(UI.stack([icon, UI.label(title, size: 13, weight: .medium), UI.spacer()], spacing: 10), to: row,
-               insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12))
+               insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
         row.setAccessibilityLabel(title)
-        let glass = StudioTheme.glass(row, radius: StudioTheme.panelRadius)
-        glass.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        return glass
+
+        let capsule = NSVisualEffectView()
+        capsule.material = .menu
+        capsule.blendingMode = .withinWindow
+        capsule.state = .active
+        capsule.maskImage = Self.capsuleMask(height: Self.buttonHeight)
+        UI.pin(row, to: capsule)
+        capsule.heightAnchor.constraint(equalToConstant: Self.buttonHeight).isActive = true
+        return capsule
+    }
+
+    /// A stretchable capsule: fixed round ends, flexible middle.
+    private static func capsuleMask(height: CGFloat) -> NSImage {
+        let radius = height / 2
+        let image = NSImage(size: NSSize(width: height + 1, height: height), flipped: false) { rect in
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: 0, left: radius, bottom: 0, right: radius)
+        image.resizingMode = .stretch
+        return image
     }
 
     // MARK: - Recents
@@ -206,30 +221,17 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     }
 }
 
-/// A soft radial halo behind the app icon.
-private final class GlowView: NSView {
-    private let color: NSColor
-
-    init(color: NSColor) {
-        self.color = color
-        super.init(frame: .zero)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSGradient(colorsAndLocations:
-            (color.withAlphaComponent(0.55), 0),
-            (color.withAlphaComponent(0.28), 0.45),
-            (color.withAlphaComponent(0), 1)
-        )?.draw(in: NSBezierPath(ovalIn: bounds), relativeCenterPosition: .zero)
-    }
-}
-
+/// Draws a capsule button's hover fill and hairline border.
 private final class WelcomeRowView: HoverRowView {
     override func draw(_ dirtyRect: NSRect) {
-        guard isHovered else { return }
-        StudioTheme.accent.withAlphaComponent(0.22).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: StudioTheme.panelRadius, yRadius: StudioTheme.panelRadius).fill()
+        let rect = bounds.insetBy(dx: 0.25, dy: 0.25)
+        let capsule = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        if isHovered {
+            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            capsule.fill()
+        }
+        NSColor.separatorColor.setStroke()
+        capsule.lineWidth = 0.5
+        capsule.stroke()
     }
 }
