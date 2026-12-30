@@ -175,6 +175,7 @@ public final class SyncedSettingsStore: ObservableObject {
     /// Checks for `com.apple.developer.ubiquity-kvstore-identifier` without touching
     /// `NSUbiquitousKeyValueStore.default` on ad-hoc / unentitled builds.
     private static func hasICloudKVSEntitlement() -> Bool {
+#if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil) else { return false }
         guard let value = SecTaskCopyValueForEntitlement(
             task,
@@ -187,6 +188,10 @@ public final class SyncedSettingsStore: ObservableObject {
             return !str.isEmpty
         }
         return false
+#else
+        // iOS can't read its own entitlements; the app declares the capability in Info.plist.
+        return Bundle.main.object(forInfoDictionaryKey: "BSUsesICloudKeyValueStore") as? Bool ?? false
+#endif
     }
 
     // MARK: - Read / Write

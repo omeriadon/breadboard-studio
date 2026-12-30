@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CircuitCore
 import CircuitEngine
@@ -92,3 +93,4 @@ public final class CanvasController: ObservableObject {
         canvasView?.cancelInteractivePlacement()
     }
 }
+#endif

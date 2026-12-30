@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CircuitCore
 import CoreGraphics
@@ -411,3 +412,4 @@ extension CircuitCanvasNSView {
         return CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6)
     }
 }
+#endif

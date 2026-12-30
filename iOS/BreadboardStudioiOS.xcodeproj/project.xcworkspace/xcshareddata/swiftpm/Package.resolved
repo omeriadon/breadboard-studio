@@ -1,0 +1,50 @@
+{
+  "originHash" : "dda0f10eec853045dca8dfe0c5d14a6d5ade4033ae6dd8dbf0573fb89ad6d68e",
+  "pins" : [
+    {
+      "identity" : "haze",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mrkai77/Haze",
+      "state" : {
+        "branch" : "main",
+        "revision" : "103cc23fbe72fd7afba04b83d5b5cc791b54d7db"
+      }
+    },
+    {
+      "identity" : "luminare",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/MrKai77/Luminare",
+      "state" : {
+        "revision" : "c0c6319c97600e0f621262edfa29beee27baeb19"
+      }
+    },
+    {
+      "identity" : "sf-giant",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/edwardsanchez/sf-giant.git",
+      "state" : {
+        "revision" : "9085ffe7b100e16416363bd3b8527825b9064bc8",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "swiftui-introspect",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/siteline/swiftui-introspect",
+      "state" : {
+        "revision" : "093fd2b4a42386420d5015f9ad7ca0d3911113ab",
+        "version" : "1.6.0"
+      }
+    },
+    {
+      "identity" : "swiftui-variadic-views",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/lorenzofiamingo/swiftui-variadic-views",
+      "state" : {
+        "revision" : "af67d0e85bd2b499fbfb4cda834117e7c52b12b0",
+        "version" : "1.0.0"
+      }
+    }
+  ],
+  "version" : 3
+}

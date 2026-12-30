@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import CircuitCore
 import CircuitEngine
 import Foundation
@@ -468,6 +472,7 @@ public struct CanvasTheme: Sendable {
         }
     }
 
+#if os(macOS)
     public static func current(
         for appearance: NSAppearance?,
         override: CanvasAppearanceOverride = .system,
@@ -535,6 +540,7 @@ public struct CanvasTheme: Sendable {
             label: NSColor(cgColor: theme.textPrimary) ?? .labelColor
         )
     }
+#endif
 
     public static func color(fromHex hex: String, fallback: CGColor) -> CGColor {
         let cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)

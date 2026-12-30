@@ -1,0 +1,269 @@
+import CircuitCanvas
+import CircuitCore
+import SwiftUI
+
+/// One screen for every window size: a full editor when there is room, otherwise a clean viewer
+/// that still simulates and probes.
+struct AdaptiveWorkspaceView: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var settings: StudioSettings
+    let onClose: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var handle = CanvasHandle()
+    @State private var showsLibrary = false
+    @State private var showsInspector = false
+    @State private var showsOutline = false
+    @State private var showsSettings = false
+    @State private var showsSync = false
+    @State private var mode: WorkspaceMode?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let current = WorkspaceEditingPolicy.mode(
+                horizontalSizeClass: sizeClass.map { $0 == .regular ? .regular : .compact },
+                width: proxy.size.width,
+                height: proxy.size.height
+            )
+            let fitsBoth = proxy.size.width >= WorkspaceEditingPolicy.dualSidebarWidth
+            VStack(spacing: 0) {
+                topBar(mode: current)
+                Divider()
+                HStack(spacing: 0) {
+                    if current == .fullEditor, showsLibrary {
+                        ComponentLibraryView(model: model, store: settings.syncedStore)
+                            .frame(width: 240)
+                        Divider()
+                    }
+                    canvas(mode: current)
+                    if current == .fullEditor, showsInspector {
+                        Divider()
+                        InspectorView(model: model)
+                            .frame(width: 280)
+                    }
+                }
+                if current == .fullEditor, model.showsProbe {
+                    Divider()
+                    ScopeView(model: model)
+                        .frame(height: 220)
+                }
+            }
+            .onChange(of: current, initial: true) { _, new in
+                adopt(new, fitsBoth: fitsBoth)
+            }
+            .onChange(of: showsLibrary) { _, shown in
+                if shown, !fitsBoth { showsInspector = false }
+            }
+            .onChange(of: showsInspector) { _, shown in
+                if shown, !fitsBoth { showsLibrary = false }
+            }
+            .sheet(isPresented: probeSheet(current)) {
+                ScopeView(model: model)
+                    .presentationDetents([.height(280), .medium])
+                    .presentationBackgroundInteraction(.enabled)
+            }
+        }
+        // The keyboard must not shrink the window into view-only mid-typing.
+        .ignoresSafeArea(.keyboard)
+        .preferredColorScheme(colorScheme)
+        .sheet(isPresented: $showsOutline) { OutlineView(model: model) }
+        .sheet(isPresented: $showsSettings) { SettingsView(model: model, settings: settings) }
+        .onChange(of: scenePhase) { _, phase in model.setActive(phase != .background) }
+    }
+
+    private var colorScheme: ColorScheme? {
+        switch settings.effectiveTheme {
+        case .system: nil
+        case .dark: .dark
+        case .light: .light
+        }
+    }
+
+    private func probeSheet(_ current: WorkspaceMode) -> Binding<Bool> {
+        Binding(
+            get: { current == .viewOnly && model.showsProbe },
+            set: { if !$0 { model.showsProbe = false } }
+        )
+    }
+
+    private func adopt(_ new: WorkspaceMode, fitsBoth: Bool) {
+        let isFirst = mode == nil
+        mode = new
+        model.canEdit = new == .fullEditor
+        showsLibrary = new == .fullEditor
+        showsInspector = new == .fullEditor && fitsBoth
+        // A viewer opens running; an editor opens ready to edit.
+        if isFirst, new == .viewOnly { model.play() }
+    }
+
+    private func topBar(mode: WorkspaceMode) -> some View {
+        HStack(spacing: 14) {
+            Button("Circuits", systemImage: "chevron.backward", action: onClose)
+            if mode == .fullEditor {
+                Toggle("Library", systemImage: "sidebar.left", isOn: $showsLibrary)
+            }
+            Text(model.title).font(.headline).lineLimit(1)
+            Spacer(minLength: 0)
+            if mode == .fullEditor {
+                Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
+                    .disabled(!model.canUndo)
+                    .keyboardShortcut("z")
+                Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
+                    .disabled(!model.canRedo)
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+            SyncBadge(sync: model.sync, isPresented: $showsSync)
+            Button("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") {
+                handle.view?.zoomToFit()
+            }
+            // Only one sheet can be up, so the compact probe readout makes way.
+            Button("Outline", systemImage: "list.bullet.rectangle") {
+                if mode == .viewOnly { model.showsProbe = false }
+                showsOutline = true
+            }
+            Button("Settings", systemImage: "gearshape") {
+                if mode == .viewOnly { model.showsProbe = false }
+                showsSettings = true
+            }
+            if mode == .fullEditor {
+                Toggle("Inspector", systemImage: "sidebar.right", isOn: $showsInspector)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .toggleStyle(.button)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
+    }
+
+    private func canvas(mode: WorkspaceMode) -> some View {
+        CircuitCanvasView(model: model, handle: handle)
+            .ignoresSafeArea(edges: mode == .viewOnly ? [.bottom, .horizontal] : [])
+            .overlay(alignment: .leading) {
+                if mode == .fullEditor { ToolRail(model: model).padding(10) }
+            }
+            .overlay(alignment: .top) {
+                if model.placement != nil {
+                    HStack {
+                        Text("Tap the canvas to place")
+                        Button("Cancel") { model.placement = nil }
+                    }
+                    .pill()
+                    .padding(10)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                SimulationPill(model: model, showsStop: mode == .fullEditor)
+                    .padding(.bottom, 12)
+            }
+    }
+}
+
+extension View {
+    func pill() -> some View {
+        padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+    }
+}
+
+private struct ToolRail: View {
+    @ObservedObject var model: EditorModel
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(CanvasTool.allCases) { tool in
+                button(tool.displayName, tool.systemImage, isOn: model.tool == tool) { model.tool = tool }
+            }
+            if !model.selection.isEmpty {
+                Divider().frame(width: 32)
+                if !model.selection.componentIDs.isEmpty {
+                    button("Rotate", "rotate.right") { model.rotateSelection() }
+                        .keyboardShortcut("r", modifiers: [])
+                    button("Flip", "arrow.left.and.right.righttriangle.left.righttriangle.right") {
+                        model.flipSelection()
+                    }
+                }
+                button("Delete", "trash") { model.deleteSelection() }
+                    .keyboardShortcut(.delete, modifiers: [])
+            }
+        }
+        .padding(6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func button(
+        _ title: String, _ image: String, isOn: Bool = false, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: image)
+                .frame(width: 40, height: 40)
+                .background(isOn ? Color.accentColor.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 9))
+        }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .hoverEffect()
+    }
+}
+
+private struct SimulationPill: View {
+    @ObservedObject var model: EditorModel
+    let showsStop: Bool
+
+    var body: some View {
+        HStack(spacing: 22) {
+            let running = model.isSimulating && !model.isPaused
+            Button(running ? "Pause" : "Play", systemImage: running ? "pause.fill" : "play.fill") {
+                if running { model.pause() } else { model.play() }
+            }
+            Button("Step", systemImage: "forward.frame.fill") { model.step() }
+            Button("Reset", systemImage: "arrow.counterclockwise") { model.reset() }
+            if showsStop, model.isSimulating {
+                Button("Stop", systemImage: "stop.fill") { model.stop() }
+            }
+        }
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .pill()
+    }
+}
+
+private struct SyncBadge: View {
+    @ObservedObject var sync: LiveSyncController
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        Button {
+            sync.refresh()
+            isPresented = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: sync.errorMessage != nil ? "exclamationmark.triangle"
+                      : sync.isRunning ? "antenna.radiowaves.left.and.right"
+                      : "antenna.radiowaves.left.and.right.slash")
+                if !sync.peers.isEmpty { Text("\(sync.peers.count)").monospacedDigit() }
+            }
+            .foregroundStyle(sync.peers.isEmpty ? Color.secondary : Color.green)
+        }
+        .accessibilityLabel(sync.summary)
+        .popover(isPresented: $isPresented) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Live LAN Sync").font(.headline)
+                Text(sync.summary)
+                ForEach(sync.peers, id: \.self) { Label($0, systemImage: "desktopcomputer") }
+                if let roundTrip = sync.roundTrip {
+                    Text("Round trip \(Int(roundTrip * 1000)) ms").foregroundStyle(.secondary)
+                }
+                if let lastReceived = sync.lastReceived {
+                    Text("Last change received \(lastReceived, style: .time)").foregroundStyle(.secondary)
+                }
+                Text("Sent \(sync.diagnostics.deltasSent) · Received \(sync.diagnostics.deltasReceived)")
+                    .foregroundStyle(.secondary)
+                if let error = sync.errorMessage { Text(error).foregroundStyle(.red) }
+            }
+            .padding()
+            .frame(minWidth: 280, alignment: .leading)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+}
