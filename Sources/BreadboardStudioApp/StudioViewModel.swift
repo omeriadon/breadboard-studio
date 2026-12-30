@@ -17,6 +17,7 @@ private struct ClipboardPayload {
     var components: [ComponentInstance]
     var breadboards: [BreadboardInstance]
     var wires: [Wire]
+    var labels: [CanvasLabel]
 }
 
 /// Live solver output, kept apart from `StudioViewModel` so the 30 Hz ticks
@@ -36,6 +37,19 @@ public final class StudioViewModel: ObservableObject {
     @Published public var selection = CanvasSelection()
     @Published public var tool: CanvasTool = .select
     @Published public var displayOptions = CanvasDisplayOptions()
+    /// Kept in step with the `showFullCrosshair` setting, which only knows about `.full`.
+    @Published public var crosshairMode: CanvasCrosshairMode = .off {
+        didSet {
+            guard crosshairMode != oldValue else { return }
+            UserDefaults.standard.set(crosshairMode.rawValue, forKey: Self.crosshairModeKey)
+            if settings.showFullCrosshair != (crosshairMode == .full) {
+                settings.showFullCrosshair = crosshairMode == .full
+            }
+            applySettings()
+        }
+    }
+    /// The `studio.` prefix lets "Reset to Defaults" clear it along with the other settings.
+    private static let crosshairModeKey = "studio.crosshairMode"
     /// `false` is Edit mode: no timers run and the canvas is completely still.
     @Published public private(set) var isSimulating: Bool = false
     /// Simulate mode with the solver temporarily held.
@@ -90,9 +104,12 @@ public final class StudioViewModel: ObservableObject {
     private var settingsObserver: AnyCancellable?
     private var scopeHistory: [OscilloscopeSample] = []
     private var toastTask: Task<Void, Never>?
-    private var clipboard: ClipboardPayload?
+    /// Shared by every tab, so parts can be copied from one document into another.
+    private static var clipboard: ClipboardPayload?
     weak var responderBeforePalette: NSResponder?
-    private var pasteCount: Int = 0
+    private static var pasteCount: Int = 0
+    /// Set by the window so files chosen with Open land in their own tab.
+    var openInTab: ((URL) -> Bool)?
     /// Document state from before an in-progress drag or slider edit, recorded on its first change.
     private var pendingUndoSnapshot: CircuitDocument?
     /// Names the text field an open group belongs to, so consecutive typing stays one step.
@@ -167,11 +184,19 @@ public final class StudioViewModel: ObservableObject {
         options.isSimulating = isSimulating
         options.showMiniMap = settings.showMiniMap
         options.allowFreeFormPlacement = settings.allowFreeFormPlacement
-        options.showFullCrosshair = settings.showFullCrosshair
+        options.crosshairMode = crosshairMode
         return options
     }
 
+    private var resolvedCrosshairMode: CanvasCrosshairMode {
+        if settings.showFullCrosshair { return .full }
+        let stored = UserDefaults.standard.string(forKey: Self.crosshairModeKey)
+        return stored == CanvasCrosshairMode.centered.rawValue ? .centered : .off
+    }
+
     private func applySettings() {
+        let mode = resolvedCrosshairMode
+        if mode != crosshairMode { crosshairMode = mode }
         let options = optionsFromSettings()
         if options != appliedSettings {
             appliedSettings = options
@@ -419,13 +444,18 @@ public final class StudioViewModel: ObservableObject {
         selection.componentIDs.formIntersection(validComps)
         selection.breadboardIDs.formIntersection(validBoards)
         selection.wireIDs.formIntersection(validWires)
+        selection.labelIDs.formIntersection(document.labels.map(\.id))
     }
 
     public var hasSelection: Bool { !selection.isEmpty }
 
     public var hasClipboard: Bool {
-        guard let clipboard else { return false }
-        return !clipboard.components.isEmpty || !clipboard.breadboards.isEmpty
+        guard let clipboard = Self.clipboard else { return false }
+        return !clipboard.components.isEmpty || !clipboard.breadboards.isEmpty || !clipboard.labels.isEmpty
+    }
+
+    private var hasCopyableSelection: Bool {
+        !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty || !selection.labelIDs.isEmpty
     }
 
     // MARK: - Placement & Editing
@@ -490,6 +520,53 @@ public final class StudioViewModel: ObservableObject {
         applyDocumentChange(updated, recordUndo: true)
         selection = CanvasSelection(breadboardIDs: [board.id])
         showToast("Added Breadboard (\(board.label))")
+    }
+
+    // MARK: - Standalone Labels
+
+    /// Adds a label at `position`, or else in the middle of the visible canvas, and selects it.
+    public func addLabel(text: String = "Label", at position: GridPoint? = nil) {
+        var target = position
+            ?? canvasController.canvasView?.visibleCenterGridPoint
+            ?? freePlacementPoint(for: GridRect(minX: -3, minY: -1, maxX: 3, maxY: 1))
+        // Repeated adds step downwards rather than stacking invisibly.
+        while position == nil, document.labels.contains(where: { $0.position == target }) {
+            target = target + GridPoint(x: 0, y: 2)
+        }
+        let label = CanvasLabel(text: text, position: target)
+        var updated = document
+        updated.labels.append(label)
+        applyDocumentChange(updated, recordUndo: true)
+        selection = CanvasSelection(labelIDs: [label.id])
+        showToast("Added label")
+    }
+
+    /// Changes only the arguments given. `colorHex: .some(nil)` returns to the theme color.
+    public func updateLabel(id: UUID, text: String? = nil, fontSize: Double? = nil, colorHex: String?? = nil) {
+        guard let index = document.labels.firstIndex(where: { $0.id == id }) else { return }
+        var updated = document
+        if let text {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { updated.labels[index].text = trimmed }
+        }
+        if let fontSize { updated.labels[index].fontSize = min(96, max(6, fontSize)) }
+        if let colorHex { updated.labels[index].colorHex = colorHex }
+        applyDocumentChange(updated, recordUndo: true)
+    }
+
+    private func promptForLabelText(id: UUID) {
+        guard let label = document.label(id: id) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Edit Label"
+        let field = NSTextField(string: label.text)
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        field.setAccessibilityLabel("Label Text")
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        updateLabel(id: id, text: field.stringValue)
     }
 
     /// Grid-unit rectangle with exclusive upper bounds.
@@ -569,6 +646,7 @@ public final class StudioViewModel: ObservableObject {
                 : updated.components[idx].rotation.nextCounterClockwise
         }
         applyDocumentChange(updated, recordUndo: true)
+        canvasController.canvasView?.performPlacementFeedback()
     }
 
     public func deleteSelected() {
@@ -582,6 +660,9 @@ public final class StudioViewModel: ObservableObject {
         }
         if !selection.breadboardIDs.isEmpty {
             updated.removeBreadboards(ids: selection.breadboardIDs)
+        }
+        if !selection.labelIDs.isEmpty {
+            updated.removeLabels(ids: selection.labelIDs)
         }
         selection.clear()
         applyDocumentChange(updated, recordUndo: true)
@@ -616,29 +697,30 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func duplicateSelected() {
-        guard !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty else { return }
+        guard hasCopyableSelection else { return }
         let payload = buildPayloadFromSelection()
         insertPayload(payload, offset: GridPoint(x: 3, y: 3), toastPrefix: "Duplicated")
     }
 
     public func copySelected() {
-        guard !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty else { return }
-        clipboard = buildPayloadFromSelection()
-        pasteCount = 0
-        let count = (clipboard?.components.count ?? 0) + (clipboard?.breadboards.count ?? 0)
+        guard hasCopyableSelection else { return }
+        Self.clipboard = buildPayloadFromSelection()
+        Self.pasteCount = 0
+        let count = (Self.clipboard?.components.count ?? 0) + (Self.clipboard?.breadboards.count ?? 0)
+            + (Self.clipboard?.labels.count ?? 0)
         showToast("Copied \(count) item\(count == 1 ? "" : "s")")
     }
 
     public func cutSelected() {
-        guard !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty else { return }
+        guard hasCopyableSelection else { return }
         copySelected()
         deleteSelected()
     }
 
     public func pasteClipboard() {
-        guard let clipboard else { return }
-        pasteCount += 1
-        let delta = pasteCount * 2
+        guard let clipboard = Self.clipboard else { return }
+        Self.pasteCount += 1
+        let delta = Self.pasteCount * 2
         insertPayload(clipboard, offset: GridPoint(x: delta, y: delta), toastPrefix: "Pasted")
     }
 
@@ -646,7 +728,8 @@ public final class StudioViewModel: ObservableObject {
         selection = CanvasSelection(
             componentIDs: Set(document.components.map(\.id)),
             breadboardIDs: Set(document.breadboards.map(\.id)),
-            wireIDs: Set(document.wires.map(\.id))
+            wireIDs: Set(document.wires.map(\.id)),
+            labelIDs: Set(document.labels.map(\.id))
         )
     }
 
@@ -712,7 +795,8 @@ public final class StudioViewModel: ObservableObject {
             endpointIsContained(wire.start, compIDs: compIDs, boardIDs: boardIDs)
             && endpointIsContained(wire.end, compIDs: compIDs, boardIDs: boardIDs)
         }
-        return ClipboardPayload(components: comps, breadboards: boards, wires: internalWires)
+        let labels = document.labels.filter { selection.labelIDs.contains($0.id) }
+        return ClipboardPayload(components: comps, breadboards: boards, wires: internalWires, labels: labels)
     }
 
     private func insertPayload(_ payload: ClipboardPayload, offset: GridPoint, toastPrefix: String) {
@@ -746,7 +830,8 @@ public final class StudioViewModel: ObservableObject {
                 label: label,
                 position: comp.position + offset,
                 rotation: comp.rotation,
-                properties: comp.properties
+                properties: comp.properties,
+                labelOffset: comp.labelOffset
             ))
             newCompIDs.insert(newID)
         }
@@ -767,9 +852,20 @@ public final class StudioViewModel: ObservableObject {
             newWireIDs.insert(newID)
         }
 
+        var newLabelIDs: Set<UUID> = []
+        for label in payload.labels {
+            var copy = label
+            copy.id = UUID()
+            copy.position = label.position + offset
+            updated.labels.append(copy)
+            newLabelIDs.insert(copy.id)
+        }
+
         applyDocumentChange(updated, recordUndo: true)
-        selection = CanvasSelection(componentIDs: newCompIDs, breadboardIDs: newBoardIDs, wireIDs: newWireIDs)
-        let total = newCompIDs.count + newBoardIDs.count
+        selection = CanvasSelection(
+            componentIDs: newCompIDs, breadboardIDs: newBoardIDs, wireIDs: newWireIDs, labelIDs: newLabelIDs
+        )
+        let total = newCompIDs.count + newBoardIDs.count + newLabelIDs.count
         showToast("\(toastPrefix) \(total) item\(total == 1 ? "" : "s")")
     }
 
@@ -1170,6 +1266,16 @@ public final class StudioViewModel: ObservableObject {
 
     // MARK: - Native File I/O & Export
 
+    /// `false` after "Don't Save", when the edits are being thrown away.
+    var matchesSavedFile: Bool { document == savedDocument }
+
+    /// A blank circuit nobody has touched, which an opened file may replace.
+    var isUntouched: Bool {
+        currentFileURL == nil && !hasUnsavedChanges && !history.canUndo
+            && document.components.isEmpty && document.breadboards.isEmpty
+            && document.wires.isEmpty && document.labels.isEmpty
+    }
+
     /// Offers to save unsaved work. Returns `false` if the pending action should be abandoned.
     public func confirmDiscardIfNeeded(actionTitle: String) -> Bool {
         guard hasUnsavedChanges else { return true }
@@ -1249,7 +1355,7 @@ public final class StudioViewModel: ObservableObject {
         panel.canChooseDirectories = false
 
         guard panel.runModal() == .OK, let url = panel.url else { return false }
-        return openDocument(at: url)
+        return openInTab?(url) ?? openDocument(at: url)
     }
 
     /// Loads a circuit file, e.g. one opened from Finder.
@@ -1290,13 +1396,17 @@ public final class StudioViewModel: ObservableObject {
 
     private func writeDocument(to url: URL) {
         do {
+            let started = CFAbsoluteTimeGetCurrent()
             let data = try document.encodeJSON()
             try data.write(to: url, options: .atomic)
             currentFileURL = url
             savedDocument = document
             hasUnsavedChanges = false
             RecentDocumentsStore.shared.note(url)
-            showToast("Saved \(url.lastPathComponent)")
+            // Quick saves stay silent; only a noticeably slow one is worth announcing.
+            if CFAbsoluteTimeGetCurrent() - started > 1.0 {
+                showToast("Saved \(url.lastPathComponent)")
+            }
         } catch {
             presentError(title: "Failed to Save Circuit", message: error.localizedDescription)
         }
@@ -1480,6 +1590,10 @@ public final class StudioViewModel: ObservableObject {
                 self?.cursorLocationText = text
             }
         }
+        callbacks.onEditLabel = { [weak self] id in
+            // A turn later, so the modal prompt does not run inside the canvas's mouse handling.
+            DispatchQueue.main.async { self?.promptForLabelText(id: id) }
+        }
         return callbacks
     }
 
@@ -1489,6 +1603,7 @@ public final class StudioViewModel: ObservableObject {
         guard selection.componentIDs.count == 1,
               selection.breadboardIDs.isEmpty,
               selection.wireIDs.isEmpty,
+              selection.labelIDs.isEmpty,
               let id = selection.componentIDs.first else { return nil }
         return document.component(id: id)
     }
@@ -1497,6 +1612,7 @@ public final class StudioViewModel: ObservableObject {
         guard selection.breadboardIDs.count == 1,
               selection.componentIDs.isEmpty,
               selection.wireIDs.isEmpty,
+              selection.labelIDs.isEmpty,
               let id = selection.breadboardIDs.first else { return nil }
         return document.breadboard(id: id)
     }
@@ -1505,8 +1621,18 @@ public final class StudioViewModel: ObservableObject {
         guard selection.wireIDs.count == 1,
               selection.componentIDs.isEmpty,
               selection.breadboardIDs.isEmpty,
+              selection.labelIDs.isEmpty,
               let id = selection.wireIDs.first else { return nil }
         return document.wires.first { $0.id == id }
+    }
+
+    public var singleSelectedLabel: CanvasLabel? {
+        guard selection.labelIDs.count == 1,
+              selection.componentIDs.isEmpty,
+              selection.breadboardIDs.isEmpty,
+              selection.wireIDs.isEmpty,
+              let id = selection.labelIDs.first else { return nil }
+        return document.label(id: id)
     }
 
     public var selectedComponentsList: [ComponentInstance] {

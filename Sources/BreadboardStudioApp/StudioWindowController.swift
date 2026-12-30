@@ -4,27 +4,60 @@ import CircuitCore
 import CircuitEngine
 import Combine
 
-/// Owns the studio window: the full-bleed canvas, the floating panels and the sheets.
+/// One open document: its model, and a canvas of its own so zoom, pan and half-drawn
+/// wires survive switching away.
+@MainActor
+private final class DocumentTab {
+    let id = UUID()
+    let viewModel: StudioViewModel
+    let canvas = CircuitCanvasNSView(frame: .zero)
+    var lastProbes: MultimeterProbes?
+
+    init(viewModel: StudioViewModel) {
+        self.viewModel = viewModel
+        viewModel.canvasController.attach(canvas)
+        canvas.callbacks = viewModel.makeCanvasCallbacks()
+    }
+
+    var title: String {
+        if let url = viewModel.currentFileURL { return url.deletingPathExtension().lastPathComponent }
+        return viewModel.document.title.isEmpty ? "Untitled" : viewModel.document.title
+    }
+}
+
+/// Owns the studio window: the document tabs, the full-bleed canvas, the floating panels and the sheets.
 @MainActor
 final class StudioWindowController: NSWindowController, NSWindowDelegate {
-    private let viewModel: StudioViewModel
+    private var tabs: [DocumentTab]
+    private var tab: DocumentTab
+    private var viewModel: StudioViewModel { tab.viewModel }
+    private var canvas: CircuitCanvasNSView { tab.canvas }
+    /// The front tab's document, for the menu bar and the MCP bridge.
+    var activeViewModel: StudioViewModel { tab.viewModel }
     private var settings: StudioSettings { viewModel.settings }
+    private let showSettings: () -> Void
+    private var isWindowOccluded = false
 
     private let root = StudioRootView()
-    private let canvas = CircuitCanvasNSView(frame: .zero)
+    private let tabBar = DocumentTabBarView(frame: .zero)
     private let toolbarController: StudioToolbarController
     private let toolRail: ToolRailView
 
-    private let library: ComponentLibraryPanelView
-    private let inspector: InspectorPanelView
-    private let statusBar: StatusBarPanelView
-    private let drawer: OscilloscopeDrawerPanelView
-    private let meter: MultimeterHUDPanelView
+    // Rebuilt for each tab, because they are bound to one view model.
+    private var library: ComponentLibraryPanelView
+    private var inspector: InspectorPanelView
+    private var statusBar: StatusBarPanelView
+    private var drawer: OscilloscopeDrawerPanelView
+    private var meter: MultimeterHUDPanelView
+    private let outline = OutlineNetsPanelView(frame: .zero)
+    private let aiPanel = AIPanelView()
+    private var netCache: (document: CircuitDocument, nets: [ElectricalNet])?
+    private var selectedNet: Int?
     private let toastLabel = UI.label("", size: 12, weight: .semibold)
     private let toastIcon = UI.image("bolt.circle.fill", size: 13)
 
     private let toolbarHaze = ToolbarHazeView()
-    private let playbackPill: SimulationPlaybackPillView
+    private var playbackPill: SimulationPlaybackPillView
     private var playbackTop: NSLayoutConstraint!
     private var isPlaybackShown = false
     private let libraryGlass: SidebarContainerView
@@ -40,26 +73,27 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var sheet: (kind: SheetKind, controller: StudioSheetController)?
     private var modelObserver: Coalescer?
     private var liveObserver: Coalescer?
-    private var lastProbes: MultimeterProbes?
     private var lastAppearance: String?
 
     private let inset: CGFloat = 10
     private let sidebarInset: CGFloat = 6
-    private let toolbarHazeHeight: CGFloat = 76
 
     private enum SheetKind { case templates, createIC, engineering, customBreadboard }
 
     init(viewModel: StudioViewModel, showSettings: @escaping () -> Void) {
-        self.viewModel = viewModel
-        toolbarController = StudioToolbarController(viewModel: viewModel, showSettings: showSettings)
+        let first = DocumentTab(viewModel: viewModel)
+        tabs = [first]
+        tab = first
+        self.showSettings = showSettings
+        toolbarController = StudioToolbarController(viewModel: viewModel)
         toolRail = ToolRailView(viewModel: viewModel)
         library = ComponentLibraryPanelView(viewModel: viewModel)
         inspector = InspectorPanelView(viewModel: viewModel)
         statusBar = StatusBarPanelView(viewModel: viewModel)
         drawer = OscilloscopeDrawerPanelView(viewModel: viewModel)
         meter = MultimeterHUDPanelView(viewModel: viewModel)
-        libraryGlass = SidebarContainerView(library)
-        inspectorGlass = SidebarContainerView(inspector)
+        libraryGlass = SidebarContainerView([("Library", library), ("Outline", outline)])
+        inspectorGlass = SidebarContainerView([("Properties", inspector), ("AI", aiPanel)])
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         statusGlass = StudioTheme.glass(statusBar, radius: StudioTheme.cardRadius)
         drawerGlass = StudioTheme.glass(drawer)
@@ -90,18 +124,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window.setFrameAutosaveName("StudioWindow")
         window.initialFirstResponder = canvas
 
-        viewModel.canvasController.attach(canvas)
-        canvas.callbacks = viewModel.makeCanvasCallbacks()
-        viewModel.onStatusTextChange = { [weak self] in
-            self?.statusBar.updateStatusText()
-        }
-
-        modelObserver = Coalescer([viewModel.objectWillChange, viewModel.canvasController.objectWillChange]) { [weak self] in
-            self?.refresh()
-        }
-        liveObserver = Coalescer([viewModel.simulationStore.objectWillChange]) { [weak self] in
-            self?.refreshLive()
-        }
+        wireSidebars()
+        connect(viewModel)
+        observeActiveTab()
         refresh()
         refreshLive()
         window.makeFirstResponder(canvas)
@@ -133,35 +158,265 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         )
         inspector.prefersCompactControlSizeMetrics = true
 
-        for view in [canvas, toolbarHaze, statusGlass, drawerGlass, meterGlass, toolRail, toastGlass,
+        for view in [canvas, toolbarHaze, tabBar, statusGlass, drawerGlass, meterGlass, toolRail, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
         }
-        playbackPill.translatesAutoresizingMaskIntoConstraints = false
-        playbackPill.isHidden = true
-        playbackPill.alphaValue = 0
-        root.addSubview(playbackPill)
         // The resize strips only take the pointer; alpha hides their grip without affecting hit-testing.
         leftHandle.alphaValue = 0
         rightHandle.alphaValue = 0
+        installPlaybackPill()
+        root.onLayout = { [weak self] in self?.layoutPanels() }
+    }
+
+    /// The pill slides out from behind the tab strip, so it sits underneath it.
+    private func installPlaybackPill() {
+        playbackPill.translatesAutoresizingMaskIntoConstraints = false
+        playbackPill.isHidden = true
+        playbackPill.alphaValue = 0
+        root.addSubview(playbackPill, positioned: .below, relativeTo: tabBar)
         playbackTop = playbackPill.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: -20)
         NSLayoutConstraint.activate([
             playbackTop,
             playbackPill.centerXAnchor.constraint(equalTo: root.centerXAnchor),
         ])
-        root.onLayout = { [weak self] in self?.layoutPanels() }
+        isPlaybackShown = false
+    }
+
+    // MARK: - Tabs
+
+    private func connect(_ viewModel: StudioViewModel) {
+        viewModel.onStatusTextChange = { [weak self] in self?.statusBar.updateStatusText() }
+        viewModel.openInTab = { [weak self] url in self?.open(url) ?? false }
+    }
+
+    private func observeActiveTab() {
+        modelObserver = Coalescer([viewModel.objectWillChange, viewModel.canvasController.objectWillChange]) { [weak self] in
+            self?.refresh()
+        }
+        liveObserver = Coalescer([viewModel.simulationStore.objectWillChange]) { [weak self] in
+            self?.refreshLive()
+        }
+    }
+
+    func newTab() {
+        let new = makeTab(StudioViewModel())
+        tabs.append(new)
+        activate(new)
+    }
+
+    private func makeTab(_ viewModel: StudioViewModel) -> DocumentTab {
+        connect(viewModel)
+        return DocumentTab(viewModel: viewModel)
+    }
+
+    /// Opens a file in its own tab, reusing a lone blank one or a tab already showing it.
+    @discardableResult
+    func open(_ url: URL) -> Bool {
+        if let existing = tabs.first(where: { $0.viewModel.currentFileURL?.standardizedFileURL == url.standardizedFileURL }) {
+            activate(existing)
+            return true
+        }
+        if tabs.count == 1, viewModel.isUntouched {
+            return viewModel.openDocument(at: url)
+        }
+        let new = makeTab(StudioViewModel())
+        guard new.viewModel.openDocument(at: url) else { return false }
+        tabs.append(new)
+        activate(new)
+        return true
+    }
+
+    private func activate(_ new: DocumentTab) {
+        guard new !== tab else { return }
+        let old = tab
+        // Sheets, the palette and probe placement belong to the tab being left.
+        old.viewModel.showTemplatesSheet = false
+        old.viewModel.showCreateICSheet = false
+        old.viewModel.showEngineeringSheet = false
+        old.viewModel.showCustomBreadboardSheet = false
+        old.viewModel.showCommandPalette = false
+        syncSheet()
+        syncPalette()
+        old.canvas.cancelInteractivePlacement()
+        old.canvas.multimeterProbes.placementMode = .none
+        old.viewModel.isWindowOccluded = true
+
+        tab = new
+        // The sidebars are part of the window, not of any one document.
+        viewModel.showLeftSidebar = old.viewModel.showLeftSidebar
+        viewModel.showRightSidebar = old.viewModel.showRightSidebar
+        viewModel.canvasSize = old.viewModel.canvasSize
+        viewModel.unobstructedCanvasSize = old.viewModel.unobstructedCanvasSize
+        viewModel.isWindowOccluded = isWindowOccluded
+        netCache = nil
+        clearSelectedNet()
+
+        new.canvas.frame = old.canvas.frame
+        root.replaceSubview(old.canvas, with: new.canvas)
+        window?.initialFirstResponder = new.canvas
+        rebindPanels()
+        observeActiveTab()
+        refresh()
+        refreshLive()
+        window?.makeFirstResponder(new.canvas)
+    }
+
+    private func rebindPanels() {
+        toolbarController.bind(viewModel)
+        toolRail.bind(viewModel)
+        library = ComponentLibraryPanelView(viewModel: viewModel)
+        inspector = InspectorPanelView(viewModel: viewModel)
+        inspector.prefersCompactControlSizeMetrics = true
+        statusBar = StatusBarPanelView(viewModel: viewModel)
+        drawer = OscilloscopeDrawerPanelView(viewModel: viewModel)
+        meter = MultimeterHUDPanelView(viewModel: viewModel)
+        libraryGlass.setPage(library, at: 0)
+        inspectorGlass.setPage(inspector, at: 0)
+        statusGlass.contentView = statusBar
+        drawerGlass.contentView = drawer
+        meterGlass.contentView = meter
+        playbackPill.removeFromSuperview()
+        playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
+        installPlaybackPill()
+    }
+
+    func closeActiveTab() {
+        close(tab)
+    }
+
+    private func close(_ closing: DocumentTab) {
+        guard tabs.contains(where: { $0 === closing }) else { return }
+        if closing.viewModel.hasUnsavedChanges {
+            activate(closing)
+            guard closing.viewModel.confirmDiscardIfNeeded(actionTitle: "closing") else { return }
+        }
+        let wasLast = tabs.count == 1
+        remove([closing])
+        // The app stays alive; reopening the window finds a blank tab.
+        if wasLast { window?.close() }
+    }
+
+    private func remove(_ closing: [DocumentTab]) {
+        guard !closing.isEmpty else { return }
+        var remaining = tabs.filter { candidate in !closing.contains { $0 === candidate } }
+        if remaining.isEmpty { remaining = [makeTab(StudioViewModel())] }
+        if closing.contains(where: { $0 === tab }) {
+            let index = tabs.firstIndex { $0 === tab } ?? 0
+            activate(remaining[min(index, remaining.count - 1)])
+        }
+        tabs = remaining
+        for old in closing {
+            old.viewModel.setSimulating(false, announce: false)
+            old.viewModel.analyzerController?.close()
+            old.viewModel.analyzerController = nil
+        }
+        refresh()
+    }
+
+    /// Asks about every unsaved tab. On Cancel, nothing is discarded.
+    func confirmAllTabs(actionTitle: String, closingDiscarded: Bool = false) -> Bool {
+        var discarded: [DocumentTab] = []
+        for candidate in tabs where candidate.viewModel.hasUnsavedChanges {
+            activate(candidate)
+            guard candidate.viewModel.confirmDiscardIfNeeded(actionTitle: actionTitle) else {
+                discarded.forEach { $0.viewModel.hasUnsavedChanges = true }
+                return false
+            }
+            if !candidate.viewModel.matchesSavedFile { discarded.append(candidate) }
+        }
+        if closingDiscarded { remove(discarded) }
+        return true
+    }
+
+    // MARK: - Sidebars
+
+    private func wireSidebars() {
+        tabBar.onSelectTab = { [weak self] id in
+            guard let self, let chosen = tabs.first(where: { $0.id == id }) else { return }
+            activate(chosen)
+        }
+        tabBar.onCloseTab = { [weak self] id in
+            guard let self, let chosen = tabs.first(where: { $0.id == id }) else { return }
+            close(chosen)
+        }
+        tabBar.onNewTab = { [weak self] in self?.newTab() }
+
+        libraryGlass.onSelectPage = { [weak self] _ in self?.refresh() }
+        inspectorGlass.onSelectPage = { [weak self] _ in self?.refresh() }
+
+        outline.onSelectComponent = { [weak self] id in self?.select(CanvasSelection(componentIDs: [id])) }
+        outline.onSelectBreadboard = { [weak self] id in self?.select(CanvasSelection(breadboardIDs: [id])) }
+        outline.onSelectLabel = { [weak self] id in self?.select(CanvasSelection(labelIDs: [id])) }
+        outline.onSelectNet = { [weak self] net in
+            guard let self else { return }
+            viewModel.selection.clear()
+            selectedNet = net
+            canvas.highlightedNet = electricalNets().first { $0.id == net }
+        }
+
+        aiPanel.circuitContextProvider = { [weak self] in self?.viewModel.aiCircuitContext() ?? "" }
+        aiPanel.onOpenSettings = { [weak self] in self?.showSettings() }
+    }
+
+    private func select(_ selection: CanvasSelection) {
+        clearSelectedNet()
+        viewModel.selection = selection
+    }
+
+    private func clearSelectedNet() {
+        selectedNet = nil
+        canvas.highlightedNet = nil
+        outline.setSelectedNet(nil)
+    }
+
+    private var isOutlineVisible: Bool {
+        viewModel.showLeftSidebar && libraryGlass.selectedPage == 1
+    }
+
+    /// Nets are rebuilt only when the document changes; voltages come from the live snapshot.
+    private func electricalNets() -> [ElectricalNet] {
+        if netCache?.document != viewModel.document {
+            netCache = (viewModel.document, CircuitSimulator.electricalNets(document: viewModel.document))
+        }
+        let nets = netCache?.nets ?? []
+        return viewModel.isSimulating ? CircuitSimulator.applyingVoltages(to: nets, snapshot: viewModel.snapshot) : nets
+    }
+
+    private func syncOutline() {
+        // Net numbers move when the circuit changes, and a canvas selection replaces the net.
+        if selectedNet != nil, netCache?.document != viewModel.document || !viewModel.selection.isEmpty {
+            clearSelectedNet()
+        }
+        guard isOutlineVisible else { return }
+        updateOutlineRows()
+        if selectedNet == nil {
+            let selection = viewModel.selection
+            let ids = Array(selection.componentIDs) + Array(selection.breadboardIDs) + Array(selection.labelIDs)
+            outline.setSelection(id: ids.count == 1 ? ids.first : nil)
+        }
+    }
+
+    private func updateOutlineRows() {
+        outline.update(document: viewModel.document, nets: electricalNets().map {
+            OutlineNetEntry(
+                id: $0.id, name: $0.name, pinCount: $0.pinCount,
+                voltage: $0.voltage.map { String(format: "%.2f V", $0) }
+            )
+        })
     }
 
     // MARK: - Layout
 
     private func layoutPanels() {
         let bounds = root.bounds
-        let top = root.safeAreaInsets.top + inset
+        let top = root.safeAreaInsets.top + DocumentTabBarView.height + inset
         let leftWidth = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) : 0
         let rightWidth = viewModel.showRightSidebar ? CGFloat(settings.rightSidebarWidth) : 0
         let edge = sidebarInset
-        let sidebarTop = root.safeAreaInsets.top + edge
+        let tabHeight = DocumentTabBarView.height
+        let sidebarTop = root.safeAreaInsets.top + tabHeight + edge
         let height = max(0, bounds.height - sidebarTop - edge)
 
         canvas.frame = bounds
@@ -170,13 +425,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         canvas.bottomPanelInset = viewModel.showOscilloscopeDrawer ? 213 : 0
 
-        toolbarHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: toolbarHazeHeight)
+        toolbarHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: root.safeAreaInsets.top)
+        tabBar.frame = NSRect(x: 0, y: root.safeAreaInsets.top, width: bounds.width, height: tabHeight)
         libraryGlass.frame = NSRect(x: edge, y: sidebarTop, width: leftWidth, height: height)
         inspectorGlass.frame = NSRect(x: bounds.width - edge - rightWidth, y: sidebarTop, width: rightWidth, height: height)
         leftHandle.frame = NSRect(x: libraryGlass.frame.maxX - 2, y: sidebarTop, width: 8, height: height)
         rightHandle.frame = NSRect(x: inspectorGlass.frame.minX - 6, y: sidebarTop, width: 8, height: height)
-
-        toolRail.frame = NSRect(origin: NSPoint(x: canvas.leftSidebarInset + 10, y: top + 2), size: ToolRailView.size)
 
         let minX = leftWidth > 0 ? edge + leftWidth + inset : inset
         let maxX = rightWidth > 0 ? bounds.width - edge - rightWidth - inset : bounds.width - inset
@@ -194,6 +448,17 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             let meterHeight = min(size.height, max(0, bottom - top))
             meterGlass.frame = NSRect(x: minX, y: bottom - meterHeight, width: 290, height: meterHeight)
         }
+        // The tool rail is centred between the toolbar and the status bar (or the open drawer),
+        // and only moves up if the multimeter would otherwise sit under it.
+        let rail = ToolRailView.size
+        let visibleTop = root.safeAreaInsets.top + tabHeight
+        let visibleBottom = viewModel.showOscilloscopeDrawer ? drawerGlass.frame.minY : statusGlass.frame.minY
+        var railY = ((visibleTop + visibleBottom - rail.height) / 2).rounded()
+        if viewModel.showMultimeter {
+            railY = max(top, min(railY, meterGlass.frame.minY - 8 - rail.height))
+        }
+        toolRail.frame = NSRect(origin: NSPoint(x: canvas.leftSidebarInset + 10, y: railY), size: rail)
+
         let toastSize = toastGlass.contentView?.fittingSize ?? .zero
         let toastWidth = min(toastSize.width, width)
         toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: isPlaybackShown ? top + playbackPill.fittingSize.height : top, width: toastWidth, height: toastSize.height)
@@ -216,6 +481,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
         syncCanvas()
 
+        tabBar.update(tabs: tabs.map {
+            DocumentTabItem(
+                id: $0.id, title: $0.title,
+                isDirty: $0.viewModel.hasUnsavedChanges, isSimulating: $0.viewModel.isSimulating
+            )
+        }, selectedID: tab.id)
         window?.title = viewModel.document.title.isEmpty ? "Breadboard Studio" : viewModel.document.title
         window?.subtitle = viewModel.currentFileURL?.lastPathComponent ?? ""
         window?.isDocumentEdited = viewModel.hasUnsavedChanges
@@ -233,6 +504,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         toolbarController.update()
         toolRail.update()
         if viewModel.showLeftSidebar { library.update() }
+        syncOutline()
         if viewModel.showRightSidebar { inspector.update() }
         statusBar.update()
         if viewModel.showOscilloscopeDrawer { drawer.update() }
@@ -247,6 +519,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// Solver ticks only touch the views that show readings.
     private func refreshLive() {
         canvas.snapshot = viewModel.snapshot
+        if isOutlineVisible, viewModel.isSimulating { updateOutlineRows() }
         if isPlaybackShown { playbackPill.update() }
         if viewModel.showRightSidebar { inspector.update() }
         statusBar.update()
@@ -261,8 +534,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if canvas.displayOptions != options { canvas.displayOptions = options }
         if canvas.isSimulating != viewModel.isSimulating { canvas.isSimulating = viewModel.isSimulating }
         let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
-        if lastProbes != probes {
-            lastProbes = probes
+        if tab.lastProbes != probes {
+            tab.lastProbes = probes
             canvas.multimeterProbes = probes
         }
         if canvas.document != viewModel.document { canvas.document = viewModel.document }
@@ -282,7 +555,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            playbackTop.animator().constant = shown ? 6 : -20
+            playbackTop.animator().constant = shown ? DocumentTabBarView.height + 6 : -20
             playbackPill.animator().alphaValue = shown ? 1 : 0
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
@@ -341,11 +614,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard let window else { return }
-        viewModel.isWindowOccluded = !window.occlusionState.contains(.visible)
+        isWindowOccluded = !window.occlusionState.contains(.visible)
+        viewModel.isWindowOccluded = isWindowOccluded
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        viewModel.confirmDiscardIfNeeded(actionTitle: "closing")
+        confirmAllTabs(actionTitle: "closing", closingDiscarded: true)
     }
 
     // MARK: - Standard Edit Actions

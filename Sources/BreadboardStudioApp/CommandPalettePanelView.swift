@@ -1,4 +1,5 @@
 import AppKit
+import CircuitCanvas
 import CircuitCore
 
 private struct PaletteCommand {
@@ -219,9 +220,10 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Open Benchtop Multimeter", StudioTheme.multimeterSymbol, "⇧⌘M", keywords: "probe voltmeter ohm") {
                 viewModel.setMultimeterVisible(true)
             },
-            action("Circuit Analyzer…", "chart.xyaxis.line", "⇧⌘A", keywords: "dc sweep bode frequency truth table") {
+            action("Circuit Analyzer…", "chart.xyaxis.line", "⌥⌘A", keywords: "dc sweep bode frequency truth table") {
                 viewModel.showCircuitAnalyzer()
             },
+            action("Add Label", "textformat", "T", keywords: "text annotation note") { viewModel.addLabel() },
             action("Zoom to Fit", "arrow.up.left.and.arrow.down.right", "⌘9") { viewModel.zoomToFit() },
             action("Toggle Oscilloscope", StudioTheme.oscilloscopeSymbol, "⌘3", keywords: "scope diagnostics") {
                 viewModel.showOscilloscopeDrawer.toggle()
@@ -234,6 +236,11 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Export PDF…", "doc.richtext") { viewModel.exportPDF() },
             action("Export SVG…", "square.on.circle") { viewModel.exportSVG() },
         ]
+        commands += CanvasCrosshairMode.allCases.map { mode in
+            action("Crosshairs: \(mode.rawValue.capitalized)", "scope", keywords: "alignment guides cursor") {
+                viewModel.crosshairMode = mode
+            }
+        }
         if !viewModel.selection.componentIDs.isEmpty {
             commands.append(action("Create Custom IC…", "shippingbox", keywords: "package subcircuit") {
                 viewModel.showCreateICSheet = true

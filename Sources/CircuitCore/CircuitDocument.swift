@@ -1,5 +1,43 @@
 import Foundation
 
+/// A free-standing text annotation placed on the canvas.
+public struct CanvasLabel: Identifiable, Hashable, Codable, Equatable, Sendable {
+    public var id: UUID
+    public var text: String
+    /// Grid position of the center of the text.
+    public var position: GridPoint
+    public var fontSize: Double = 13
+    /// `RRGGBB` text color; `nil` follows the canvas theme.
+    public var colorHex: String? = nil
+
+    public init(
+        id: UUID = UUID(),
+        text: String,
+        position: GridPoint,
+        fontSize: Double = 13,
+        colorHex: String? = nil
+    ) {
+        self.id = id
+        self.text = text
+        self.position = position
+        self.fontSize = fontSize
+        self.colorHex = colorHex
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, position, fontSize, colorHex
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        text = try values.decode(String.self, forKey: .text)
+        position = try values.decode(GridPoint.self, forKey: .position)
+        fontSize = try values.decodeIfPresent(Double.self, forKey: .fontSize) ?? 13
+        colorHex = try values.decodeIfPresent(String.self, forKey: .colorHex)
+    }
+}
+
 /// The complete serializable circuit document (.breadboard JSON).
 public struct CircuitDocument: Hashable, Codable, Sendable {
     public static let currentSchemaVersion = 1
@@ -11,6 +49,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var components: [ComponentInstance]
     public var wires: [Wire]
     public var subcircuits: [SubcircuitDefinition]
+    public var labels: [CanvasLabel]
 
     public init(
         schemaVersion: Int = CircuitDocument.currentSchemaVersion,
@@ -19,7 +58,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         breadboards: [BreadboardInstance] = [],
         components: [ComponentInstance] = [],
         wires: [Wire] = [],
-        subcircuits: [SubcircuitDefinition] = []
+        subcircuits: [SubcircuitDefinition] = [],
+        labels: [CanvasLabel] = []
     ) {
         self.schemaVersion = schemaVersion
         self.title = title
@@ -28,6 +68,23 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         self.components = components
         self.wires = wires
         self.subcircuits = subcircuits
+        self.labels = labels
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
+        title = try values.decode(String.self, forKey: .title)
+        notes = try values.decode(String.self, forKey: .notes)
+        breadboards = try values.decode([BreadboardInstance].self, forKey: .breadboards)
+        components = try values.decode([ComponentInstance].self, forKey: .components)
+        wires = try values.decode([Wire].self, forKey: .wires)
+        subcircuits = try values.decode([SubcircuitDefinition].self, forKey: .subcircuits)
+        labels = try values.decodeIfPresent([CanvasLabel].self, forKey: .labels) ?? []
     }
 
     public func encodeJSON() throws -> Data {
@@ -132,6 +189,15 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
             }
             return false
         }
+    }
+
+    public func label(id: UUID) -> CanvasLabel? {
+        labels.first { $0.id == id }
+    }
+
+    /// Removes standalone canvas labels by ID.
+    public mutating func removeLabels(ids: Set<UUID>) {
+        labels.removeAll { ids.contains($0.id) }
     }
 
     /// Removes wires by ID.

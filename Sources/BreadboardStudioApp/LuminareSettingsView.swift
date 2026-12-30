@@ -12,6 +12,7 @@ private enum SettingsTab: String, CaseIterable, LuminareTabItem {
     case simulation = "Simulation"
     case appearance = "Appearance"
     case export = "Export"
+    case ai = "AI"
 
     var id: String { rawValue }
     var title: String { rawValue }
@@ -24,6 +25,7 @@ private enum SettingsTab: String, CaseIterable, LuminareTabItem {
         case .simulation: "waveform.path.ecg"
         case .appearance: "paintpalette"
         case .export:     "square.and.arrow.up"
+        case .ai:         "sparkles"
         }
     }
 
@@ -52,10 +54,28 @@ private struct SettingsTabIcon: View {
 
 struct LuminareSettingsView: View {
     @ObservedObject var settings: StudioSettings
-    @State private var tab = SettingsTab.general
+    @State private var tab = LuminareSettingsView.takeRequestedTab() ?? .general
+    @State private var ai = AISettings.load()
+    @State private var storedCrosshair = UserDefaults.standard.string(forKey: LuminareSettingsView.crosshairKey)
     @Environment(\.colorScheme) private var colorScheme
 
-    private static let headerHeight: CGFloat = 60
+    private static let headerHeight: CGFloat = 44
+    /// Shared with `StudioViewModel`; the `studio.` prefix means Reset to Defaults clears it.
+    private static let crosshairKey = "studio.crosshairMode"
+    private static let showAITab = Notification.Name("BreadboardStudio.settings.showAITab")
+    /// Set when the window may not exist yet to hear the notification.
+    private static var requestedTab: SettingsTab?
+
+    /// Makes the settings window open on, or switch to, the AI tab.
+    static func requestAITab() {
+        requestedTab = .ai
+        NotificationCenter.default.post(name: showAITab, object: nil)
+    }
+
+    private static func takeRequestedTab() -> SettingsTab? {
+        defer { requestedTab = nil }
+        return requestedTab
+    }
 
     var body: some View {
         LuminareDividedStack {
@@ -70,6 +90,14 @@ struct LuminareSettingsView: View {
         }
         .frame(height: 580)
         .luminareTint(overridingWith: SettingsPalette.accent)
+        .onReceive(NotificationCenter.default.publisher(for: Self.showAITab)) { _ in
+            tab = .ai
+            Self.requestedTab = nil
+        }
+        // The View menu can change the mode while this window is open.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            storedCrosshair = UserDefaults.standard.string(forKey: Self.crosshairKey)
+        }
     }
 
     /// Stands in for `LuminarePane`, whose header blur radius is fixed, to get a subtler blur.
@@ -95,10 +123,10 @@ struct LuminareSettingsView: View {
                     }
                 }
 
-            HStack(spacing: 10) {
-                SettingsTabIcon(symbol: tab.symbolName, side: 30)
+            HStack(spacing: 7) {
+                SettingsTabIcon(symbol: tab.symbolName, side: 16)
                 Text(tab.title)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
             }
             .padding(.leading, 20)
@@ -123,6 +151,7 @@ struct LuminareSettingsView: View {
         case .simulation: simulation
         case .appearance: appearance
         case .export:     export
+        case .ai:         aiTab
         }
     }
 
@@ -162,8 +191,10 @@ struct LuminareSettingsView: View {
                    hint: "Lets parts sit anywhere on the canvas. When off, parts must go on a breadboard if there is one.")
             toggle("Show mini-map", $settings.showMiniMap,
                    hint: "A small overview of the whole circuit in the corner of the canvas.")
-            toggle("Full-canvas alignment crosshairs", $settings.showFullCrosshair,
-                   hint: "Lines through the pointer across the whole canvas, for lining parts up.")
+            menu("Crosshair style", crosshairMode, Array(CanvasCrosshairMode.allCases),
+                 hint: "Guide lines at the pointer. Centered is a small cross; Full spans the whole canvas for lining parts up.") {
+                $0.rawValue.capitalized
+            }
         }
         LuminareSection("Labels & Hover") {
             toggle("Pin labels", $settings.showPinLabels,
@@ -298,7 +329,92 @@ struct LuminareSettingsView: View {
         }
     }
 
+    // MARK: - AI
+
+    @ViewBuilder private var aiTab: some View {
+        LuminareSection("Model") {
+            menu("Provider", aiProvider, Array(AIProvider.allCases),
+                 hint: "The service that answers in the AI sidebar. Each keeps its own model and API key.", \.displayName)
+            field("Model", hint: "The exact model ID sent to the provider. Type any ID, or pick a preset.") {
+                TextField("Model", text: aiValue(\.model), prompt: Text(ai.provider.defaultModel))
+            }
+            HStack(spacing: 6) {
+                ForEach(ai.provider.modelPresets, id: \.self) { preset in
+                    Button(preset) { aiValue(\.model).wrappedValue = preset }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+        }
+        LuminareSection("Connection") {
+            field("API key", hint: ai.provider.requiresAPIKey
+                  ? "Your secret key from the provider. Stored in this Mac's app preferences, not in circuit files."
+                  : "Optional. Only needed if your server asks for one.") {
+                SecureField("API key", text: aiValue(\.apiKey), prompt: Text(ai.provider.requiresAPIKey ? "Required" : "Optional"))
+            }
+            if ai.provider == .ollama {
+                field("Base URL", hint: "Address of the OpenAI-compatible API, usually ending in /v1. Ollama's default is \(AISettings.defaultBaseURL).") {
+                    TextField("Base URL", text: aiValue(\.customBaseURL), prompt: Text(AISettings.defaultBaseURL))
+                }
+            }
+        }
+        LuminareSection("Privacy") {
+            toggle("Include live circuit context", aiValue(\.includeCircuitContext),
+                   hint: "Sends a summary of the open circuit with each message, so answers can refer to your parts and wiring.")
+        }
+    }
+
+    private var aiProvider: Binding<AIProvider> {
+        Binding(
+            get: { ai.provider },
+            set: {
+                ai = AISettings.load(provider: $0)
+                ai.save()
+            }
+        )
+    }
+
+    private func aiValue<Value>(_ path: WritableKeyPath<AISettings, Value>) -> Binding<Value> {
+        Binding(
+            get: { ai[keyPath: path] },
+            set: {
+                ai[keyPath: path] = $0
+                ai.save()
+            }
+        )
+    }
+
+    private func field(_ title: String, hint: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            label(title, hint)
+            content()
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+        }
+        .padding(8)
+    }
+
     // MARK: - Controls
+
+    /// The setting only knows about `.full`, so `.centered` is stored beside it. The view model
+    /// re-reads both when the setting is assigned, so the default must be written first.
+    private var crosshairMode: Binding<CanvasCrosshairMode> {
+        Binding(
+            get: {
+                if settings.showFullCrosshair { return .full }
+                return storedCrosshair == CanvasCrosshairMode.centered.rawValue ? .centered : .off
+            },
+            set: { mode in
+                storedCrosshair = mode.rawValue
+                UserDefaults.standard.set(mode.rawValue, forKey: Self.crosshairKey)
+                settings.showFullCrosshair = mode == .full
+            }
+        )
+    }
 
     private func canvasTheme(_ preset: CanvasThemePreset) -> CanvasTheme {
         CanvasTheme.current(

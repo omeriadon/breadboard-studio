@@ -53,8 +53,10 @@ final class InspectorPanelView: FlippedView {
             parts += ["board", board.id.uuidString]
         } else if let wire = viewModel.singleSelectedWire {
             parts += ["wire", wire.id.uuidString]
+        } else if let label = viewModel.singleSelectedLabel {
+            parts += ["label", label.id.uuidString]
         } else if !selection.isEmpty {
-            parts += ["multi", "\(selection.componentIDs.count),\(selection.breadboardIDs.count),\(selection.wireIDs.count)"]
+            parts += ["multi", "\(selection.componentIDs.count),\(selection.breadboardIDs.count),\(selection.wireIDs.count),\(selection.labelIDs.count)"]
         } else {
             parts.append("overview")
         }
@@ -86,6 +88,8 @@ final class InspectorPanelView: FlippedView {
             buildBreadboard(board)
         } else if let wire = viewModel.singleSelectedWire {
             buildWire(wire)
+        } else if let label = viewModel.singleSelectedLabel {
+            buildLabel(label)
         } else if !viewModel.selection.isEmpty {
             buildMultiSelection()
         } else {
@@ -511,6 +515,90 @@ final class InspectorPanelView: FlippedView {
         }
     }
 
+    // MARK: - Label
+
+    /// `RRGGBB` choices beside the theme's own text color.
+    private static let labelColors: [(name: String, hex: String?)] = [
+        ("Theme Default", nil), ("Red", "FF3B30"), ("Orange", "FF9500"), ("Yellow", "FFCC00"),
+        ("Green", "34C759"), ("Blue", "007AFF"), ("Purple", "AF52DE"), ("Gray", "8E8E93"),
+    ]
+
+    private func buildLabel(_ initial: CanvasLabel) {
+        let viewModel = viewModel
+        let id = initial.id
+        func current() -> CanvasLabel { viewModel.document.label(id: id) ?? initial }
+
+        header({ "Label" }, { "Text annotation" })
+        headerButton("Delete Label (⌘⌫)", "trash", destructive: true) { viewModel.deleteSelected() }
+
+        form.section("Label") {
+            let text = CommitField(initial.text, placeholder: "Text") {
+                viewModel.updateLabel(id: id, text: $0)
+            }
+            form.row("Text", text)
+            form.onUpdate { text.refresh(current().text) }
+
+            let size = CommitField("", placeholder: "Font Size")
+            size.alignment = .right
+            size.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            let stepper = ActionStepper(value: initial.fontSize, range: 6...96, step: 1) {
+                viewModel.updateLabel(id: id, fontSize: $0)
+            }
+            size.onCommit = { entry in
+                if let parsed = Double(entry.trimmingCharacters(in: .whitespacesAndNewlines)), parsed.isFinite {
+                    viewModel.updateLabel(id: id, fontSize: parsed)
+                }
+                // Snap back to the stored value if the entry was clamped or unreadable.
+                size.refresh("")
+                size.stringValue = Self.format(current().fontSize)
+                size.refresh(size.stringValue)
+            }
+            form.row("Font Size", UI.stack([size, stepper], spacing: 4), alignment: .center)
+            form.onUpdate {
+                size.refresh(Self.format(current().fontSize))
+                stepper.doubleValue = current().fontSize
+            }
+
+            let swatches = Self.labelColors.map { choice -> ActionButton in
+                let button = ActionButton("", handler: {
+                    viewModel.updateLabel(id: id, colorHex: .some(choice.hex))
+                })
+                button.isBordered = false
+                button.image = Self.labelSwatch(choice.hex)
+                button.imagePosition = .imageOnly
+                button.toolTip = choice.name
+                button.setAccessibilityLabel(choice.name)
+                button.wantsLayer = true
+                button.layer?.cornerRadius = 10
+                button.translatesAutoresizingMaskIntoConstraints = false
+                button.widthAnchor.constraint(equalToConstant: 20).isActive = true
+                button.heightAnchor.constraint(equalToConstant: 20).isActive = true
+                form.onUpdate {
+                    button.layer?.borderWidth = current().colorHex == choice.hex ? 1.5 : 0
+                    button.layer?.borderColor = NSColor.labelColor.cgColor
+                }
+                return button
+            }
+            let grid = NSGridView(views: [Array(swatches.prefix(4)), Array(swatches.suffix(4))])
+            grid.rowSpacing = 4
+            grid.columnSpacing = 4
+            form.row("Color", grid, alignment: .top, fills: false)
+        }
+    }
+
+    /// `nil` draws as the current text color.
+    private static func labelSwatch(_ hex: String?) -> NSImage {
+        NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+            let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5))
+            let fill = hex.map { CanvasTheme.color(fromHex: $0, fallback: NSColor.labelColor.cgColor) }
+            (fill.flatMap { NSColor(cgColor: $0) } ?? .labelColor).setFill()
+            circle.fill()
+            NSColor.separatorColor.setStroke()
+            circle.stroke()
+            return true
+        }
+    }
+
     // MARK: - Multiple Selection
 
     private func buildMultiSelection() {
@@ -526,6 +614,7 @@ final class InspectorPanelView: FlippedView {
             form.value("Components") { "\(viewModel.selection.componentIDs.count)" }
             form.value("Breadboards") { "\(viewModel.selection.breadboardIDs.count)" }
             form.value("Wires") { "\(viewModel.selection.wireIDs.count)" }
+            form.value("Labels") { "\(viewModel.selection.labelIDs.count)" }
         }
 
         if viewModel.canAlignSelection {

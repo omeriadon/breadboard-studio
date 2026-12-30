@@ -414,19 +414,24 @@ public enum ComponentRenderer {
             ctx.restoreGState()
         }
 
-        // Upright component label & value subtitle above component
-        let worldBounds = componentWorldBounds(component: component, descriptor: descriptor)
-        let titleText = showReferenceDesignators ? component.label : nil
-        let subText = showComponentValues ? componentValueSubtitle(component: component, descriptor: descriptor, telemetry: liveTelemetry, isSimulating: isSimulating) : nil
-        let centerX = worldBounds.midX
-        if let titleText {
-            let labelFont = cachedSystemFont(size: 10.0, weight: .bold)
-            let labelY = worldBounds.minY - (subText == nil ? 9 : 17)
-            drawText(titleText, at: CGPoint(x: centerX, y: labelY), font: labelFont, color: isSelected ? theme.accentBlue : theme.textPrimary, in: ctx)
-        }
-        if let subText {
-            let subFont = cachedMonospacedFont(size: 8.5, weight: .medium)
-            drawText(subText, at: CGPoint(x: centerX, y: worldBounds.minY - 7), font: subFont, color: theme.textSecondary, in: ctx)
+        // Upright component label & value subtitle (above the component unless dragged away)
+        if let layout = componentLabelLayout(
+            component: component,
+            descriptor: descriptor,
+            telemetry: liveTelemetry,
+            isSimulating: isSimulating,
+            showReferenceDesignators: showReferenceDesignators,
+            showComponentValues: showComponentValues
+        ) {
+            if let anchor = layout.anchor {
+                drawLabelLeader(from: anchor, to: layout.rect, theme: theme, in: ctx)
+            }
+            if let title = layout.title {
+                drawText(title.text, at: title.center, font: componentTitleFont, color: isSelected ? theme.accentBlue : theme.textPrimary, in: ctx)
+            }
+            if let subtitle = layout.subtitle {
+                drawText(subtitle.text, at: subtitle.center, font: componentSubtitleFont, color: theme.textSecondary, in: ctx)
+            }
         }
 
         ctx.restoreGState()
@@ -445,6 +450,126 @@ public enum ComponentRenderer {
         let minY = corners.map(\.y).min() ?? 0
         let maxY = corners.map(\.y).max() ?? 0
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    // MARK: - Component & Canvas Labels
+
+    /// World-space placement of a component's reference / value text.
+    public struct ComponentLabelLayout {
+        public let title: (text: String, center: CGPoint)?
+        public let subtitle: (text: String, center: CGPoint)?
+        /// Bounding box of the visible text, used for hit-testing.
+        public let rect: CGRect
+        /// Component center, present only when the text has been dragged away from it.
+        public let anchor: CGPoint?
+    }
+
+    private static var componentTitleFont: NSFont { cachedSystemFont(size: 10.0, weight: .bold) }
+    private static var componentSubtitleFont: NSFont { cachedMonospacedFont(size: 8.5, weight: .medium) }
+
+    /// Returns `nil` when neither the reference nor the value is shown.
+    public static func componentLabelLayout(
+        component: ComponentInstance,
+        descriptor: ComponentDescriptor,
+        telemetry: ComponentTelemetry? = nil,
+        isSimulating: Bool = false,
+        showReferenceDesignators: Bool = true,
+        showComponentValues: Bool = true
+    ) -> ComponentLabelLayout? {
+        let titleText = showReferenceDesignators ? component.label : nil
+        let subText = showComponentValues
+            ? componentValueSubtitle(component: component, descriptor: descriptor, telemetry: isSimulating ? telemetry : nil, isSimulating: isSimulating)
+            : nil
+
+        let worldBounds = componentWorldBounds(component: component, descriptor: descriptor)
+        let offset = component.labelOffset ?? .zero
+        let shift = offset.toCanvasPoint()
+        let centerX = worldBounds.midX + shift.x
+        let top = worldBounds.minY + shift.y
+
+        var rect = CGRect.null
+        func line(_ text: String?, y: CGFloat, font: NSFont) -> (text: String, center: CGPoint)? {
+            guard let text, !text.isEmpty else { return nil }
+            let size = (text as NSString).size(withAttributes: [.font: retained(font)])
+            rect = rect.union(CGRect(x: centerX - size.width / 2, y: y - size.height / 2, width: size.width, height: size.height))
+            return (text, CGPoint(x: centerX, y: y))
+        }
+        let title = line(titleText, y: top - (subText == nil ? 9 : 17), font: componentTitleFont)
+        let subtitle = line(subText, y: top - 7, font: componentSubtitleFont)
+        guard !rect.isNull else { return nil }
+
+        let anchor = offset == .zero ? nil : CGPoint(x: worldBounds.midX, y: worldBounds.midY)
+        return ComponentLabelLayout(title: title, subtitle: subtitle, rect: rect, anchor: anchor)
+    }
+
+    /// Anchor cross at the component plus a dashed leader running to the edge of the moved text.
+    private static func drawLabelLeader(from anchor: CGPoint, to rect: CGRect, theme: CanvasTheme, in ctx: CGContext) {
+        let target = rect.insetBy(dx: -3, dy: -2)
+        let dx = target.midX - anchor.x
+        let dy = target.midY - anchor.y
+        // Fraction of the anchor-to-center segment at which it reaches the text box.
+        let scaleX = dx == 0 ? CGFloat.infinity : (target.width / 2) / abs(dx)
+        let scaleY = dy == 0 ? CGFloat.infinity : (target.height / 2) / abs(dy)
+        let t = max(0, 1 - min(scaleX, scaleY))
+
+        ctx.saveGState()
+        ctx.setStrokeColor(theme.textSecondary)
+        ctx.setLineWidth(1.0)
+        ctx.setLineDash(phase: 0, lengths: [4, 3])
+        ctx.beginPath()
+        ctx.move(to: anchor)
+        ctx.addLine(to: CGPoint(x: anchor.x + dx * t, y: anchor.y + dy * t))
+        ctx.strokePath()
+
+        ctx.setLineDash(phase: 0, lengths: [])
+        ctx.beginPath()
+        ctx.move(to: CGPoint(x: anchor.x - 4, y: anchor.y))
+        ctx.addLine(to: CGPoint(x: anchor.x + 4, y: anchor.y))
+        ctx.move(to: CGPoint(x: anchor.x, y: anchor.y - 4))
+        ctx.addLine(to: CGPoint(x: anchor.x, y: anchor.y + 4))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    static func canvasLabelFontSize(_ label: CanvasLabel) -> CGFloat {
+        CGFloat(max(6, min(96, label.fontSize)))
+    }
+
+    private static func canvasLabelFont(_ label: CanvasLabel) -> NSFont {
+        cachedSystemFont(size: canvasLabelFontSize(label), weight: .medium)
+    }
+
+    /// World-space box of a standalone label, padded for selection and hit-testing.
+    public static func canvasLabelWorldRect(_ label: CanvasLabel) -> CGRect {
+        // Empty text still gets a box so the label can be selected and deleted.
+        let text = label.text.isEmpty ? " " : label.text
+        let size = (text as NSString).size(withAttributes: [.font: retained(canvasLabelFont(label))])
+        let width = max(size.width, 16)
+        let center = label.position.toCanvasPoint()
+        return CGRect(x: center.x - width / 2, y: center.y - size.height / 2, width: width, height: size.height)
+            .insetBy(dx: -5, dy: -3)
+    }
+
+    public static func drawCanvasLabel(
+        _ label: CanvasLabel,
+        isSelected: Bool = false,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        if isSelected {
+            let path = CGPath(roundedRect: canvasLabelWorldRect(label), cornerWidth: 4, cornerHeight: 4, transform: nil)
+            ctx.saveGState()
+            ctx.addPath(path)
+            ctx.setFillColor(theme.selectionFill)
+            ctx.fillPath()
+            ctx.addPath(path)
+            ctx.setStrokeColor(theme.selectionRing)
+            ctx.setLineWidth(1.5)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+        let color = label.colorHex.map { CanvasTheme.color(fromHex: $0, fallback: theme.textPrimary) } ?? theme.textPrimary
+        drawText(label.text, at: label.position.toCanvasPoint(), font: canvasLabelFont(label), color: color, in: ctx)
     }
 
     private static func applyTransform(origin: CGPoint, rotation: Rotation, to ctx: CGContext) {

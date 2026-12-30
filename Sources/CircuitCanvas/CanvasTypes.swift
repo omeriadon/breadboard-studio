@@ -33,29 +33,33 @@ public struct CanvasSelection: Equatable, Hashable, Sendable {
     public var componentIDs: Set<UUID>
     public var breadboardIDs: Set<UUID>
     public var wireIDs: Set<UUID>
+    public var labelIDs: Set<UUID>
 
     public init(
         componentIDs: Set<UUID> = [],
         breadboardIDs: Set<UUID> = [],
-        wireIDs: Set<UUID> = []
+        wireIDs: Set<UUID> = [],
+        labelIDs: Set<UUID> = []
     ) {
         self.componentIDs = componentIDs
         self.breadboardIDs = breadboardIDs
         self.wireIDs = wireIDs
+        self.labelIDs = labelIDs
     }
 
     public var isEmpty: Bool {
-        componentIDs.isEmpty && breadboardIDs.isEmpty && wireIDs.isEmpty
+        componentIDs.isEmpty && breadboardIDs.isEmpty && wireIDs.isEmpty && labelIDs.isEmpty
     }
 
     public var totalCount: Int {
-        componentIDs.count + breadboardIDs.count + wireIDs.count
+        componentIDs.count + breadboardIDs.count + wireIDs.count + labelIDs.count
     }
 
     public mutating func clear() {
         componentIDs.removeAll()
         breadboardIDs.removeAll()
         wireIDs.removeAll()
+        labelIDs.removeAll()
     }
 }
 
@@ -174,6 +178,14 @@ public enum ComponentRenderStyle: String, CaseIterable, Codable, Hashable, Senda
     }
 }
 
+public enum CanvasCrosshairMode: String, CaseIterable, Codable, Sendable {
+    case off
+    /// A compact 40 pt crosshair around the cursor.
+    case centered
+    /// Edge-to-edge alignment lines through the snap target.
+    case full
+}
+
 public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var showGrid: Bool
     public var snapToGrid: Bool
@@ -199,7 +211,18 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var renderStyle: ComponentRenderStyle = .physical
     public var autoWireOnNodeClick: Bool = true
     public var showMiniMap: Bool = true
-    public var showFullCrosshair: Bool = true
+    public var crosshairMode: CanvasCrosshairMode = .full
+    /// Boolean view of `crosshairMode`. Turning it off leaves a `.centered` choice in place.
+    public var showFullCrosshair: Bool {
+        get { crosshairMode == .full }
+        set {
+            if newValue {
+                crosshairMode = .full
+            } else if crosshairMode == .full {
+                crosshairMode = .off
+            }
+        }
+    }
     public var allowFreeFormPlacement: Bool = true
 
     public init(
@@ -228,7 +251,8 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         autoWireOnNodeClick: Bool = true,
         showMiniMap: Bool = true,
         showFullCrosshair: Bool = true,
-        allowFreeFormPlacement: Bool = true
+        allowFreeFormPlacement: Bool = true,
+        crosshairMode: CanvasCrosshairMode? = nil
     ) {
         self.showGrid = showGrid
         self.snapToGrid = snapToGrid
@@ -254,7 +278,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         self.renderStyle = renderStyle
         self.autoWireOnNodeClick = autoWireOnNodeClick
         self.showMiniMap = showMiniMap
-        self.showFullCrosshair = showFullCrosshair
+        self.crosshairMode = crosshairMode ?? (showFullCrosshair ? .full : .off)
         self.allowFreeFormPlacement = allowFreeFormPlacement
     }
 }
@@ -305,6 +329,9 @@ public struct CanvasInteractionCallbacks {
     /// Fired when the user places a component via interactive keyboard-to-cursor placement, preserving live rotation.
     public var onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)?
 
+    /// Fired when the user double-clicks a standalone canvas label to edit its text.
+    public var onEditLabel: ((UUID) -> Void)?
+
     public init(
         onDocumentChange: @escaping (_ document: CircuitDocument, _ recordUndo: Bool) -> Void = { _, _ in },
         onSelectionChange: @escaping (_ selection: CanvasSelection) -> Void = { _ in },
@@ -317,7 +344,8 @@ public struct CanvasInteractionCallbacks {
         onToolChange: ((_ tool: CanvasTool) -> Void)? = nil,
         onProbePlaced: ((_ isRed: Bool, _ endpoint: PinEndpoint) -> Void)? = nil,
         onCursorGridChange: ((_ label: String?) -> Void)? = nil,
-        onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)? = nil
+        onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)? = nil,
+        onEditLabel: ((UUID) -> Void)? = nil
     ) {
         self.onDocumentChange = onDocumentChange
         self.onSelectionChange = onSelectionChange
@@ -331,6 +359,7 @@ public struct CanvasInteractionCallbacks {
         self.onProbePlaced = onProbePlaced
         self.onCursorGridChange = onCursorGridChange
         self.onPlaceComponent = onPlaceComponent
+        self.onEditLabel = onEditLabel
     }
 }
 
