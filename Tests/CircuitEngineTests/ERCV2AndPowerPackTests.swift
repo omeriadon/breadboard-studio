@@ -57,9 +57,12 @@ private func voltage(_ snapshot: SimulationSnapshot, _ component: ComponentInsta
     }
 
     @Test func unroutedNetClearsOnceCopperJoinsIt() {
+        // One grid unit of extra margin keeps R1's first pad clear of the mounting hole.
+        var roomy = board
+        roomy.position = GridPoint(x: -1, y: -1)
         let first = resistor("R1", 100, x: 2)
         let second = resistor("R2", 100, x: 12)
-        var document = CircuitDocument(components: [first, second], wires: [wire(first, "b", second, "a")], pcbBoards: [board])
+        var document = CircuitDocument(components: [first, second], wires: [wire(first, "b", second, "a")], pcbBoards: [roomy])
         #expect(check(document).contains { $0.hasPrefix("Unrouted") })
         // Down on the front, across on the back, joined by vias.
         let from = GridPoint(x: 6, y: 1)

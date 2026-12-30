@@ -7,43 +7,131 @@ public enum PCBDRCEngine {
         document: CircuitDocument,
         minClearanceMM: Double = 0.2,
         minTraceWidthMM: Double = 0.2,
-        catalog: ComponentCatalog = .shared
+        catalog: ComponentCatalog = .shared,
+        minDrillMM: Double = 0.3,
+        minAnnularRingMM: Double = 0.13,
+        minEdgeClearanceMM: Double = 0.2
     ) -> [SimulationDiagnostic] {
         var found: [SimulationDiagnostic] = []
+        var reported: Set<UUID> = []
         func add(_ severity: DiagnosticSeverity, _ message: String, _ componentID: UUID? = nil) {
             let diagnostic = SimulationDiagnostic.make(severity, message, componentID)
-            if !found.contains(diagnostic) {
+            if reported.insert(diagnostic.id).inserted {
                 found.append(diagnostic)
             }
         }
+
         let traces = document.pcbTraces.filter { !$0.points.isEmpty }
+        let model = PCBCopperModel(document: document, catalog: catalog)
+        let nets = PCBSyncEngine.logicalNets(document: document, catalog: catalog)
 
         for trace in traces where trace.widthMM < minTraceWidthMM - 1e-9 {
             add(.error, "\(name(trace)) is \(millimetres(trace.widthMM)) wide, below the \(millimetres(minTraceWidthMM)) minimum.")
         }
+        for via in document.pcbVias {
+            checkDrill(
+                "The via at (\(via.position.x), \(via.position.y))",
+                drill: via.drillMM, outer: via.outerDiameterMM, componentID: nil
+            )
+        }
+        for pad in model.pads where pad.drillMM > 0 {
+            checkDrill(
+                "\(pad.reference) pad \(pad.number)",
+                drill: pad.drillMM, outer: 2 * min(pad.halfWidthMM, pad.halfHeightMM), componentID: pad.componentID
+            )
+        }
+        func checkDrill(_ what: String, drill: Double, outer: Double, componentID: UUID?) {
+            if drill < minDrillMM - 1e-9 {
+                add(.error, "\(what) has a \(millimetres(drill)) drill, below the \(millimetres(minDrillMM)) minimum.", componentID)
+            }
+            if (outer - drill) / 2 < minAnnularRingMM - 1e-9 {
+                add(.error, "\(what) has a \(millimetres(max((outer - drill) / 2, 0))) annular ring, below the \(millimetres(minAnnularRingMM)) minimum.", componentID)
+            }
+        }
 
-        for (index, first) in traces.enumerated() {
-            for second in traces.dropFirst(index + 1) where first.layer == second.layer && !isSameNet(first, second) {
-                var closest = Double.infinity
-                for a in first.segments {
-                    for b in second.segments {
-                        closest = min(closest, PCBGeometry.distance(between: a, and: b))
-                    }
+        let items = copperItems(pads: model.pads, traces: traces, vias: document.pcbVias, nets: nets)
+
+        // Items the designer joined on purpose: an end or a via landing on other copper.
+        var sets = UnionFind()
+        for _ in items {
+            _ = sets.makeSet()
+        }
+        for i in items.indices {
+            for j in items.indices where j > i && isJoined(items[i], items[j]) {
+                sets.union(i, j)
+            }
+        }
+        let group = items.indices.map { sets.find($0) }
+        var padNets: [Int: Set<String>] = [:]
+        var traceNames: [Int: Set<String>] = [:]
+        for (index, item) in items.enumerated() {
+            if let net = item.padNet {
+                padNets[group[index], default: []].insert(net)
+            }
+            if !item.netName.isEmpty {
+                traceNames[group[index], default: []].insert(item.netName)
+            }
+        }
+        for key in Set(group).sorted() {
+            let joined = padNets[key] ?? []
+            let names = joined.count > 1 ? joined : (joined.isEmpty ? traceNames[key] ?? [] : [])
+            if names.count > 1 {
+                add(.error, "Copper shorts \(names.sorted().joined(separator: " and ")).")
+            }
+        }
+
+        func isSameNet(_ i: Int, _ j: Int) -> Bool {
+            if group[i] == group[j] {
+                return true
+            }
+            let a = padNets[group[i]] ?? []
+            let b = padNets[group[j]] ?? []
+            if !a.isEmpty, !b.isEmpty {
+                return !a.isDisjoint(with: b)
+            }
+            let left = a.isEmpty ? traceNames[group[i]] ?? [] : a
+            let right = b.isEmpty ? traceNames[group[j]] ?? [] : b
+            return !left.isDisjoint(with: right)
+        }
+
+        for i in items.indices {
+            for j in items.indices where j > i {
+                let first = items[i]
+                let second = items[j]
+                // Spacing inside one footprint is set by the package.
+                if let a = first.componentID, a == second.componentID {
+                    continue
                 }
-                let gap = closest * PCBGeometry.millimetresPerGridUnit - (first.widthMM + second.widthMM) / 2
+                let shared = first.layers.filter(second.layers.contains)
+                if shared.isEmpty || isSameNet(i, j) {
+                    continue
+                }
+                let gap = smallestGap(first.shapes, second.shapes)
+                if gap < 1e-9 {
+                    add(.error, "\(first.name) and \(second.name) on \(shared[0].rawValue) touch, a short below the \(millimetres(minClearanceMM)) clearance.", first.componentID ?? second.componentID)
+                } else if gap < minClearanceMM - 1e-9 {
+                    add(.error, "\(first.name) and \(second.name) on \(shared[0].rawValue) are \(millimetres(gap)) apart, below the \(millimetres(minClearanceMM)) clearance.", first.componentID ?? second.componentID)
+                }
+            }
+        }
+
+        for hole in model.holes {
+            for item in items {
+                let gap = smallestGap(item.shapes, [hole.shape])
                 if gap < minClearanceMM - 1e-9 {
-                    add(.error, "\(name(first)) and \(name(second)) on \(first.layer.rawValue) are \(millimetres(max(gap, 0))) apart, below the \(millimetres(minClearanceMM)) clearance.")
+                    add(.error, "\(item.name) is \(millimetres(max(gap, 0))) from a mounting hole, below the \(millimetres(minClearanceMM)) clearance.", item.componentID)
                 }
             }
         }
 
         guard !document.pcbBoards.isEmpty else {
+            appendUnrouted(document: document, catalog: catalog, add: add)
             return found
         }
+
         func isOnBoard(_ point: GridPoint) -> Bool {
             document.pcbBoards.contains { $0.contains(point) }
         }
-
         for via in document.pcbVias where !isOnBoard(via.position) {
             add(.error, "A via at (\(via.position.x), \(via.position.y)) is outside every board outline.")
         }
@@ -51,46 +139,177 @@ public enum PCBDRCEngine {
             add(.error, "\(name(trace)) leaves the board outline.")
         }
 
-        var parts: [(component: ComponentInstance, pins: [(PinDefinition, GridPoint)])] = []
-        for component in document.components where component.typeID != "ground" {
+        // Board edge clearance for copper that is on a board at all.
+        for item in items {
+            let inside = document.pcbBoards.map { edgeDistance(item.shapes, board: $0) }.max() ?? 0
+            if inside < minEdgeClearanceMM - 1e-9 {
+                if inside < -1e-9 {
+                    add(.error, "\(item.name) crosses or lies outside the board edge.", item.componentID)
+                } else {
+                    add(.error, "\(item.name) is \(millimetres(max(inside, 0))) from the board edge, below the \(millimetres(minEdgeClearanceMM)) clearance.", item.componentID)
+                }
+            }
+        }
+
+        // Parts without a footprint whose pins are neither on a board nor in a breadboard.
+        let placed = Set(document.pcbFootprints.map(\.componentID))
+        for component in document.components where component.typeID != "ground" && !placed.contains(component.id) {
             guard let descriptor = document.descriptor(for: component.typeID, catalog: catalog) else {
                 continue
             }
-            parts.append((component, descriptor.pins.map { ($0, component.worldPosition(for: $0)) }))
-        }
-
-        for part in parts {
-            // Parts plugged into a breadboard are not meant to be on the PCB.
-            let outside = part.pins.filter { pin, position in
-                !isOnBoard(position) && !document.breadboards.contains { $0.hole(atWorldPoint: position) != nil }
+            let outside = descriptor.pins.filter { pin in
+                let position = component.worldPosition(for: pin)
+                return !isOnBoard(position) && !document.breadboards.contains { $0.hole(atWorldPoint: position) != nil }
             }
-            if !outside.isEmpty {
-                let labels = outside.map { $0.0.label }.joined(separator: ", ")
-                add(.error, "\(part.component.label) has pins outside the board outline: \(labels).", part.component.id)
+            // Once footprints are in use, unplaced parts are the ECO's business.
+            if !outside.isEmpty, document.pcbFootprints.isEmpty {
+                let labels = outside.map(\.label).joined(separator: ", ")
+                add(.error, "\(component.label) has pins outside the board outline: \(labels).", component.id)
             }
         }
 
-        var builder = NetlistBuilder(document: document, catalog: catalog)
-        let netlist = builder.build()
-        for board in document.pcbBoards {
-            let copper = copperClusters(document: document, traces: traces, board: board, pads: parts.flatMap { $0.pins.map(\.1) })
-            var pinsOfNet: [Int: [(component: ComponentInstance, label: String, cluster: Int)]] = [:]
-            for part in parts {
-                for (pin, position) in part.pins where board.contains(position) {
-                    if let net = netlist.net(part.component.id, pin.id), let cluster = copper[position] {
-                        pinsOfNet[net, default: []].append((part.component, pin.label, cluster))
-                    }
-                }
-            }
-            for net in pinsOfNet.keys.sorted() {
-                let pins = pinsOfNet[net] ?? []
-                guard let first = pins.first, let stray = pins.first(where: { $0.cluster != first.cluster }) else {
-                    continue
-                }
-                add(.warning, "Unrouted on \(board.label): \(first.component.label) pin \(first.label) to \(stray.component.label) pin \(stray.label) has no copper path.", stray.component.id)
-            }
-        }
+        appendUnrouted(document: document, catalog: catalog, add: add)
         return found
+    }
+
+    private static func appendUnrouted(
+        document: CircuitDocument,
+        catalog: ComponentCatalog,
+        add: (DiagnosticSeverity, String, UUID?) -> Void
+    ) {
+        var seen: Set<String> = []
+        for wire in PCBSyncEngine.computeRatsnest(document: document, catalog: catalog) {
+            guard seen.insert("\(wire.netName)|\(wire.boardID?.uuidString ?? "")").inserted else {
+                continue
+            }
+            let board = document.pcbBoards.first { $0.id == wire.boardID }?.label ?? "the layout"
+            add(.warning, "Unrouted on \(board): \(wire.from.reference) pin \(wire.from.pinLabel) to \(wire.to.reference) pin \(wire.to.pinLabel) has no copper path.", wire.to.componentID)
+        }
+    }
+
+    // MARK: - Copper items
+
+    private struct Item {
+        enum Kind {
+            case pad
+            case trace
+            case via
+        }
+
+        var kind: Kind
+        var name: String
+        var shapes: [PCBShape]
+        var layers: [PCBCopperLayer]
+        var componentID: UUID?
+        var padNet: String?
+        var netName: String = ""
+        /// Trace ends, or the centre of a pad or via.
+        var anchors: [PCBPointMM]
+        var halfWidth: Double = 0
+        var line: [PCBPointMM] = []
+    }
+
+    private static func copperItems(
+        pads: [PCBCopperPad],
+        traces: [PCBTrace],
+        vias: [PCBVia],
+        nets: PCBSyncEngine.LogicalNets
+    ) -> [Item] {
+        var items: [Item] = pads.map { pad in
+            var net = nets.name(pad.componentID, pad.pinID)
+            if net.isEmpty {
+                // An unconnected pin, or a spare pad, is a net of its own.
+                net = "\(pad.reference) pin \(pad.pinID == nil ? pad.number : pad.pinLabel)"
+            }
+            return Item(
+                kind: .pad, name: "\(pad.reference) pad \(pad.number)", shapes: [pad.copper], layers: pad.layers,
+                componentID: pad.componentID, padNet: net, anchors: [pad.center]
+            )
+        }
+        for trace in traces {
+            let points = trace.pointsMM
+            let segments = points.count == 1 ? [(points[0], points[0])] : Array(zip(points, points.dropFirst()))
+            items.append(Item(
+                kind: .trace, name: name(trace),
+                shapes: segments.map { .capsule($0.0, $0.1, radius: trace.widthMM / 2) },
+                layers: [trace.layer], netName: trace.netName,
+                anchors: [points[0], points[points.count - 1]], halfWidth: trace.widthMM / 2, line: points
+            ))
+        }
+        for via in vias {
+            let center = PCBPointMM(via.position)
+            items.append(Item(
+                kind: .via, name: "The via at (\(via.position.x), \(via.position.y))",
+                shapes: [.circle(center, diameter: via.outerDiameterMM)], layers: PCBCopperLayer.allCases,
+                anchors: [center]
+            ))
+        }
+        return items
+    }
+
+    private static func isJoined(_ a: Item, _ b: Item) -> Bool {
+        guard a.layers.contains(where: b.layers.contains) else {
+            return false
+        }
+        func endLands(_ trace: Item, on other: Item) -> Bool {
+            trace.anchors.contains { end in
+                smallestGap([.circle(end, diameter: 0.02)], other.shapes) <= 0
+            }
+        }
+        func passesThrough(_ trace: Item, _ point: PCBPointMM) -> Bool {
+            zip(trace.line, trace.line.dropFirst()).contains { PCBShape.distance(point, toSegment: $0, $1) < 0.01 }
+        }
+        switch (a.kind, b.kind) {
+        case (.pad, .pad):
+            return a.componentID == b.componentID && a.padNet == b.padNet
+        case (.trace, .trace):
+            return endLands(a, on: b) || endLands(b, on: a)
+        case (.trace, .pad):
+            return endLands(a, on: b)
+        case (.pad, .trace):
+            return endLands(b, on: a)
+        case (.trace, .via):
+            return endLands(a, on: b) || passesThrough(a, b.anchors[0])
+        case (.via, .trace):
+            return endLands(b, on: a) || passesThrough(b, a.anchors[0])
+        case (.via, .pad), (.pad, .via):
+            let (via, pad) = a.kind == .via ? (a, b) : (b, a)
+            return smallestGap([.circle(via.anchors[0], diameter: 0.02)], pad.shapes) <= 0
+        case (.via, .via):
+            return a.anchors[0].distance(to: b.anchors[0]) < 0.01
+        }
+    }
+
+    private static func smallestGap(_ a: [PCBShape], _ b: [PCBShape]) -> Double {
+        var smallest = Double.infinity
+        for first in a {
+            for second in b {
+                smallest = min(smallest, first.gap(to: second))
+            }
+        }
+        return smallest
+    }
+
+    /// How far inside the board the copper stays; negative when it pokes out.
+    private static func edgeDistance(_ shapes: [PCBShape], board: PCBBoardInstance) -> Double {
+        let origin = PCBPointMM(board.position)
+        let end = PCBPointMM(board.position + GridPoint(x: board.size.width, y: board.size.height))
+        func inside(_ point: PCBPointMM, _ halfWidth: Double, _ halfHeight: Double) -> Double {
+            min(
+                point.x - halfWidth - origin.x, end.x - point.x - halfWidth,
+                point.y - halfHeight - origin.y, end.y - point.y - halfHeight
+            )
+        }
+        var smallest = Double.infinity
+        for shape in shapes {
+            switch shape {
+            case let .capsule(a, b, radius):
+                smallest = min(smallest, inside(a, radius, radius), inside(b, radius, radius))
+            case let .box(center, halfWidth, halfHeight):
+                smallest = min(smallest, inside(center, halfWidth, halfHeight))
+            }
+        }
+        return smallest
     }
 
     private static func name(_ trace: PCBTrace) -> String {
@@ -99,60 +318,5 @@ public enum PCBDRCEngine {
 
     private static func millimetres(_ value: Double) -> String {
         String(format: "%.2f mm", value)
-    }
-
-    /// Unnamed traces count as one net only where they share a point.
-    private static func isSameNet(_ a: PCBTrace, _ b: PCBTrace) -> Bool {
-        guard a.netName == b.netName else {
-            return false
-        }
-        return !a.netName.isEmpty || !Set(a.points).isDisjoint(with: b.points)
-    }
-
-    /// For every pad on the board, an identifier shared by all pads joined to it in copper.
-    private static func copperClusters(
-        document: CircuitDocument,
-        traces: [PCBTrace],
-        board: PCBBoardInstance,
-        pads: [GridPoint]
-    ) -> [GridPoint: Int] {
-        var sets = UnionFind()
-        var padSet: [GridPoint: Int] = [:]
-        for pad in pads where board.contains(pad) && padSet[pad] == nil {
-            padSet[pad] = sets.makeSet()
-        }
-        let traceSets = traces.map { _ in sets.makeSet() }
-
-        func touches(_ trace: PCBTrace, _ point: GridPoint) -> Bool {
-            trace.segments.contains { PCBGeometry.distance(from: point, toSegment: $0.start, $0.end) < 1e-9 }
-        }
-
-        // Through-hole pads reach both layers.
-        for (index, trace) in traces.enumerated() {
-            for (point, set) in padSet where touches(trace, point) {
-                sets.union(traceSets[index], set)
-            }
-            for (otherIndex, other) in traces.enumerated() where otherIndex > index && other.layer == trace.layer {
-                let joined = trace.segments.contains { a in
-                    other.segments.contains { b in PCBGeometry.distance(between: a, and: b) < 1e-9 }
-                }
-                if joined {
-                    sets.union(traceSets[index], traceSets[otherIndex])
-                }
-            }
-        }
-        for via in document.pcbVias {
-            var joined: Int?
-            let touching = traces.indices.filter { touches(traces[$0], via.position) }.map { traceSets[$0] }
-                + (padSet[via.position].map { [$0] } ?? [])
-            for set in touching {
-                if let joined {
-                    sets.union(joined, set)
-                } else {
-                    joined = set
-                }
-            }
-        }
-        return padSet.mapValues { sets.find($0) }
     }
 }
