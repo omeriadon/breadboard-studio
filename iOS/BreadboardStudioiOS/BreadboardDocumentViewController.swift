@@ -71,9 +71,11 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private func configureLaunchOptions() {
         guard #available(iOS 18.0, *) else { return }
 
-        launchOptions.title = "Breadboard Studio"
+        // Clear the plain default title/subtitle so our custom-crafted hero lockup
+        // (app icon + gradient display title + SF Mono STUDIO badge + tagline) owns the hero space.
+        launchOptions.title = ""
         if #available(iOS 27.0, *) {
-            launchOptions.subtitle = "Interactive Circuit & PCB Lab"
+            launchOptions.subtitle = nil
         }
 
         launchOptions.browserViewController = browser
@@ -90,7 +92,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         backgroundConfig.customView = LaunchBlueprintBackgroundView()
         launchOptions.background = backgroundConfig
 
-        launchOptions.foregroundAccessoryView = LaunchHeroEmblemView()
+        launchOptions.foregroundAccessoryView = LaunchHeroLockupView()
     }
 
     private func observeThemePreference() {
