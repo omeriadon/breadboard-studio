@@ -236,7 +236,7 @@ struct UltrasonicSensorModel: ComponentSimulationModel {
 }
 
 struct TMP36Model: ComponentSimulationModel {
-    let modelID = "sensor_tmp36"
+    var modelID = "sensor_tmp36"
     private static let minimumSupply = 2.7
 
     func stamp(_ c: inout StampContext) {
@@ -256,7 +256,7 @@ struct TMP36Model: ComponentSimulationModel {
 
 /// Open-collector output with the module's pull-up resistor.
 struct HallSensorModel: ComponentSimulationModel {
-    let modelID = "sensor_hall"
+    var modelID = "sensor_hall"
     private static let minimumSupply = 3.0
 
     private func isSinking(_ c: StampContext) -> Bool {

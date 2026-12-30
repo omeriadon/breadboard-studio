@@ -30,6 +30,7 @@ public final class ComponentCatalog: @unchecked Sendable {
             register(pack: AnalogCommPack())
             register(pack: PowerInterfacePack())
             register(pack: ProElectronicsPack())
+            register(pack: ProMakerComponentPack())
         }
     }
 

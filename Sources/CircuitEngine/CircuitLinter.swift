@@ -143,7 +143,7 @@ public enum CircuitLinter {
     // MARK: - Output contention
 
     /// Outputs that only pull low (open collector or open drain) may safely share a net.
-    private static let openOutputModels: Set<String> = ["ic_lm339", "sensor_hall", "rotary_encoder"]
+    private static let openOutputModels: Set<String> = ["ic_lm339", "sensor_hall", "rotary_encoder", "hall_effect_sensor"]
 
     private struct Driver {
         var flat: FlatComponent
@@ -447,7 +447,7 @@ public enum CircuitLinter {
             return (1...4).filter { part.boolProperty("sw\($0)", default: $0 == 1) }.map { ("a\($0)", "b\($0)") }
         case "ammeter":
             return [("pos", "neg")]
-        case "polyfuse":
+        case "polyfuse", "fuse_ptc":
             return [("a", "b")]
         case "fuse":
             return part.boolProperty("blown", default: false) ? [] : [("a", "b")]
