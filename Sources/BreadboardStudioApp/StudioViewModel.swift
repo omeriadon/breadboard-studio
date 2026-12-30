@@ -74,6 +74,7 @@ public final class StudioViewModel: ObservableObject {
     public let history = CircuitHistory()
     public let settings: StudioSettings
     private let simulator = CircuitSimulator()
+    var analyzerController: CircuitAnalyzerWindowController?
     private var simulationTimer: Timer?
     private var settingsObserver: AnyCancellable?
     private var scopeHistory: [OscilloscopeSample] = []
@@ -96,7 +97,7 @@ public final class StudioViewModel: ObservableObject {
         self.document = initial
         self.simulationSpeed = settings.defaultSimulationSpeed
         applySettings()
-        snapshot = filtered(simulator.solveDC(document: initial))
+        snapshot = checked(simulator.solveDC(document: initial))
         updateHistoryFlags()
         // `objectWillChange` fires before the value lands, so apply on the next run loop turn.
         settingsObserver = settings.objectWillChange
@@ -234,7 +235,24 @@ public final class StudioViewModel: ObservableObject {
             }
         }
         next.oscilloscopeHistory = scopeHistory
-        snapshot = filtered(next)
+        snapshot = checked(next)
+    }
+
+    /// Adds the electrical rules checker's findings to the solver's, then applies the warning setting.
+    private func checked(_ solved: SimulationSnapshot) -> SimulationSnapshot {
+        var result = solved
+        let key = { (item: SimulationDiagnostic) in
+            "\(item.severity.rawValue)|\(item.message)|\(item.componentID?.uuidString ?? "")"
+        }
+        var seen = Set(result.diagnostics.map(key))
+        for diagnostic in CircuitLinter.lint(document: document, snapshot: solved, catalog: .shared) {
+            // The solver words board script mistakes without the checker's lead-in.
+            var solverForm = diagnostic
+            solverForm.message = solverForm.message.replacingOccurrences(of: " has a problem: ", with: ": ")
+            guard !seen.contains(key(solverForm)), seen.insert(key(diagnostic)).inserted else { continue }
+            result.diagnostics.append(diagnostic)
+        }
+        return filtered(result)
     }
 
     private func filtered(_ solved: SimulationSnapshot) -> SimulationSnapshot {
@@ -246,7 +264,7 @@ public final class StudioViewModel: ObservableObject {
         }
         // Matches the engine's overcurrent and burnout messages.
         result.diagnostics.removeAll { diagnostic in
-            ["exceeds its", "very high current", "is blown."].contains { diagnostic.message.contains($0) }
+            ["exceeds its", "very high current", "is blown.", "dissipates more than its"].contains { diagnostic.message.contains($0) }
         }
         return result
     }
@@ -263,7 +281,7 @@ public final class StudioViewModel: ObservableObject {
         } else {
             var solved = simulator.solveDC(document: document)
             solved.oscilloscopeHistory = scopeHistory
-            snapshot = filtered(solved)
+            snapshot = checked(solved)
         }
     }
 
@@ -315,7 +333,7 @@ public final class StudioViewModel: ObservableObject {
         guard !isSimulating || isPaused else { return }
         var solved = simulator.solveDC(document: document)
         solved.oscilloscopeHistory = scopeHistory
-        snapshot = filtered(solved)
+        snapshot = checked(solved)
     }
 
     // MARK: - Mutation Helpers & Undo/Redo

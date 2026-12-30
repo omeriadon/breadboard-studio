@@ -156,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             own("Reset Simulation", #selector(resetSimulation), "k", [.command, .shift]),
             .separator(),
             own("Benchtop Multimeter", #selector(toggleMultimeter), "m", [.command, .shift]),
+            own("Circuit Analyzer…", #selector(showAnalyzer), "a", [.command, .shift]),
         ])
 
         NSApp.windowsMenu = submenu("Window", [
@@ -183,6 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch item.action {
         case #selector(showSettings(_:)):
             return true
+        case #selector(showAnalyzer):
+            return NSApp.modalWindow == nil && windowController?.window?.attachedSheet == nil
         case #selector(performUndo):
             return focusedTextView?.undoManager?.canUndo ?? (studio && viewModel.canUndo)
         case #selector(performRedo):
@@ -281,5 +284,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func togglePause() { viewModel.togglePause() }
     @objc private func stepOnce() { viewModel.stepOnce() }
     @objc private func resetSimulation() { viewModel.resetSimulation() }
+    @objc private func showAnalyzer() { viewModel.showCircuitAnalyzer() }
     @objc private func toggleMultimeter() { viewModel.setMultimeterVisible(!viewModel.showMultimeter) }
 }

@@ -4,10 +4,15 @@ import CircuitCanvas
 /// Lets a focused canvas or text view keep its bare-letter keys (R rotates the part being
 /// placed) instead of the menu claiming them first.
 final class StudioWindow: NSWindow {
+    /// A canvas that ignores the key sends it back up to the window, which must not forward it again.
+    private var isForwardingKey = false
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control])
-        if event.type == .keyDown, flags.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "r",
+        if !isForwardingKey, event.type == .keyDown, flags.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "r",
            let responder = firstResponder, responder is CircuitCanvasNSView || responder is NSTextView {
+            isForwardingKey = true
+            defer { isForwardingKey = false }
             responder.keyDown(with: event)
             return true
         }

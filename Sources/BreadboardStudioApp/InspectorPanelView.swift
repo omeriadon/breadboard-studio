@@ -304,9 +304,24 @@ final class InspectorPanelView: FlippedView {
             ) {
                 set(.string($0), undo: false)
             }
-            // The row keeps the delegate alive for as long as its update closure does.
-            form.row(spec.label, [editor.scroll], top: true)
-            form.onUpdate { editor.refresh(text()) }
+            form.add(UI.label(spec.label, color: .secondaryLabelColor))
+            form.add(editor.scroll)
+            let problems = UI.wrapping("", color: .systemOrange)
+            problems.isSelectable = true
+            form.add(problems)
+            var checked: String?
+            // This closure also keeps the editor's delegate alive.
+            form.onUpdate {
+                editor.refresh(text())
+                let source = text()
+                guard source != checked,
+                      let component = viewModel.document.component(id: componentID),
+                      let descriptor = viewModel.document.descriptor(for: component.typeID) else { return }
+                checked = source
+                let found = BoardScriptEngine.problems(in: source, descriptor: descriptor)
+                problems.stringValue = found.map { "⚠ \($0)" }.joined(separator: "\n")
+                problems.isHidden = found.isEmpty
+            }
         }
     }
 
@@ -548,6 +563,10 @@ final class InspectorPanelView: FlippedView {
             form.value("Solver") { viewModel.snapshot.isConverged ? "● Converged" : "○ Approximated" }
         }
 
+        form.section("Analysis") {
+            form.buttonRow([form.button("Circuit Analyzer…", symbol: "chart.xyaxis.line") { viewModel.showCircuitAnalyzer() }])
+        }
+
         form.section("Export") {
             form.buttonRow([form.button("View BOM & SPICE Netlist…") { viewModel.showEngineering(.bom) }])
             form.buttonRow([
@@ -595,9 +614,17 @@ private final class NotesView: NSObject, NSTextViewDelegate {
         textView?.isRichText = false
         textView?.delegate = self
         textView?.setAccessibilityLabel(accessibilityLabel)
+        if isMonospaced {
+            // Code is not prose: no autocorrection or typographic substitutions.
+            textView?.isAutomaticQuoteSubstitutionEnabled = false
+            textView?.isAutomaticDashSubstitutionEnabled = false
+            textView?.isAutomaticSpellingCorrectionEnabled = false
+            textView?.isAutomaticTextReplacementEnabled = false
+            textView?.isContinuousSpellCheckingEnabled = false
+        }
         scroll.borderType = .bezelBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.heightAnchor.constraint(equalToConstant: 60).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: isMonospaced ? 140 : 60).isActive = true
         scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
     }
 

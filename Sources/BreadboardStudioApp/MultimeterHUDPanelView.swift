@@ -57,7 +57,7 @@ final class MultimeterHUDPanelView: FlippedView {
             viewModel?.setMultimeterVisible(false)
         }
         let header = UI.stack([
-            UI.image("gauge.with.dots.needle.67percent", size: 12, color: .labelColor),
+            UI.image(StudioTheme.multimeterSymbol, size: 12, color: .labelColor),
             UI.label("Multimeter", size: 12, weight: .semibold), UI.spacer(), close,
         ], spacing: 6)
 

@@ -116,9 +116,9 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             menuItem.image = StudioTheme.swatch(settings.wireColor)
             item = menuItem
         case .multimeter:
-            item = button(identifier, "Multimeter", "gauge.with.dots.needle.67percent", "Benchtop Multimeter (⇧⌘M)", #selector(toggleMeter))
+            item = button(identifier, "Multimeter", StudioTheme.multimeterSymbol, "Benchtop Multimeter (⇧⌘M)", #selector(toggleMeter))
         case .scope:
-            item = button(identifier, "Oscilloscope", "waveform.path.ecg", "Oscilloscope & Diagnostics (⌘3)", #selector(toggleScope))
+            item = button(identifier, "Oscilloscope", StudioTheme.oscilloscopeSymbol, "Oscilloscope & Diagnostics (⌘3)", #selector(toggleScope))
         case .palette:
             item = button(identifier, "Commands", "command", "Command Palette (⌘K)", #selector(togglePalette))
         case .zoom:

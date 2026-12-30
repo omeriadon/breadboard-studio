@@ -216,11 +216,14 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
         let viewModel = viewModel
         var commands = [
             action("Toggle Simulate Mode", "play.circle", "⌘P", keywords: "run edit") { viewModel.toggleSimulation() },
-            action("Open Benchtop Multimeter", "gauge.with.dots.needle.67percent", "⇧⌘M", keywords: "probe voltmeter ohm") {
+            action("Open Benchtop Multimeter", StudioTheme.multimeterSymbol, "⇧⌘M", keywords: "probe voltmeter ohm") {
                 viewModel.setMultimeterVisible(true)
             },
+            action("Circuit Analyzer…", "chart.xyaxis.line", "⇧⌘A", keywords: "dc sweep bode frequency truth table") {
+                viewModel.showCircuitAnalyzer()
+            },
             action("Zoom to Fit", "arrow.up.left.and.arrow.down.right", "⌘9") { viewModel.zoomToFit() },
-            action("Toggle Oscilloscope", "waveform.path.ecg", "⌘3", keywords: "scope diagnostics") {
+            action("Toggle Oscilloscope", StudioTheme.oscilloscopeSymbol, "⌘3", keywords: "scope diagnostics") {
                 viewModel.showOscilloscopeDrawer.toggle()
             },
             action("View Bill of Materials", "list.bullet.rectangle", keywords: "bom parts csv markdown viewer") {
@@ -259,7 +262,7 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
     private var boardCommands: [PaletteCommand] {
         let viewModel = viewModel
         return BreadboardKind.allCases.map { kind in
-            PaletteCommand(title: kind.displayName, category: "Breadboard", symbol: "rectangle.grid.3x2", keywords: kind.shortName) {
+            PaletteCommand(title: kind.displayName, category: "Breadboard", symbol: StudioTheme.breadboardSymbol, keywords: kind.shortName) {
                 viewModel.canvasController.beginInteractiveBreadboardPlacement(kind: kind)
             }
         }

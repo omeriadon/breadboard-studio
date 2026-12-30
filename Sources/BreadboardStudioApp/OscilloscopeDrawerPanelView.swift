@@ -68,7 +68,7 @@ final class OscilloscopeDrawerPanelView: FlippedView, NSTableViewDataSource, NST
             viewModel?.addComponent(typeID: "oscilloscope_probe")
         }
         let empty = UI.stack([
-            UI.image("waveform.path.ecg", size: 26),
+            UI.image(StudioTheme.oscilloscopeSymbol, size: 26),
             fullWidthLabel("No oscilloscope probes placed yet", size: 13, weight: .semibold),
             fullWidthLabel("Add an Oscilloscope Probe and wire it to any node to plot live waveforms.", size: 11.5, color: .secondaryLabelColor),
             add,
