@@ -26,12 +26,12 @@ final class SidebarContainerView: NSView {
         strip.setContentHuggingPriority(.init(1), for: .horizontal)
         strip.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let fill = [
-            strip.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
-            strip.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
+            strip.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: StudioMetrics.panelHorizontal),
+            strip.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -StudioMetrics.panelHorizontal),
         ]
         fill.forEach { $0.priority = .defaultLow }
         NSLayoutConstraint.activate(fill + [
-            strip.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
+            strip.topAnchor.constraint(equalTo: content.topAnchor, constant: StudioMetrics.spaceMD),
             strip.centerXAnchor.constraint(equalTo: content.centerXAnchor),
         ])
 
@@ -41,7 +41,7 @@ final class SidebarContainerView: NSView {
             holder.isHidden = index != 0
             content.addSubview(holder)
             NSLayoutConstraint.activate([
-                holder.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: 6),
+                holder.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: StudioMetrics.spaceSM),
                 holder.leadingAnchor.constraint(equalTo: content.leadingAnchor),
                 holder.trailingAnchor.constraint(equalTo: content.trailingAnchor),
                 holder.bottomAnchor.constraint(equalTo: content.bottomAnchor),
@@ -103,10 +103,8 @@ private final class SidebarTabStrip: NSSegmentedControl {
         if #available(macOS 27.0, *) {
             role = .tabs
         }
-        let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
         for (index, tab) in tabs.enumerated() {
-            let image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)?
-                .withSymbolConfiguration(configuration)
+            let image = StudioTheme.symbol(tab.symbol, size: 13, weight: .medium, description: tab.title)
             setImage(image, forSegment: index)
             setToolTip(tab.title, forSegment: index)
         }

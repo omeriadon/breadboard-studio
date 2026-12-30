@@ -10,7 +10,7 @@
 ![Liquid Glass on macOS 26+](https://img.shields.io/badge/Liquid%20Glass-macOS%2026%2B-0A84FF)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![Pure AppKit](https://img.shields.io/badge/UI-Pure%20AppKit-5856D6)
-![273 tests](https://img.shields.io/badge/tests-273-34C759)
+![285 tests](https://img.shields.io/badge/tests-285-34C759)
 
 </div>
 
@@ -42,13 +42,20 @@ open "build/Breadboard Studio.app"
 
 ## Documentation
 
-Full documentation lives on the [Breadboard Studio Wiki](https://github.com/omeriadon/breadboard-studio/wiki).
+Full documentation and support guides live on the [Breadboard Studio Wiki](https://github.com/omeriadon/breadboard-studio/wiki).
 
 | Page | What's inside |
 | --- | --- |
-| [Getting started](https://github.com/omeriadon/breadboard-studio/wiki/Getting-Started) | Building, bundling, Quick Look, Welcome window, tabs, tour |
-| [Components and breadboards](https://github.com/omeriadon/breadboard-studio/wiki/Components-and-Breadboards) | All 100 parts, board sizes, rendering styles, labels |
-| [Simulation and analysis](https://github.com/omeriadon/breadboard-studio/wiki/Simulation-and-Analysis) | Solver, instruments, analyzer, rules check, board scripts |
-| [MCP and AI](https://github.com/omeriadon/breadboard-studio/wiki/MCP-and-AI) | MCP setup and tools, the AI sidebar |
-| [Shortcuts](https://github.com/omeriadon/breadboard-studio/wiki/Shortcuts) | Keyboard reference and canvas gestures |
-| [Architecture and custom components](https://github.com/omeriadon/breadboard-studio/wiki/Architecture-and-Custom-Components) | Package layout and adding parts in Swift |
+| [Getting Started](https://github.com/omeriadon/breadboard-studio/wiki/Getting-Started) | Building (Xcode 27.3 / Swift 6.4), bundling `.app`, Quick Look, Welcome window, tabs, Guided Tour, Settings |
+| [Canvas & Workflows](https://github.com/omeriadon/breadboard-studio/wiki/Canvas-and-Workflows) | Select/Wire/Pan tools, detachable wire endpoints, T-junctions, custom breadboards (4–100 cols), labels, themes, haptics |
+| [Component Reference](https://github.com/omeriadon/breadboard-studio/wiki/Component-Reference) | Complete categorized reference of all **100 built-in parts** (IDs, pins, properties, simulation notes) |
+| [Simulation Engine (SPICE v2)](https://github.com/omeriadon/breadboard-studio/wiki/Simulation-Engine) | MNA solver, Shockley diodes, Ebers-Moll BJTs, Level-1 MOSFETs, transformers, adaptive substepping, fault physics |
+| [Instruments & Analysis](https://github.com/omeriadon/breadboard-studio/wiki/Instruments-and-Analysis) | Multimeter (`⇧⌘M`), Oscilloscope (`⌘3`), DC Sweep, AC Bode Plot, Radix-2 FFT, Truth Tables, all ERC rules |
+| [Board Scripting Guide](https://github.com/omeriadon/breadboard-studio/wiki/Board-Scripting-Guide) | Scripting Raspberry Pi 4, Pico, Arduino Uno, and ESP32 — presets, 490 Hz PWM, syntax, and examples |
+| [PCB Layout & Gerber Export](https://github.com/omeriadon/breadboard-studio/wiki/PCB-Layout-and-Gerber-Export) | Two-layer copper PCB models, vias, ground planes, PCB DRC checks, RS-274X Gerbers, Excellon drill, layered SVG |
+| [SPICE & Engineering Export](https://github.com/omeriadon/breadboard-studio/wiki/SPICE-and-Engineering-Export) | Importing & exporting `.cir` SPICE netlists, Markdown/CSV BOM, and high-res PNG, PDF, and SVG export |
+| [MCP & AI](https://github.com/omeriadon/breadboard-studio/wiki/MCP-and-AI) | Built-in CLI-subscription AI sidebar (Claude Code, Codex, Antigravity, Ollama) and all 12 `BreadboardStudioMCP` tools |
+| [Tutorials & Projects](https://github.com/omeriadon/breadboard-studio/wiki/Tutorials-and-Projects) | 5 hands-on projects: LED + Resistor, NPN Switch, RC Filter + Bode Plot, 555 Timer Blinker, Scripted Pico PWM |
+| [Keyboard Shortcuts](https://github.com/omeriadon/breadboard-studio/wiki/Keyboard-Shortcuts) | Complete macOS keyboard shortcut and trackpad/mouse gesture cheat sheet |
+| [Troubleshooting & Support](https://github.com/omeriadon/breadboard-studio/wiki/Troubleshooting-and-Support) | FAQ, fixing ERC/convergence errors, Quick Look cache reset, CLI auth renewal, macOS 14–27 notes |
+| [Architecture & Contributing](https://github.com/omeriadon/breadboard-studio/wiki/Architecture-and-Contributing) | SwiftPM package layout, Swift 6 concurrency, pure AppKit rules, 285-test suite, and adding custom components |

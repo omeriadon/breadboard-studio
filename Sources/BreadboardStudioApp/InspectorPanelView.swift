@@ -30,8 +30,8 @@ final class InspectorPanelView: FlippedView {
         let titles = UI.stack([titleLabel, subtitleLabel], .vertical, spacing: 1)
         titles.setContentHuggingPriority(.init(1), for: .horizontal)
         actions.setHuggingPriority(.required, for: .horizontal)
-        let header = UI.stack([titles, UI.spacer(), actions], insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 8))
-        header.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        let header = UI.stack([titles, UI.spacer(), actions], insets: NSEdgeInsets(top: 0, left: StudioMetrics.panelHorizontal, bottom: 0, right: StudioMetrics.spaceMD))
+        header.heightAnchor.constraint(equalToConstant: StudioMetrics.panelHeaderHeight).isActive = true
 
         scroll = UI.scroll(body_)
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
@@ -733,13 +733,10 @@ private final class InspectorGridForm {
 
         var views: [NSView] = []
         if let title {
-            let heading = UI.label(title, weight: .bold)
-            var items: [NSView] = [heading, UI.spacer()]
-            if let detail { items.append(UI.label(detail, color: .secondaryLabelColor, digits: true)) }
-            views.append(UI.stack(items))
+            views.append(UI.sectionHeader(title, detail: detail))
         }
         if grid.numberOfRows > 0 { views.append(grid) }
-        sections.append(UI.column(views, spacing: 8, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)))
+        sections.append(UI.column(views, spacing: StudioMetrics.spaceMD, insets: StudioMetrics.sectionInsets))
     }
 
     /// A trailing-aligned label beside its control. Views without a text baseline pass
@@ -867,9 +864,9 @@ private final class NotesView: NSObject, NSTextViewDelegate {
         let box = NSBox()
         box.boxType = .custom
         box.titlePosition = .noTitle
-        box.cornerRadius = 6
-        box.borderWidth = 1
-        box.borderColor = .separatorColor
+        box.cornerRadius = StudioMetrics.controlRadius
+        box.borderWidth = StudioMetrics.hairlineWidth
+        box.borderColor = StudioMetrics.cardStrokeColor
         box.fillColor = .textBackgroundColor
         box.contentViewMargins = .zero
 

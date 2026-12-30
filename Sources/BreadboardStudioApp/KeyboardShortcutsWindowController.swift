@@ -18,10 +18,11 @@ final class KeyboardShortcutsWindowController: NSWindowController {
         var views: [NSView] = []
         func add(_ title: String, _ rows: [(String, String)]) {
             guard !rows.isEmpty else { return }
-            views.append(UI.label(title, size: 13, weight: .semibold))
+            if !views.isEmpty { views.append(UI.divider()) }
+            views.append(UI.sectionHeader(title))
             views += rows.map { name, keys in
-                UI.stack([UI.label(name, size: 12), UI.spacer(),
-                          UI.label(keys, size: 12, color: .secondaryLabelColor, mono: true)])
+                UI.stack([UI.label(name, size: StudioMetrics.bodySize), UI.spacer(),
+                          UI.label(keys, size: StudioMetrics.bodySize, color: .secondaryLabelColor, mono: true)])
             }
         }
         for top in menu.items {
@@ -31,7 +32,7 @@ final class KeyboardShortcutsWindowController: NSWindowController {
         add("Canvas", [("Select Tool", "V"), ("Wire Tool", "W"), ("Pan Tool", "H")])
 
         let content = FlippedView()
-        UI.pin(UI.scroll(UI.column(views, spacing: 6, insets: NSEdgeInsets(top: 14, left: 18, bottom: 18, right: 18))),
+        UI.pin(UI.scroll(UI.column(views, spacing: StudioMetrics.spaceSM, insets: StudioMetrics.sheetInsets)),
                to: content)
         window.contentView = content
         window.center()

@@ -132,7 +132,7 @@ final class EngineeringExportSheetController: StudioSheetController, NSTableView
         let top = UI.stack([UI.spacer(), tabs, UI.spacer()])
         top.distribution = .equalCentering
         install(UI.column([top, content, UI.stack([bomFooter, spiceFooter, UI.spacer(), done])],
-                          spacing: 10, insets: NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)))
+                          spacing: StudioMetrics.spaceLG, insets: StudioMetrics.sheetInsets))
     }
 
     private func copyButton(_ title: String, text: @escaping () -> String) -> ActionButton {

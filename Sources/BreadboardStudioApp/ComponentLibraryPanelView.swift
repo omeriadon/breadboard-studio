@@ -38,16 +38,20 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         search.sendsSearchStringImmediately = true
         search.setAccessibilityLabel("Search components")
 
-        let title = UI.label("Components", size: 13, weight: .semibold)
-        let header = UI.stack([headerIcon, title, UI.spacer(), countLabel], spacing: 8)
+        let title = UI.label("Components", size: StudioMetrics.panelTitleSize, weight: .semibold)
+        let header = UI.stack([headerIcon, title, UI.spacer(), countLabel], spacing: StudioMetrics.spaceMD)
 
         templatesButton = ActionButton("Starter Templates…", symbol: "sparkles.rectangle.stack.fill") { [weak viewModel] in
             viewModel?.showTemplatesSheet = true
         }
-        templatesButton.controlSize = .large
+        templatesButton.controlSize = .regular
 
-        let top = UI.column([header, search], spacing: 10, insets: NSEdgeInsets(top: 12, left: 12, bottom: 10, right: 12))
-        let footer = UI.column([templatesButton], insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
+        let top = UI.column([header, search], spacing: StudioMetrics.spaceMD,
+                            insets: NSEdgeInsets(top: StudioMetrics.panelVertical, left: StudioMetrics.panelHorizontal,
+                                                 bottom: StudioMetrics.panelVertical, right: StudioMetrics.panelHorizontal))
+        let footer = UI.column([templatesButton],
+                               insets: NSEdgeInsets(top: StudioMetrics.spaceMD, left: StudioMetrics.panelHorizontal,
+                                                    bottom: StudioMetrics.panelVertical, right: StudioMetrics.panelHorizontal))
         let scroll = UI.scroll(list)
 
         UI.pin(UI.column([top, UI.divider(), scroll, UI.divider(), footer], spacing: 0), to: self)
@@ -76,8 +80,15 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         templatesButton.bezelColor = StudioTheme.accent
         countLabel.stringValue = "\(ComponentCatalog.shared.allDescriptors.count + custom.count)"
 
-        let key = [query, collapsed.sorted().joined(separator: ","), StudioTheme.accent.description]
-            .joined(separator: "|") + custom.map { "\($0.typeID)\($0.displayName)" }.joined()
+        let favorites = viewModel.favoriteComponentIDs
+        let recents = viewModel.recentComponentIDs
+        let key = [
+            query,
+            collapsed.sorted().joined(separator: ","),
+            StudioTheme.accent.description,
+            favorites.joined(separator: ","),
+            recents.joined(separator: ","),
+        ].joined(separator: "|") + custom.map { "\($0.typeID)\($0.displayName)" }.joined()
         guard key != builtKey else { return }
         builtKey = key
         rebuild(custom: custom)
@@ -91,6 +102,29 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
             query.isEmpty || fields.contains { $0.lowercased().contains(query) }
         }
 
+        // Favorites & Recent strip at the top (hidden when empty and when searching).
+        if query.isEmpty {
+            let customByID = Dictionary(uniqueKeysWithValues: custom.map { ($0.typeID, $0) })
+            func resolve(_ typeID: String) -> ComponentDescriptor? {
+                ComponentCatalog.shared.descriptor(for: typeID) ?? customByID[typeID]
+            }
+            var seen = Set<String>()
+            var quickItems: [LibraryItem] = []
+            for id in viewModel.favoriteComponentIDs {
+                if seen.insert(id).inserted, let desc = resolve(id) {
+                    quickItems.append(.component(desc))
+                }
+            }
+            for id in viewModel.recentComponentIDs {
+                if seen.insert(id).inserted, let desc = resolve(id) {
+                    quickItems.append(.component(desc))
+                }
+            }
+            if !quickItems.isEmpty {
+                section("favorites_recent", "Favorites & Recent", quickItems)
+            }
+        }
+
         let boards = BreadboardKind.allCases.filter {
             $0 != .custom && matches([$0.displayName, $0.shortName, "breadboard", "protoboard"])
         }
@@ -99,9 +133,11 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
             let custom = ActionButton("Custom Breadboard…", symbol: "plus") { [weak viewModel] in
                 viewModel?.showCustomBreadboardSheet = true
             }
+            custom.controlSize = .small
             custom.bezelColor = nil
             custom.contentTintColor = .labelColor
-            add(custom)
+            let holder = UI.column([custom], insets: NSEdgeInsets(top: StudioMetrics.spaceXS, left: StudioMetrics.spaceXS, bottom: StudioMetrics.spaceXS, right: StudioMetrics.spaceXS))
+            add(holder)
         }
 
         for category in categories {
@@ -145,7 +181,9 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
             add(UI.wrapping(emptyNote, size: 11))
         }
         for item in items {
-            add(LibraryRowView(item: item, viewModel: viewModel))
+            add(LibraryRowView(item: item, viewModel: viewModel) { [weak self] in
+                self?.update()
+            })
         }
     }
 }
@@ -205,10 +243,10 @@ private final class SectionHeaderView: HoverRowView {
         chevron.widthAnchor.constraint(equalToConstant: 10).isActive = true
         let row = UI.stack([
             chevron,
-            UI.label(title, size: 11, weight: .semibold, color: .secondaryLabelColor),
+            UI.label(title, size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor),
             UI.spacer(),
-            UI.label("\(count)", size: 10, color: .tertiaryLabelColor, mono: true),
-        ], spacing: 6)
+            UI.label("\(count)", size: StudioMetrics.captionSize, color: .tertiaryLabelColor, mono: true),
+        ], spacing: StudioMetrics.spaceSM)
         let content = divided
             ? UI.column([UI.divider(), row], spacing: 7, insets: NSEdgeInsets(top: 7, left: 0, bottom: 0, right: 0))
             : row
@@ -254,31 +292,39 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
     private let item: LibraryItem
     private weak var viewModel: StudioViewModel?
     private let plus = UI.image("plus.circle.fill", size: 12)
+    private var starButton: ActionButton?
+    private var isFavorite = false
     private var downPoint: NSPoint?
     private var dragging = false
 
     override var isHovered: Bool {
-        didSet { plus.alphaValue = isHovered ? 1 : 0 }
+        didSet {
+            plus.alphaValue = isHovered ? 1 : 0
+            updateStarAppearance()
+        }
     }
 
-    init(item: LibraryItem, viewModel: StudioViewModel) {
+    init(item: LibraryItem, viewModel: StudioViewModel, onFavoritesChanged: (() -> Void)? = nil) {
         self.item = item
         self.viewModel = viewModel
         super.init(frame: .zero)
 
         let title: String, subtitle: String, help: String
         let subject: SchematicThumbnailRenderer.Subject
+        let componentTypeID: String?
         switch item {
         case .breadboard(let kind):
             title = kind.shortName
             subtitle = "\(kind.spec.holes.count) tie-points · \(kind.spec.columns) columns"
             subject = .breadboard(kind)
             help = kind.displayName
+            componentTypeID = nil
         case .component(let descriptor):
             title = descriptor.displayName
             subtitle = Self.hint(for: descriptor)
             subject = .component(typeID: descriptor.typeID, kind: descriptor.symbolKind)
             help = "\(descriptor.displayName) — \(descriptor.summary)"
+            componentTypeID = descriptor.typeID
         }
 
         let titleLabel = UI.label(title, size: 12, weight: .bold)
@@ -294,11 +340,44 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
         plus.contentTintColor = .secondaryLabelColor
         plus.alphaValue = 0
         let thumbnail = SchematicThumbnailView(subject: subject)
-        UI.pin(UI.stack([thumbnail, text, plus], spacing: 9), to: self, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 6))
+
+        var rowViews: [NSView] = [thumbnail, text]
+        if let typeID = componentTypeID {
+            isFavorite = viewModel.isFavoriteComponent(typeID)
+            let star = ActionButton("", symbol: nil) { [weak self, weak viewModel] in
+                guard let self, let viewModel else { return }
+                self.isFavorite = viewModel.toggleFavoriteComponent(typeID)
+                self.updateStarAppearance()
+                onFavoritesChanged?()
+            }
+            star.isBordered = false
+            star.imagePosition = .imageOnly
+            star.setButtonType(.momentaryChange)
+            star.translatesAutoresizingMaskIntoConstraints = false
+            star.widthAnchor.constraint(equalToConstant: 18).isActive = true
+            star.heightAnchor.constraint(equalToConstant: 18).isActive = true
+            starButton = star
+            updateStarAppearance()
+            rowViews.append(star)
+        }
+        rowViews.append(plus)
+
+        UI.pin(UI.stack(rowViews, spacing: 6), to: self, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 6))
 
         toolTip = "\(help)\nClick or drag onto the canvas."
         setAccessibilityLabel("Add \(title)")
         onClick = { [weak self] in self?.place() }
+    }
+
+    private func updateStarAppearance() {
+        guard let star = starButton else { return }
+        let symbolName = isFavorite ? "star.fill" : "star"
+        let label = isFavorite ? "Remove from Favorites" : "Add to Favorites"
+        star.image = StudioTheme.symbol(symbolName, size: 11, weight: .medium, description: label)
+        star.contentTintColor = isFavorite ? .systemYellow : .secondaryLabelColor
+        star.alphaValue = isFavorite ? 1.0 : (isHovered ? 0.7 : 0.0)
+        star.toolTip = label
+        star.setAccessibilityLabel(label)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }

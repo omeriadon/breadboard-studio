@@ -30,6 +30,11 @@ public enum ComponentAlignment: String, CaseIterable, Identifiable {
     }
 }
 
+public enum CommandPaletteMode: Equatable, Sendable {
+    case all
+    case addComponent
+}
+
 public enum EngineeringTab: String, CaseIterable, Identifiable {
     case bom = "Bill of Materials"
     case spice = "SPICE Netlist (.cir)"
@@ -161,8 +166,23 @@ extension StudioViewModel {
             closeCommandPalette()
         } else if !isSheetPresented {
             responderBeforePalette = NSApp.keyWindow?.firstResponder
+            commandPaletteMode = .all
             showCommandPalette = true
         }
+    }
+
+    /// Opens the Command Palette pre-filtered to Add Component for instant KiCad-style placement (`A`).
+    public func openAddComponentPalette() {
+        if showCommandPalette && commandPaletteMode == .addComponent {
+            closeCommandPalette()
+            return
+        }
+        guard !isSheetPresented else { return }
+        if !showCommandPalette {
+            responderBeforePalette = NSApp.keyWindow?.firstResponder
+        }
+        commandPaletteMode = .addComponent
+        showCommandPalette = true
     }
 
     /// Closes the palette and hands keyboard focus back, so the canvas keeps its Delete key.

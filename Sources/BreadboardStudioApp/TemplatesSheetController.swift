@@ -89,10 +89,10 @@ final class TemplatesSheetController: StudioSheetController {
         ], spacing: 4)
         text.setContentHuggingPriority(.init(1), for: .horizontal)
 
-        let box = BoxView(fill: NSColor.labelColor.withAlphaComponent(0.04),
-                          stroke: NSColor.labelColor.withAlphaComponent(0.1), radius: StudioTheme.cardRadius)
+        let box = BoxView(fill: StudioMetrics.cardFillColor,
+                          stroke: StudioMetrics.cardStrokeColor, radius: StudioMetrics.cardRadius)
         UI.pin(UI.stack([text, button], spacing: 14), to: box,
-               insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
+               insets: StudioMetrics.cardInsets)
         return box
     }
 }
@@ -142,8 +142,8 @@ private final class TemplateCardView: HoverRowView {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: StudioTheme.cardRadius, yRadius: StudioTheme.cardRadius)
         NSColor.controlBackgroundColor.setFill()
         path.fill()
-        (isHovered ? StudioTheme.accent : NSColor.labelColor.withAlphaComponent(0.1)).setStroke()
-        path.lineWidth = isHovered ? 1.8 : 1
+        (isHovered ? StudioTheme.accent : StudioMetrics.cardStrokeColor).setStroke()
+        path.lineWidth = isHovered ? 1.8 : StudioMetrics.hairlineWidth
         path.stroke()
     }
 }

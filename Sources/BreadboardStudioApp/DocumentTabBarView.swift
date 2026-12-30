@@ -174,8 +174,8 @@ private final class DocumentTabView: FlippedView {
         if isSelected {
             NSColor.labelColor.withAlphaComponent(0.08).setFill()
             path.fill()
-            NSColor.separatorColor.setStroke()
-            path.lineWidth = 1
+            StudioMetrics.hairlineColor.setStroke()
+            path.lineWidth = StudioMetrics.hairlineWidth
             path.stroke()
             StudioTheme.accent.setFill()
             NSBezierPath(roundedRect: NSRect(x: 10, y: bounds.height - 2.5, width: max(0, bounds.width - 20), height: 2),

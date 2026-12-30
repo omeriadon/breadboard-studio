@@ -489,10 +489,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return submenu("Circuit", [
             setting("Allow Free-Form Placement", \.allowFreeFormPlacement),
             .separator(),
+            studio("Quick Add Component…", "a", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
+                viewModel.openAddComponentPalette()
+            },
             submenu("Add Breadboard", boardItems),
             submenu("Add Component", partItems),
             studio("Add Label", "t", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
                 viewModel.addLabel()
+            },
+            studio("Quick Edit Value…", "e", [], when: { [unowned self] in
+                focusedTextView == nil && viewModel.primaryEditableProperty != nil
+            }) { [unowned self] in
+                viewModel.requestInlineValueEdit()
             },
             .separator(),
             studio("Rotate Clockwise", "r", [], when: rotatable) { [unowned self] in

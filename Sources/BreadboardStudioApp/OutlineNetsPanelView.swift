@@ -109,19 +109,19 @@ final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableVie
             addSubview(view)
         }
         NSLayoutConstraint.activate([
-            sectionControl.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            sectionControl.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            sectionControl.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            search.topAnchor.constraint(equalTo: sectionControl.bottomAnchor, constant: 6),
+            sectionControl.topAnchor.constraint(equalTo: topAnchor, constant: StudioMetrics.panelVertical),
+            sectionControl.leadingAnchor.constraint(equalTo: leadingAnchor, constant: StudioMetrics.panelHorizontal),
+            sectionControl.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -StudioMetrics.panelHorizontal),
+            search.topAnchor.constraint(equalTo: sectionControl.bottomAnchor, constant: StudioMetrics.spaceMD),
             search.leadingAnchor.constraint(equalTo: sectionControl.leadingAnchor),
             search.trailingAnchor.constraint(equalTo: sectionControl.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 6),
+            scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: StudioMetrics.spaceSM),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             empty.topAnchor.constraint(equalTo: scroll.topAnchor, constant: 28),
-            empty.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            empty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            empty.leadingAnchor.constraint(equalTo: leadingAnchor, constant: StudioMetrics.spaceXL),
+            empty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -StudioMetrics.spaceXL),
         ])
         rebuild()
     }
@@ -327,9 +327,7 @@ final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableVie
         let content: NSStackView
 
         if item.isHeader {
-            let title = UI.label(item.title.uppercased(), size: 10, weight: .semibold, color: .secondaryLabelColor)
-            let count = UI.label(item.trailing, size: 10, color: .tertiaryLabelColor, digits: true)
-            content = UI.stack([title, UI.spacer(), count], spacing: 6)
+            content = UI.sectionHeader(item.title, detail: item.trailing)
         } else {
             let icon = UI.image(item.symbol, size: 12)
             icon.widthAnchor.constraint(equalToConstant: 18).isActive = true

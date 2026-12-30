@@ -27,7 +27,6 @@ final class GuidedTourController: NSWindowController {
     private static let iconSize: CGFloat = 44
     private static let iconSpacing: CGFloat = 14
     private static let textWidth = width - 2 * margin - iconSize - iconSpacing
-    private static let xcodeBlue = NSColor(srgbRed: 0, green: 122 / 255, blue: 1, alpha: 1)
 
     private let steps: [TourStep] = [
         TourStep(
@@ -112,7 +111,7 @@ final class GuidedTourController: NSWindowController {
         skip = ActionButton("Skip") { [weak self] in self?.end() }
         back = ActionButton("Back") { [weak self] in self?.move(-1) }
         next = ActionButton("Next") { [weak self] in self?.move(1) }
-        next.bezelColor = Self.xcodeBlue
+        next.bezelColor = StudioTheme.accent
 
         titleLabel.font = .systemFont(ofSize: 15, weight: .bold)
         for label in [titleLabel, bodyLabel] {
@@ -153,7 +152,7 @@ final class GuidedTourController: NSWindowController {
             column.widthAnchor.constraint(equalToConstant: Self.width),
         ])
 
-        window?.contentView = StudioTheme.glass(content, radius: 12)
+        window?.contentView = StudioTheme.glass(content, radius: StudioMetrics.panelRadius)
     }
 
     /// Resizes the panel to the current step's text, keeping its bottom edge in place.

@@ -239,6 +239,17 @@ public final class CircuitCanvasNSView: NSView {
     private var animationTimer: Timer?
     private var lastTickTime: CFTimeInterval = CACurrentMediaTime()
 
+    // Cached repeating grid tile (single tile image blitted via CGContext.draw(..., byTiling: true))
+    private struct GridTileKey: Equatable {
+        let style: CanvasGridStyle
+        let interval: Int
+        let zoomCenti: Int
+        let backingScaleCenti: Int
+        let themePreset: CanvasThemePreset
+        let isDark: Bool
+    }
+    private var cachedGridTile: (key: GridTileKey, image: CGImage)?
+
     // MARK: - Init & Lifecycle
 
     public override init(frame frameRect: NSRect) {
@@ -1022,6 +1033,174 @@ public final class CircuitCanvasNSView: NSView {
         ctx.restoreGState()
     }
 
+    private func gridTileImage(
+        style: CanvasGridStyle,
+        interval: Int,
+        pitch: CGFloat,
+        theme: CanvasTheme,
+        backingScale: CGFloat
+    ) -> CGImage? {
+        let tileWorld = CGFloat(interval) * pitch
+        let rawPx = tileWorld * zoom * backingScale
+        guard rawPx >= 8 && rawPx <= 1024 else { return nil }
+
+        let key = GridTileKey(
+            style: style,
+            interval: interval,
+            zoomCenti: Int((zoom * 100.0).rounded()),
+            backingScaleCenti: Int((backingScale * 100.0).rounded()),
+            themePreset: theme.themePreset,
+            isDark: theme.isDark
+        )
+        if let cached = cachedGridTile, cached.key == key {
+            return cached.image
+        }
+
+        let pixelDim = max(8, Int(rawPx.rounded()))
+        guard let tileCtx = CGContext(
+            data: nil,
+            width: pixelDim,
+            height: pixelDim,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        let scale = CGFloat(pixelDim) / tileWorld
+        tileCtx.setShouldAntialias(true)
+        tileCtx.setAllowsAntialiasing(true)
+        tileCtx.scaleBy(x: scale, y: scale)
+
+        switch style {
+        case .hidden:
+            return nil
+
+        case .blueprintLines:
+            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.30) / 0.35))
+            if minorAlpha > 0.04 && interval > 1 {
+                let minorPath = CGMutablePath()
+                for i in 1..<interval {
+                    let p = CGFloat(i) * pitch
+                    minorPath.move(to: CGPoint(x: p, y: 0))
+                    minorPath.addLine(to: CGPoint(x: p, y: tileWorld))
+                    minorPath.move(to: CGPoint(x: 0, y: p))
+                    minorPath.addLine(to: CGPoint(x: tileWorld, y: p))
+                }
+                tileCtx.saveGState()
+                tileCtx.setAlpha(minorAlpha)
+                tileCtx.setStrokeColor(theme.gridMinorLine)
+                tileCtx.setLineWidth(0.75 / zoom)
+                tileCtx.addPath(minorPath)
+                tileCtx.strokePath()
+                tileCtx.restoreGState()
+            }
+
+            let majorPath = CGMutablePath()
+            for edge in [CGFloat(0), tileWorld] {
+                majorPath.move(to: CGPoint(x: edge, y: 0))
+                majorPath.addLine(to: CGPoint(x: edge, y: tileWorld))
+                majorPath.move(to: CGPoint(x: 0, y: edge))
+                majorPath.addLine(to: CGPoint(x: tileWorld, y: edge))
+            }
+            tileCtx.setStrokeColor(theme.gridMajorLine)
+            tileCtx.setLineWidth(1.0 / zoom)
+            tileCtx.addPath(majorPath)
+            tileCtx.strokePath()
+
+            if zoom >= 0.7 {
+                let dotR = 1.15 / zoom
+                let dotD = dotR * 2
+                var rects: [CGRect] = []
+                rects.reserveCapacity((interval + 1) * (interval + 1))
+                for x in 0...interval {
+                    let px = CGFloat(x) * pitch - dotR
+                    for y in 0...interval {
+                        let py = CGFloat(y) * pitch - dotR
+                        rects.append(CGRect(x: px, y: py, width: dotD, height: dotD))
+                    }
+                }
+                tileCtx.setFillColor(theme.gridDot)
+                tileCtx.fill(rects)
+            }
+
+        case .dots:
+            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.35) / 0.30))
+            let minorR = 1.1 / zoom
+            let minorD = minorR * 2
+            let majorR = 1.9 / zoom
+            let majorD = majorR * 2
+            if minorAlpha > 0.05 {
+                let minorPath = CGMutablePath()
+                for x in 0...interval {
+                    let px = CGFloat(x) * pitch - minorR
+                    let xMajor = (x == 0 || x == interval)
+                    for y in 0...interval where !(xMajor && (y == 0 || y == interval)) {
+                        let py = CGFloat(y) * pitch - minorR
+                        minorPath.addEllipse(in: CGRect(x: px, y: py, width: minorD, height: minorD))
+                    }
+                }
+                tileCtx.setFillColor(theme.gridDot.copy(alpha: 0.55 * minorAlpha) ?? theme.gridDot)
+                tileCtx.addPath(minorPath)
+                tileCtx.fillPath()
+            }
+            let majorPath = CGMutablePath()
+            for x in [CGFloat(0), tileWorld] {
+                for y in [CGFloat(0), tileWorld] {
+                    majorPath.addEllipse(in: CGRect(x: x - majorR, y: y - majorR, width: majorD, height: majorD))
+                }
+            }
+            tileCtx.setFillColor(theme.gridDot)
+            tileCtx.addPath(majorPath)
+            tileCtx.fillPath()
+
+        case .crosshairs:
+            let armMajor = 4.2 / zoom
+            let armMinor = 2.0 / zoom
+            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.45) / 0.20))
+            if minorAlpha > 0.05 {
+                let minorPath = CGMutablePath()
+                for x in 0...interval {
+                    let px = CGFloat(x) * pitch
+                    let xMajor = (x == 0 || x == interval)
+                    for y in 0...interval where !(xMajor && (y == 0 || y == interval)) {
+                        let py = CGFloat(y) * pitch
+                        minorPath.move(to: CGPoint(x: px - armMinor, y: py))
+                        minorPath.addLine(to: CGPoint(x: px + armMinor, y: py))
+                        minorPath.move(to: CGPoint(x: px, y: py - armMinor))
+                        minorPath.addLine(to: CGPoint(x: px, y: py + armMinor))
+                    }
+                }
+                tileCtx.saveGState()
+                tileCtx.setAlpha(minorAlpha)
+                tileCtx.setStrokeColor(theme.gridMinorLine)
+                tileCtx.setLineWidth(0.8 / zoom)
+                tileCtx.addPath(minorPath)
+                tileCtx.strokePath()
+                tileCtx.restoreGState()
+            }
+            let majorPath = CGMutablePath()
+            for x in [CGFloat(0), tileWorld] {
+                for y in [CGFloat(0), tileWorld] {
+                    majorPath.move(to: CGPoint(x: x - armMajor, y: y))
+                    majorPath.addLine(to: CGPoint(x: x + armMajor, y: y))
+                    majorPath.move(to: CGPoint(x: x, y: y - armMajor))
+                    majorPath.addLine(to: CGPoint(x: x, y: y + armMajor))
+                }
+            }
+            tileCtx.setStrokeColor(theme.gridMajorLine)
+            tileCtx.setLineWidth(1.15 / zoom)
+            tileCtx.addPath(majorPath)
+            tileCtx.strokePath()
+        }
+
+        guard let image = tileCtx.makeImage() else { return nil }
+        cachedGridTile = (key, image)
+        return image
+    }
+
     private func drawGrid(in ctx: CGContext, theme: CanvasTheme) {
         let style = displayOptions.gridStyle
         guard style != .hidden else { return }
@@ -1038,6 +1217,18 @@ public final class CircuitCanvasNSView: NSView {
             stepMultiplier = 1
         }
         let interval = baseInterval * stepMultiplier
+
+        // Fast-path: blit a single cached periodic tile across the visible viewport in 1 CoreGraphics draw call.
+        let backingScale = window?.backingScaleFactor ?? max(1.0, hypot(ctx.ctm.a, ctx.ctm.b) / max(zoom, 0.01))
+        if let tile = gridTileImage(style: style, interval: interval, pitch: pitch, theme: theme, backingScale: backingScale) {
+            let tileWorld = CGFloat(interval) * pitch
+            ctx.saveGState()
+            ctx.interpolationQuality = .none
+            ctx.draw(tile, in: CGRect(x: 0, y: 0, width: tileWorld, height: tileWorld), byTiling: true)
+            ctx.restoreGState()
+            return
+        }
+
         let topLeft = viewToWorld(CGPoint(x: bounds.minX, y: bounds.minY))
         let bottomRight = viewToWorld(CGPoint(x: bounds.maxX, y: bounds.maxY))
 
@@ -1055,119 +1246,143 @@ public final class CircuitCanvasNSView: NSView {
             let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.30) / 0.35))
 
             if minorAlpha > 0.04 {
+                var minorSegments: [CGPoint] = []
+                minorSegments.reserveCapacity(((endX - startX + 1) + (endY - startY + 1)) * 2)
+                for x in startX...endX where interval == 1 || x % interval != 0 {
+                    let px = CGFloat(x) * pitch
+                    minorSegments.append(CGPoint(x: px, y: topLeft.y))
+                    minorSegments.append(CGPoint(x: px, y: bottomRight.y))
+                }
+                for y in startY...endY where interval == 1 || y % interval != 0 {
+                    let py = CGFloat(y) * pitch
+                    minorSegments.append(CGPoint(x: topLeft.x, y: py))
+                    minorSegments.append(CGPoint(x: bottomRight.x, y: py))
+                }
                 ctx.saveGState()
                 ctx.setAlpha(minorAlpha)
                 ctx.setStrokeColor(theme.gridMinorLine)
                 ctx.setLineWidth(0.75 / zoom)
-                ctx.beginPath()
-                for x in startX...endX where interval == 1 || x % interval != 0 {
-                    let px = CGFloat(x) * pitch
-                    ctx.move(to: CGPoint(x: px, y: topLeft.y))
-                    ctx.addLine(to: CGPoint(x: px, y: bottomRight.y))
-                }
-                for y in startY...endY where interval == 1 || y % interval != 0 {
-                    let py = CGFloat(y) * pitch
-                    ctx.move(to: CGPoint(x: topLeft.x, y: py))
-                    ctx.addLine(to: CGPoint(x: bottomRight.x, y: py))
-                }
-                ctx.strokePath()
+                ctx.strokeLineSegments(between: minorSegments)
                 ctx.restoreGState()
             }
 
             // Major grid lines every adaptive `interval` units
-            ctx.saveGState()
-            ctx.setStrokeColor(theme.gridMajorLine)
-            ctx.setLineWidth(1.0 / zoom)
-            ctx.beginPath()
+            var majorSegments: [CGPoint] = []
             for x in startX...endX where x % interval == 0 {
                 let px = CGFloat(x) * pitch
-                ctx.move(to: CGPoint(x: px, y: topLeft.y))
-                ctx.addLine(to: CGPoint(x: px, y: bottomRight.y))
+                majorSegments.append(CGPoint(x: px, y: topLeft.y))
+                majorSegments.append(CGPoint(x: px, y: bottomRight.y))
             }
             for y in startY...endY where y % interval == 0 {
                 let py = CGFloat(y) * pitch
-                ctx.move(to: CGPoint(x: topLeft.x, y: py))
-                ctx.addLine(to: CGPoint(x: bottomRight.x, y: py))
+                majorSegments.append(CGPoint(x: topLeft.x, y: py))
+                majorSegments.append(CGPoint(x: bottomRight.x, y: py))
             }
-            ctx.strokePath()
+            ctx.saveGState()
+            ctx.setStrokeColor(theme.gridMajorLine)
+            ctx.setLineWidth(1.0 / zoom)
+            ctx.strokeLineSegments(between: majorSegments)
             ctx.restoreGState()
 
-            // Crisp dot accents at grid intersections when zoomed in enough
+            // Crisp dot accents at grid intersections when zoomed in enough (single CGContextFillRects batch)
             if zoom >= 0.7 {
                 let dotR = 1.15 / zoom
-                ctx.setFillColor(theme.gridDot)
+                let dotD = dotR * 2
+                let countX = max(0, endX - startX + 1)
+                let countY = max(0, endY - startY + 1)
+                var dotRects: [CGRect] = []
+                dotRects.reserveCapacity(countX * countY)
                 for x in startX...endX {
-                    let px = CGFloat(x) * pitch
+                    let px = CGFloat(x) * pitch - dotR
                     for y in startY...endY {
-                        let py = CGFloat(y) * pitch
-                        ctx.fill(CGRect(x: px - dotR, y: py - dotR, width: dotR * 2, height: dotR * 2))
+                        let py = CGFloat(y) * pitch - dotR
+                        dotRects.append(CGRect(x: px, y: py, width: dotD, height: dotD))
                     }
                 }
+                ctx.setFillColor(theme.gridDot)
+                ctx.fill(dotRects)
             }
 
         case .dots:
             let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.35) / 0.30))
             let minorR = 1.1 / zoom
             let majorR = 1.9 / zoom
+            let countX = max(0, endX - startX + 1)
+            let countY = max(0, endY - startY + 1)
+            ctx.saveGState()
+            ctx.setLineCap(.round)
             if minorAlpha > 0.05 {
-                ctx.setFillColor(theme.gridDot.copy(alpha: 0.55 * minorAlpha) ?? theme.gridDot)
+                var minorSegments: [CGPoint] = []
+                minorSegments.reserveCapacity(countX * countY * 2)
                 for x in startX...endX {
                     let px = CGFloat(x) * pitch
                     let xMajor = (x % interval == 0)
                     for y in startY...endY where !(xMajor && y % interval == 0) {
-                        let py = CGFloat(y) * pitch
-                        ctx.fillEllipse(in: CGRect(x: px - minorR, y: py - minorR, width: minorR * 2, height: minorR * 2))
+                        let pt = CGPoint(x: px, y: CGFloat(y) * pitch)
+                        minorSegments.append(pt)
+                        minorSegments.append(pt)
                     }
                 }
+                ctx.setStrokeColor(theme.gridDot.copy(alpha: 0.55 * minorAlpha) ?? theme.gridDot)
+                ctx.setLineWidth(minorR * 2)
+                ctx.strokeLineSegments(between: minorSegments)
             }
-            ctx.setFillColor(theme.gridDot)
+            var majorSegments: [CGPoint] = []
             for x in startX...endX where x % interval == 0 {
                 let px = CGFloat(x) * pitch
                 for y in startY...endY where y % interval == 0 {
-                    let py = CGFloat(y) * pitch
-                    ctx.fillEllipse(in: CGRect(x: px - majorR, y: py - majorR, width: majorR * 2, height: majorR * 2))
+                    let pt = CGPoint(x: px, y: CGFloat(y) * pitch)
+                    majorSegments.append(pt)
+                    majorSegments.append(pt)
                 }
             }
+            ctx.setStrokeColor(theme.gridDot)
+            ctx.setLineWidth(majorR * 2)
+            ctx.strokeLineSegments(between: majorSegments)
+            ctx.restoreGState()
 
         case .crosshairs:
             let armMajor = 4.2 / zoom
             let armMinor = 2.0 / zoom
             let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.45) / 0.20))
             if minorAlpha > 0.05 {
-                ctx.saveGState()
-                ctx.setAlpha(minorAlpha)
-                ctx.setStrokeColor(theme.gridMinorLine)
-                ctx.setLineWidth(0.8 / zoom)
-                ctx.beginPath()
+                let countX = max(0, endX - startX + 1)
+                let countY = max(0, endY - startY + 1)
+                var minorSegments: [CGPoint] = []
+                minorSegments.reserveCapacity(countX * countY * 4)
                 for x in startX...endX {
                     let px = CGFloat(x) * pitch
                     let xMajor = (x % interval == 0)
                     for y in startY...endY where !(xMajor && y % interval == 0) {
                         let py = CGFloat(y) * pitch
-                        ctx.move(to: CGPoint(x: px - armMinor, y: py))
-                        ctx.addLine(to: CGPoint(x: px + armMinor, y: py))
-                        ctx.move(to: CGPoint(x: px, y: py - armMinor))
-                        ctx.addLine(to: CGPoint(x: px, y: py + armMinor))
+                        minorSegments.append(CGPoint(x: px - armMinor, y: py))
+                        minorSegments.append(CGPoint(x: px + armMinor, y: py))
+                        minorSegments.append(CGPoint(x: px, y: py - armMinor))
+                        minorSegments.append(CGPoint(x: px, y: py + armMinor))
                     }
                 }
-                ctx.strokePath()
+                ctx.saveGState()
+                ctx.setAlpha(minorAlpha)
+                ctx.setStrokeColor(theme.gridMinorLine)
+                ctx.setLineWidth(0.8 / zoom)
+                ctx.strokeLineSegments(between: minorSegments)
                 ctx.restoreGState()
             }
-            ctx.saveGState()
-            ctx.setStrokeColor(theme.gridMajorLine)
-            ctx.setLineWidth(1.15 / zoom)
-            ctx.beginPath()
+            var majorSegments: [CGPoint] = []
             for x in startX...endX where x % interval == 0 {
                 let px = CGFloat(x) * pitch
                 for y in startY...endY where y % interval == 0 {
                     let py = CGFloat(y) * pitch
-                    ctx.move(to: CGPoint(x: px - armMajor, y: py))
-                    ctx.addLine(to: CGPoint(x: px + armMajor, y: py))
-                    ctx.move(to: CGPoint(x: px, y: py - armMajor))
-                    ctx.addLine(to: CGPoint(x: px, y: py + armMajor))
+                    majorSegments.append(CGPoint(x: px - armMajor, y: py))
+                    majorSegments.append(CGPoint(x: px + armMajor, y: py))
+                    majorSegments.append(CGPoint(x: px, y: py - armMajor))
+                    majorSegments.append(CGPoint(x: px, y: py + armMajor))
                 }
             }
-            ctx.strokePath()
+            ctx.saveGState()
+            ctx.setStrokeColor(theme.gridMajorLine)
+            ctx.setLineWidth(1.15 / zoom)
+            ctx.strokeLineSegments(between: majorSegments)
             ctx.restoreGState()
         }
     }

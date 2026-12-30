@@ -24,13 +24,10 @@ final class InspectorForm {
     func section(_ title: String? = nil, detail: String? = nil, _ build: () -> Void) {
         rows = []
         if let title {
-            let heading = UI.label(title.uppercased(), size: 10, weight: .semibold, color: .secondaryLabelColor)
-            var views: [NSView] = [heading, UI.spacer()]
-            if let detail { views.append(UI.label(detail, size: 10, color: .secondaryLabelColor, digits: true)) }
-            rows.append(UI.stack(views))
+            rows.append(UI.sectionHeader(title, detail: detail))
         }
         build()
-        sections.append(UI.column(rows, spacing: 7, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)))
+        sections.append(UI.column(rows, spacing: 7, insets: StudioMetrics.sectionInsets))
         sections.append(UI.divider())
         rows = []
     }

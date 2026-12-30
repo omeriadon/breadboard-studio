@@ -110,8 +110,8 @@ final class MultimeterHUDPanelView: FlippedView {
 
         let column = UI.column(
             [header, modeControl, screen] + nodeRows + [probeRow, actionRow, startButton],
-            spacing: 8,
-            insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+            spacing: StudioMetrics.spaceMD,
+            insets: StudioMetrics.cardInsets
         )
         column.detachesHiddenViews = true
         addSubview(column)
