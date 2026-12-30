@@ -164,7 +164,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         if let sub = subcircuits.first(where: { $0.typeID == typeID }) {
             return sub.makeDescriptor()
         }
-        return nil
+        return SPICEPrimitives.descriptor(for: typeID)
     }
 
     /// Generates the next sequential label for a component prefix (e.g., "R1", "R2", "D3").

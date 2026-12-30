@@ -220,6 +220,7 @@ public final class SimulationStampRegistry: @unchecked Sendable {
             PowerInterfaceSimulationModels.all.forEach(register)
             ProElectronicsSimulationModels.all.forEach(register)
             ProMakerSimulationModels.all.forEach(register)
+            SPICESourceModels.all.forEach(register)
         }
     }
 

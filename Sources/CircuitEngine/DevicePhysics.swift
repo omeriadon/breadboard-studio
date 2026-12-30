@@ -181,10 +181,15 @@ struct BJTModel: ComponentSimulationModel {
             c.current(from: "base", to: other, sign * (part.i / beta - g * part.v))
         }
 
-        // Transported current from collector to emitter.
-        c.transconductance(from: "collector", to: "emitter", control: "base", "emitter", be.g)
-        c.transconductance(from: "collector", to: "emitter", control: "base", "collector", -bc.g)
-        c.current(from: "collector", to: "emitter", sign * ((be.i - bc.i) - be.g * be.v + bc.g * bc.v))
+        // Transported current from collector to emitter, widened by the Early effect.
+        let earlyVoltage = c.double("earlyVoltage", 0)
+        let early = earlyVoltage > 0 ? max(1 - bc.v / earlyVoltage, 0.1) : 1
+        let slope = earlyVoltage > 0 ? (be.i - bc.i) / earlyVoltage : 0
+        let forwardSlope = be.g * early
+        let reverseSlope = -bc.g * early - slope
+        c.transconductance(from: "collector", to: "emitter", control: "base", "emitter", forwardSlope)
+        c.transconductance(from: "collector", to: "emitter", control: "base", "collector", reverseSlope)
+        c.current(from: "collector", to: "emitter", sign * ((be.i - bc.i) * early - forwardSlope * be.v - reverseSlope * bc.v))
     }
 
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {

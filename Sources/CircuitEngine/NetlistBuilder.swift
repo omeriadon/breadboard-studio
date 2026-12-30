@@ -174,7 +174,7 @@ struct NetlistBuilder {
             flat.id = flatID
             let owner = ownerID ?? component.id
 
-            let builtIn = catalog.descriptor(for: component.typeID)
+            let builtIn = catalog.descriptor(for: component.typeID) ?? SPICEPrimitives.descriptor(for: component.typeID)
             let subcircuit = builtIn == nil ? document.subcircuit(typeID: component.typeID) : nil
             guard let descriptor = builtIn ?? subcircuit?.makeDescriptor() else {
                 netlist.diagnostics.append(.make(.error, "\(component.label): unknown component type “\(component.typeID)”.", owner))
