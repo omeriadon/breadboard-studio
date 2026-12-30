@@ -193,7 +193,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         UI.label(title, size: 13, weight: .medium)
     }
 
-    /// A borderless material capsule with a hover fill.
+    /// A borderless capsule with a translucent neutral fill.
     private func capsule(_ title: String, content: NSStackView, centered: Bool = false,
                          onClick: @escaping (NSView) -> Void) -> NSView {
         let row = WelcomeRowView()
@@ -212,14 +212,8 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         }
         row.setAccessibilityLabel(title)
 
-        let capsule = NSVisualEffectView()
-        capsule.material = .menu
-        capsule.blendingMode = .withinWindow
-        capsule.state = .active
-        capsule.maskImage = Self.capsuleMask(height: Self.buttonHeight)
-        UI.pin(row, to: capsule)
-        capsule.heightAnchor.constraint(equalToConstant: Self.buttonHeight).isActive = true
-        return capsule
+        row.heightAnchor.constraint(equalToConstant: Self.buttonHeight).isActive = true
+        return row
     }
 
     // MARK: - New Menu
@@ -249,18 +243,6 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         // Still unsaved means the user cancelled the discard prompt.
         guard let viewModel = studio?.activeViewModel, !viewModel.hasUnsavedChanges else { return }
         viewModel.showCustomBreadboardSheet = true
-    }
-
-    /// A stretchable capsule: fixed round ends, flexible middle.
-    private static func capsuleMask(height: CGFloat) -> NSImage {
-        let radius = height / 2
-        let image = NSImage(size: NSSize(width: height + 1, height: height), flipped: false) { rect in
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: 0, left: radius, bottom: 0, right: radius)
-        image.resizingMode = .stretch
-        return image
     }
 
     // MARK: - Recents
@@ -331,11 +313,29 @@ private final class WelcomeIconView: NSView {
     }
 }
 
-/// Draws a capsule button's hover fill.
+/// Draws a capsule button's resting, hover and pressed fill.
 private final class WelcomeRowView: HoverRowView {
+    var isPressed = false { didSet { needsDisplay = true } }
+
+    override func mouseDown(with event: NSEvent) { isPressed = true }
+
+    override func mouseDragged(with event: NSEvent) {
+        isPressed = bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        isPressed = false
+        super.mouseUp(with: event)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        guard isHovered else { return }
-        NSColor.labelColor.withAlphaComponent(0.08).setFill()
+        // `labelColor` resolves to black or white for the current appearance.
+        NSColor.labelColor.withAlphaComponent(isPressed ? 0.15 : isHovered ? 0.11 : 0.06).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }

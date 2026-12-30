@@ -2,7 +2,7 @@ import AppKit
 
 /// The "AI" tab of the right sidebar. The conversation and its attachments live only in this view.
 @MainActor
-final class AIPanelView: FlippedView, NSTextViewDelegate {
+final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     var circuitContextProvider: (() -> String)?
     var onOpenSettings: (() -> Void)?
 
@@ -73,8 +73,6 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
         )
 
         scroll = UI.scroll(messageStack)
-        scroll.setContentHuggingPriority(.init(1), for: .vertical)
-        scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
 
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -131,9 +129,10 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
                                insets: NSEdgeInsets(top: StudioMetrics.spaceMD, left: StudioMetrics.panelHorizontal,
                                                     bottom: StudioMetrics.panelVertical, right: StudioMetrics.panelHorizontal))
 
-        UI.pin(UI.column(
-            [header, UI.divider(), setupBanner, scroll, errorBanner, attachmentArea, footer],
-            spacing: 0
+        UI.pin(ScrollEdgeBarsView(
+            scroll: scroll,
+            top: UI.column([header, setupBanner], spacing: 0),
+            bottom: UI.column([errorBanner, attachmentArea, footer], spacing: 0)
         ), to: self)
 
         rebuildMessages()
@@ -271,9 +270,12 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
         layoutSubtreeIfNeeded()
         guard let document = scroll.documentView, let last = messageStack.arrangedSubviews.last else { return }
         let frame = document.convert(last.bounds, from: last)
+        let insets = scroll.contentInsets
         let visible = scroll.contentView.bounds.height
-        let bottom = max(0, document.bounds.height - visible)
-        let target = messages.last?.role == .assistant && request == nil ? min(bottom, max(0, frame.minY - 10)) : bottom
+        let first = -insets.top
+        let bottom = max(first, document.bounds.height + insets.bottom - visible)
+        let target = messages.last?.role == .assistant && request == nil
+            ? min(bottom, max(first, frame.minY - 10 - insets.top)) : bottom
         scroll.contentView.scroll(to: NSPoint(x: 0, y: target))
         scroll.reflectScrolledClipView(scroll.contentView)
     }

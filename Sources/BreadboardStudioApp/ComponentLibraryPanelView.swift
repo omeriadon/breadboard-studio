@@ -41,7 +41,7 @@ private enum RowItem {
 
 /// The floating component library: search, collapsible categories, click or drag to place.
 @MainActor
-final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let viewModel: StudioViewModel
     private let search = NSSearchField()
     private let countLabel = UI.label("", size: 10, weight: .semibold, color: .secondaryLabelColor, mono: true)
@@ -101,9 +101,7 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate, NSTab
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
 
-        UI.pin(UI.column([top, UI.divider(), scroll, UI.divider(), footer], spacing: 0), to: self)
-        scroll.setContentHuggingPriority(.init(1), for: .vertical)
-        scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
+        UI.pin(ScrollEdgeBarsView(scroll: scroll, top: top, bottom: footer), to: self)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -127,22 +125,25 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate, NSTab
         templatesButton.bezelColor = StudioTheme.accent
         countLabel.stringValue = "\(ComponentCatalog.shared.allDescriptors.count + custom.count)"
 
-        let favorites = viewModel.favoriteComponentIDs
-        let recents = viewModel.recentComponentIDs
-        let key = [
+        let key = contentKey(custom: custom)
+        guard key != builtKey else { return }
+        builtKey = key
+        rows = makeRows(custom: custom)
+        table.reloadData()
+    }
+
+    private func contentKey(custom: [ComponentDescriptor]) -> String {
+        [
             query,
             collapsed.sorted().joined(separator: ","),
             StudioTheme.accent.description,
-            favorites.joined(separator: ","),
-            recents.joined(separator: ","),
+            viewModel.favoriteComponentIDs.joined(separator: ","),
+            viewModel.recentComponentIDs.joined(separator: ","),
         ].joined(separator: "|") + custom.map { "\($0.typeID)\($0.displayName)" }.joined()
-        guard key != builtKey else { return }
-        builtKey = key
-        rebuild(custom: custom)
     }
 
-    private func rebuild(custom: [ComponentDescriptor]) {
-        rows = []
+    private func makeRows(custom: [ComponentDescriptor]) -> [RowItem] {
+        var rows: [RowItem] = []
         let query = query
 
         func matches(_ fields: [String]) -> Bool {
@@ -168,14 +169,14 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate, NSTab
                 }
             }
             if !quickItems.isEmpty {
-                section("favorites_recent", "Favorites & Recent", quickItems)
+                section("favorites_recent", "Favorites & Recent", quickItems, into: &rows)
             }
         }
 
         let boards = BreadboardKind.allCases.filter {
             $0 != .custom && matches([$0.displayName, $0.shortName, "breadboard", "protoboard"])
         }
-        section("breadboards", "Breadboards", boards.map { .breadboard($0) })
+        section("breadboards", "Breadboards", boards.map { .breadboard($0) }, into: &rows)
         if !boards.isEmpty, !query.isEmpty || !collapsed.contains("breadboards") {
             rows.append(.customBoardButton)
         }
@@ -184,12 +185,13 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate, NSTab
             let items = ComponentCatalog.shared.descriptors(in: category).filter {
                 matches([$0.displayName, $0.typeID, $0.summary, category.rawValue])
             }
-            section(category.rawValue, category.rawValue, items.map { .component($0) })
+            section(category.rawValue, category.rawValue, items.map { .component($0) }, into: &rows)
         }
 
         let ics = custom.filter { matches([$0.displayName, $0.summary, "custom"]) }
         section("custom_ics", "Custom ICs", ics.map { .component($0) },
-                emptyNote: query.isEmpty ? "Select parts and choose “Package as Custom IC…” to build reusable chips." : nil)
+                emptyNote: query.isEmpty ? "Select parts and choose “Package as Custom IC…” to build reusable chips." : nil,
+                into: &rows)
 
         if rows.isEmpty {
             rows.append(.note("No parts match “\(search.stringValue)”."))
@@ -198,14 +200,15 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate, NSTab
         // The list's 8pt padding; every row already ends in the 1pt row gap.
         rows.insert(.spacer(Self.listInset), at: 0)
         rows.append(.spacer(Self.listInset - Self.rowGap))
-        table.reloadData()
+        return rows
     }
 
     private func section(
         _ id: String,
         _ title: String,
         _ items: [LibraryItem],
-        emptyNote: String? = nil
+        emptyNote: String? = nil,
+        into rows: inout [RowItem]
     ) {
         guard !items.isEmpty || emptyNote != nil else { return }
         // Searching always shows the matches.
@@ -218,9 +221,44 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate, NSTab
         rows.append(contentsOf: items.map { .item($0) })
     }
 
+    /// Collapses or expands one section in place, leaving every other row's view alone.
     private func toggleSection(_ id: String) {
-        if collapsed.remove(id) == nil { collapsed.insert(id) }
+        // Anything else that changed is brought in first, so only this section differs below.
         update()
+        // Searching shows every match, so there is nothing to toggle on screen.
+        let searching = !query.isEmpty
+        if collapsed.remove(id) == nil { collapsed.insert(id) }
+        let custom = viewModel.document.subcircuits.map { $0.makeDescriptor() }
+        builtKey = contentKey(custom: custom)
+        let updated = makeRows(custom: custom)
+        guard !searching,
+              let old = Self.body(of: id, in: rows),
+              let new = Self.body(of: id, in: updated) else { return }
+
+        rows = updated
+        table.beginUpdates()
+        table.removeRows(at: IndexSet(integersIn: old.rows), withAnimation: .effectFade)
+        table.insertRows(at: IndexSet(integersIn: new.rows), withAnimation: .effectFade)
+        table.endUpdates()
+
+        if let cell = table.view(atColumn: 0, row: new.header, makeIfNecessary: false) as? LibraryCell<SectionHeaderView>,
+           case .sectionHeader(_, let title, let count, let expanded, _) = updated[new.header] {
+            cell.content.setExpanded(expanded, title: title, count: count)
+        }
+    }
+
+    /// A section's header row and the rows belonging to it.
+    private static func body(of id: String, in rows: [RowItem]) -> (header: Int, rows: Range<Int>)? {
+        guard let header = rows.firstIndex(where: {
+            if case .sectionHeader(let found, _, _, _, _) = $0 { found == id } else { false }
+        }) else { return nil }
+        let end = rows[(header + 1)...].firstIndex {
+            switch $0 {
+            case .sectionHeader, .spacer: true
+            default: false
+            }
+        } ?? rows.endIndex
+        return (header, (header + 1)..<end)
     }
 
     // MARK: - Table
@@ -451,6 +489,9 @@ private final class SectionHeaderView: HoverRowView {
     private let countLabel = SectionHeaderView.makeCount()
     private var isDivided = false
 
+    private static let expandedChevron = StudioTheme.symbol("chevron.down", size: 8, weight: .bold)
+    private static let collapsedChevron = StudioTheme.symbol("chevron.right", size: 8, weight: .bold)
+
     private static func makeTitle() -> NSTextField {
         UI.label("", size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor)
     }
@@ -481,11 +522,15 @@ private final class SectionHeaderView: HoverRowView {
         isHovered = false
         isDivided = divided
         divider.isHidden = !divided
-        chevron.image = StudioTheme.symbol(expanded ? "chevron.down" : "chevron.right", size: 8, weight: .bold)
         titleLabel.stringValue = title
         countLabel.stringValue = "\(count)"
-        setAccessibilityLabel("\(title), \(count) items, \(expanded ? "expanded" : "collapsed")")
+        setExpanded(expanded, title: title, count: count)
         needsLayout = true
+    }
+
+    func setExpanded(_ expanded: Bool, title: String, count: Int) {
+        chevron.image = expanded ? Self.expandedChevron : Self.collapsedChevron
+        setAccessibilityLabel("\(title), \(count) items, \(expanded ? "expanded" : "collapsed")")
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -657,14 +702,16 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
 
     private func updateStarAppearance() {
         guard !star.isHidden else { return }
-        let symbolName = isFavorite ? "star.fill" : "star"
         let label = isFavorite ? "Remove from Favorites" : "Add to Favorites"
-        star.image = StudioTheme.symbol(symbolName, size: 11, weight: .medium, description: label)
+        star.image = isFavorite ? Self.filledStar : Self.emptyStar
         star.contentTintColor = isFavorite ? .systemYellow : .secondaryLabelColor
         star.alphaValue = isFavorite ? 1.0 : (isHovered ? 0.7 : 0.0)
         star.toolTip = label
         star.setAccessibilityLabel(label)
     }
+
+    private static let filledStar = StudioTheme.symbol("star.fill", size: 11, description: "Remove from Favorites")
+    private static let emptyStar = StudioTheme.symbol("star", size: 11, description: "Add to Favorites")
 
     private static var boardHints: [BreadboardKind: String] = [:]
 

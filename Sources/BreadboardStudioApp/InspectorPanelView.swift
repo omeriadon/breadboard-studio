@@ -6,7 +6,7 @@ import CircuitEngine
 /// The floating inspector, laid out as a native properties form: a fixed header above
 /// scrolling `NSGridView` sections separated by hairlines.
 @MainActor
-final class InspectorPanelView: FlippedView {
+final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
     private let viewModel: StudioViewModel
     private let titleLabel = UI.label("", size: 13, weight: .bold)
     private let subtitleLabel = UI.label("", size: 11, color: .secondaryLabelColor)
@@ -34,9 +34,7 @@ final class InspectorPanelView: FlippedView {
         header.heightAnchor.constraint(equalToConstant: StudioMetrics.panelHeaderHeight).isActive = true
 
         scroll = UI.scroll(body_)
-        scroll.setContentHuggingPriority(.init(1), for: .vertical)
-        scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
-        UI.pin(UI.column([header, UI.divider(), scroll], spacing: 0), to: self)
+        UI.pin(ScrollEdgeBarsView(scroll: scroll, top: header), to: self)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -105,8 +103,9 @@ final class InspectorPanelView: FlippedView {
             UI.fill(section, in: body_)
         }
         if resetsScroll {
-            scroll.contentView.scroll(to: .zero)
-            scroll.reflectScrolledClipView(scroll.contentView)
+            // The new content's height first, so the clip view does not clamp the position.
+            scroll.layoutSubtreeIfNeeded()
+            scroll.scrollToTop()
         }
     }
 

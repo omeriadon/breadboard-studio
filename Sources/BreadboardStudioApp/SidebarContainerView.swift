@@ -42,15 +42,16 @@ final class SidebarContainerView: NSView {
             let holder = FlippedView()
             holder.translatesAutoresizingMaskIntoConstraints = false
             holder.isHidden = index != 0
-            content.addSubview(holder)
+            // Under the strip, so pages can scroll behind it without covering it.
+            content.addSubview(holder, positioned: .below, relativeTo: strip)
             NSLayoutConstraint.activate([
-                holder.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: StudioMetrics.spaceSM),
+                holder.topAnchor.constraint(equalTo: content.topAnchor),
                 holder.leadingAnchor.constraint(equalTo: content.leadingAnchor),
                 holder.trailingAnchor.constraint(equalTo: content.trailingAnchor),
                 holder.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             ])
             holders.append(holder)
-            if let page { UI.pin(page, to: holder) }
+            if let page { install(page, in: holder) }
         }
 
         glass.autoresizingMask = [.width, .height]
@@ -64,7 +65,33 @@ final class SidebarContainerView: NSView {
     func setPage(_ view: NSView, at index: Int) {
         pages[index]?.removeFromSuperview()
         pages[index] = view
-        UI.pin(view, to: holders[index])
+        install(view, in: holders[index])
+    }
+
+    /// A page with native edge bars fills the sidebar and scrolls behind the strip, which it
+    /// sees as safe area. Any other page starts below the strip.
+    private func install(_ page: NSView, in holder: NSView) {
+        var extendsBehindStrip = false
+        if #available(macOS 26.0, *) { extendsBehindStrip = page is ScrollEdgeExtending }
+        page.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(page)
+        NSLayoutConstraint.activate([
+            extendsBehindStrip
+                ? page.topAnchor.constraint(equalTo: holder.topAnchor)
+                : page.topAnchor.constraint(equalTo: strip.bottomAnchor, constant: StudioMetrics.spaceSM),
+            page.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
+            page.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+        ])
+    }
+
+    override func layout() {
+        super.layout()
+        guard #available(macOS 26.0, *) else { return }
+        let inset = StudioMetrics.spaceMD + strip.intrinsicContentSize.height + StudioMetrics.spaceSM
+        for holder in holders where holder.additionalSafeAreaInsets.top != inset {
+            holder.additionalSafeAreaInsets.top = inset
+        }
     }
 
     private func showPage(_ selected: Int) {
@@ -125,5 +152,70 @@ private final class SidebarTabStrip: NSSegmentedControl {
         guard selectedIndex != shownIndex else { return }
         shownIndex = selectedIndex
         onSelect?(shownIndex)
+    }
+}
+
+/// A sidebar page built on `ScrollEdgeBarsView`, so its content can run behind the tab strip.
+protocol ScrollEdgeExtending: NSView {}
+
+/// A scrolling area with pinned bars above and below it.
+///
+/// On macOS 26 and later the bars are a split view item's top and bottom accessories, so the
+/// scroll view fills the whole view, AppKit sets its content and scroller insets, and content
+/// softens as it passes underneath. Earlier systems stack the three between hairlines.
+final class ScrollEdgeBarsView: FlippedView {
+    /// Owns the accessory controllers; only its view is in the hierarchy.
+    private var splitController: NSViewController?
+
+    init(scroll: NSScrollView, top: NSView, bottom: NSView? = nil) {
+        super.init(frame: .zero)
+        scroll.setContentHuggingPriority(.init(1), for: .vertical)
+        scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
+
+        guard #available(macOS 26.0, *) else {
+            var views = [top, UI.divider(), scroll]
+            if let bottom { views += [UI.divider(), bottom] }
+            UI.pin(UI.column(views, spacing: 0), to: self)
+            return
+        }
+
+        func accessory(_ bar: NSView) -> NSSplitViewItemAccessoryViewController {
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            let controller = NSSplitViewItemAccessoryViewController()
+            controller.view = bar
+            controller.automaticallyAppliesContentInsets = false
+            if #available(macOS 26.1, *) { controller.preferredScrollEdgeEffectStyle = .soft }
+            return controller
+        }
+
+        let content = NSViewController()
+        content.view = scroll
+        let item = NSSplitViewItem(viewController: content)
+        item.addTopAlignedAccessoryViewController(accessory(top))
+        if let bottom { item.addBottomAlignedAccessoryViewController(accessory(bottom)) }
+        let split = NSSplitViewController()
+        split.addSplitViewItem(item)
+        splitController = split
+        UI.pin(split.view, to: self)
+        // Without this the split view takes its content's fitting width, not the sidebar's.
+        if split.splitView !== split.view {
+            split.splitView.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                split.splitView.topAnchor.constraint(equalTo: split.view.topAnchor),
+                split.splitView.bottomAnchor.constraint(equalTo: split.view.bottomAnchor),
+                split.splitView.leadingAnchor.constraint(equalTo: split.view.leadingAnchor),
+                split.splitView.trailingAnchor.constraint(equalTo: split.view.trailingAnchor),
+            ])
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+}
+
+extension NSScrollView {
+    /// The first position, below any bar overlapping the top edge.
+    func scrollToTop() {
+        contentView.scroll(to: NSPoint(x: 0, y: -contentInsets.top))
+        reflectScrolledClipView(contentView)
     }
 }

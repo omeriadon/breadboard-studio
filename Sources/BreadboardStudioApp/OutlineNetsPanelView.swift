@@ -23,7 +23,7 @@ extension NetLabelStyle {
 /// The Left Sidebar's **Outline & Nets** tab: a searchable list of everything on the canvas
 /// and of the circuit's electrical nets.
 @MainActor
-final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     enum Section: Int {
         case parts, nets
     }
@@ -115,22 +115,14 @@ final class OutlineNetsPanelView: FlippedView, NSSearchFieldDelegate, NSTableVie
 
         empty.alignment = .center
 
-        for view in [sectionControl, search, scroll, empty] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-        }
+        let top = UI.column([sectionControl, search], spacing: StudioMetrics.spaceMD,
+                            insets: NSEdgeInsets(top: StudioMetrics.panelVertical, left: StudioMetrics.panelHorizontal,
+                                                 bottom: StudioMetrics.spaceSM, right: StudioMetrics.panelHorizontal))
+        UI.pin(ScrollEdgeBarsView(scroll: scroll, top: top), to: self)
+        empty.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(empty)
         NSLayoutConstraint.activate([
-            sectionControl.topAnchor.constraint(equalTo: topAnchor, constant: StudioMetrics.panelVertical),
-            sectionControl.leadingAnchor.constraint(equalTo: leadingAnchor, constant: StudioMetrics.panelHorizontal),
-            sectionControl.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -StudioMetrics.panelHorizontal),
-            search.topAnchor.constraint(equalTo: sectionControl.bottomAnchor, constant: StudioMetrics.spaceMD),
-            search.leadingAnchor.constraint(equalTo: sectionControl.leadingAnchor),
-            search.trailingAnchor.constraint(equalTo: sectionControl.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: StudioMetrics.spaceSM),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-            empty.topAnchor.constraint(equalTo: scroll.topAnchor, constant: 28),
+            empty.centerYAnchor.constraint(equalTo: centerYAnchor),
             empty.leadingAnchor.constraint(equalTo: leadingAnchor, constant: StudioMetrics.spaceXL),
             empty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -StudioMetrics.spaceXL),
         ])
