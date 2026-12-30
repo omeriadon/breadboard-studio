@@ -46,8 +46,25 @@ rm -f "$ICON_PLIST"
     "$ROOT/Assets/Accent.xcassets"
 
 [[ -f "$RESOURCES/Assets.car" ]] || { echo "error: actool produced no Assets.car" >&2; exit 1; }
-# Keep actool's .icns (rendered from the .icon); otherwise use the static one.
-[[ -f "$RESOURCES/BreadboardStudio.icns" ]] || cp Assets/AppIcon.icns "$RESOURCES/BreadboardStudio.icns"
+# actool's .icns stops at 256px, so render
+# the .icon with ictool and rebuild every static copy from it: the bundle .icns
+# (Dock, Finder, Welcome window), Assets/AppIcon.icns and the README PNG.
+ICTOOL="$DEVELOPER_DIR/../Applications/Icon Composer.app/Contents/Executables/ictool"
+ICON_TMP="$(mktemp -d)"
+ICONSET="$ICON_TMP/AppIcon.iconset"
+mkdir "$ICONSET"
+# ictool renders full bleed; macOS icons sit at 824px on a transparent 1024px canvas.
+"$ICTOOL" "$ROOT/Assets/BreadboardStudio.icon" --export-image \
+    --output-file "$ICON_TMP/render.png" \
+    --platform macOS --rendition Default --width 824 --height 824 --scale 1
+sips -p 1024 1024 "$ICON_TMP/render.png" --out "$ROOT/Assets/AppIcon-1024.png" >/dev/null
+for size in 16 32 128 256 512; do
+    sips -z $size $size "$ROOT/Assets/AppIcon-1024.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) "$ROOT/Assets/AppIcon-1024.png" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$ROOT/Assets/AppIcon.icns"
+cp "$ROOT/Assets/AppIcon.icns" "$RESOURCES/BreadboardStudio.icns"
+rm -rf "$ICON_TMP"
 
 cat > "$PLIST" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
