@@ -73,6 +73,21 @@ private struct Divider {
         #expect(CircuitSimulator.electricalNets(document: document).contains { $0.name == "VCC" })
     }
 
+    @Test func editingALabelRebuildsTheCachedNetlist() {
+        let supply = dc("V1", 5, x: 0)
+        let load = resistor("R1", 1_000, x: 200)
+        let zero = ground()
+        var document = CircuitDocument(
+            components: [supply, load, zero],
+            wires: [wire(supply, "neg", zero, "gnd"), wire(load, "b", zero, "gnd")],
+            netLabels: [label("VCC", on: supply, "pos"), label("VCC", on: load, "a")]
+        )
+        let simulator = CircuitSimulator()
+        #expect(voltage(simulator.step(document: document), load, "a") > 4.9)
+        document.netLabels[1].name = "OTHER"
+        #expect(voltage(simulator.step(document: document), load, "a") < 0.1)
+    }
+
     @Test func linterFlagsSingleAndMistypedNames() {
         let first = resistor("R1", 100, x: 0)
         let second = resistor("R2", 100, x: 20)

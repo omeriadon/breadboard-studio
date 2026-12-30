@@ -17,7 +17,10 @@ final class OscilloscopeDrawerPanelView: FlippedView, NSTableViewDataSource, NST
     private var emptyScope: NSView!
     private let table = NSTableView()
     private var tableScroll: NSScrollView!
-    private let allClear = UI.label("✓ No circuit warnings or errors", size: 12.5, weight: .semibold, color: .secondaryLabelColor)
+    private let allClear = UI.stack([
+        UI.image("checkmark.circle.fill", size: 15, color: .systemGreen),
+        UI.label("No circuit warnings or errors", size: 12.5, weight: .semibold, color: .secondaryLabelColor),
+    ], spacing: StudioMetrics.spaceSM)
 
     private var channelViews: [UUID: ChannelCardView] = [:]
     private var cardKey = ""
@@ -53,8 +56,8 @@ final class OscilloscopeDrawerPanelView: FlippedView, NSTableViewDataSource, NST
             viewModel?.showOscilloscopeDrawer = false
         }
         let header = UI.stack([tabs, time, UI.spacer(), clearButton, close], spacing: 10,
-                              insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 8))
-        header.heightAnchor.constraint(equalToConstant: 36).isActive = true
+                              insets: NSEdgeInsets(top: 0, left: StudioMetrics.panelHorizontal, bottom: 0, right: StudioMetrics.spaceMD))
+        header.heightAnchor.constraint(equalToConstant: StudioMetrics.drawerHeaderHeight).isActive = true
 
         // Scope with probes.
         let cardScroll = UI.scroll(cards)

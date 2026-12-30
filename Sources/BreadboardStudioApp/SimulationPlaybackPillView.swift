@@ -51,7 +51,7 @@ final class SimulationPlaybackPillView: NSView {
         let line = NSBox()
         line.boxType = .custom
         line.borderWidth = 0
-        line.fillColor = .separatorColor
+        line.fillColor = StudioMetrics.hairlineColor
         line.translatesAutoresizingMaskIntoConstraints = false
         line.widthAnchor.constraint(equalToConstant: 1).isActive = true
         line.heightAnchor.constraint(equalToConstant: 18).isActive = true

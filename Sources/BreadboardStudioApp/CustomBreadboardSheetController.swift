@@ -76,7 +76,7 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
             UI.label("Custom Size Breadboard", size: 16, weight: .bold),
             UI.divider(), preview, form, count, UI.divider(),
             UI.stack([UI.spacer(), cancel, create]),
-        ], spacing: 14, insets: NSEdgeInsets(top: 18, left: 20, bottom: 16, right: 20)))
+        ], spacing: 14, insets: StudioMetrics.sheetInsets))
     }
 
     func controlTextDidChange(_ notification: Notification) {

@@ -41,7 +41,7 @@ public final class StudioViewModel: ObservableObject {
     @Published public var crosshairMode: CanvasCrosshairMode = .off {
         didSet {
             guard crosshairMode != oldValue else { return }
-            UserDefaults.standard.set(crosshairMode.rawValue, forKey: Self.crosshairModeKey)
+            settings.syncedStore.set(crosshairMode.rawValue, forKey: Self.crosshairModeKey)
             if settings.showFullCrosshair != (crosshairMode == .full) {
                 settings.showFullCrosshair = crosshairMode == .full
             }
@@ -49,7 +49,7 @@ public final class StudioViewModel: ObservableObject {
         }
     }
     /// The `studio.` prefix lets "Reset to Defaults" clear it along with the other settings.
-    private static let crosshairModeKey = "studio.crosshairMode"
+    private static let crosshairModeKey = SyncedSettingsStore.crosshairModeKey
     /// `false` is Edit mode: no timers run and the canvas is completely still.
     @Published public private(set) var isSimulating: Bool = false
     /// Simulate mode with the solver temporarily held.
@@ -77,6 +77,8 @@ public final class StudioViewModel: ObservableObject {
     @Published public var showTemplatesSheet: Bool = false
     @Published public var showCreateICSheet: Bool = false
     @Published public var showCommandPalette: Bool = false
+    @Published public var commandPaletteMode: CommandPaletteMode = .all
+    @Published public private(set) var recentComponentIDs: [String] = []
     @Published public var showEngineeringSheet: Bool = false
     @Published public var engineeringTab: EngineeringTab = .bom
     @Published public var showCustomBreadboardSheet: Bool = false
@@ -102,6 +104,7 @@ public final class StudioViewModel: ObservableObject {
     var analyzerController: CircuitAnalyzerWindowController?
     private var simulationTimer: Timer?
     private var settingsObserver: AnyCancellable?
+    private var remoteSyncObserver: NSObjectProtocol?
     private var scopeHistory: [OscilloscopeSample] = []
     private var toastTask: Task<Void, Never>?
     /// Shared by every tab, so parts can be copied from one document into another.
@@ -110,6 +113,8 @@ public final class StudioViewModel: ObservableObject {
     private static var pasteCount: Int = 0
     /// Set by the window so files chosen with Open land in their own tab.
     var openInTab: ((URL) -> Bool)?
+    /// Set by the window to show the `E` inline quick-edit value popover.
+    var onRequestInlineValueEdit: (() -> Void)?
     /// Document state from before an in-progress drag or slider edit, recorded on its first change.
     private var pendingUndoSnapshot: CircuitDocument?
     /// Names the text field an open group belongs to, so consecutive typing stays one step.
@@ -143,11 +148,21 @@ public final class StudioViewModel: ObservableObject {
             .sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.settingsDidChange() }
             }
+        remoteSyncObserver = NotificationCenter.default.addObserver(
+            forName: SyncedSettingsStore.didPullRemoteChangesNotification,
+            object: settings.syncedStore,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settingsDidChange() }
+        }
     }
 
     isolated deinit {
         simulationTimer?.invalidate()
         toastTask?.cancel()
+        if let remoteSyncObserver {
+            NotificationCenter.default.removeObserver(remoteSyncObserver)
+        }
     }
 
     // MARK: - Settings
@@ -190,7 +205,7 @@ public final class StudioViewModel: ObservableObject {
 
     private var resolvedCrosshairMode: CanvasCrosshairMode {
         if settings.showFullCrosshair { return .full }
-        let stored = UserDefaults.standard.string(forKey: Self.crosshairModeKey)
+        let stored = settings.syncedStore.string(forKey: Self.crosshairModeKey)
         return stored == CanvasCrosshairMode.centered.rawValue ? .centered : .off
     }
 
@@ -479,6 +494,7 @@ public final class StudioViewModel: ObservableObject {
         updated.components.append(instance)
         applyDocumentChange(updated, recordUndo: true)
         selection = CanvasSelection(componentIDs: [instance.id])
+        noteRecentComponent(typeID)
         showToast("Added \(desc.displayName) (\(label))")
     }
 
@@ -497,7 +513,33 @@ public final class StudioViewModel: ObservableObject {
         updated.components.append(instance)
         applyDocumentChange(updated, recordUndo: true)
         selection = CanvasSelection(componentIDs: [instance.id])
+        noteRecentComponent(typeID)
         showToast("Added \(desc.displayName) (\(label))")
+    }
+
+    public var favoriteComponentIDs: [String] {
+        settings.syncedStore.favoriteComponentIDs
+    }
+
+    public func isFavoriteComponent(_ typeID: String) -> Bool {
+        settings.syncedStore.isFavorite(typeID)
+    }
+
+    @discardableResult
+    public func toggleFavoriteComponent(_ typeID: String) -> Bool {
+        let nowFavorite = settings.syncedStore.toggleFavorite(typeID)
+        objectWillChange.send()
+        return nowFavorite
+    }
+
+    private func noteRecentComponent(_ typeID: String) {
+        var list = recentComponentIDs
+        list.removeAll { $0 == typeID }
+        list.insert(typeID, at: 0)
+        if list.count > 6 {
+            list.removeSubrange(6...)
+        }
+        recentComponentIDs = list
     }
 
     public func addBreadboard(kind: BreadboardKind, at position: GridPoint? = nil) {
@@ -889,6 +931,11 @@ public final class StudioViewModel: ObservableObject {
     }
 
     // MARK: - Property Updates
+
+    public func requestInlineValueEdit() {
+        guard primaryEditableProperty != nil else { return }
+        onRequestInlineValueEdit?()
+    }
 
     public func updateComponentProperty(componentID: UUID, key: String, value: PropertyValue, recordUndo: Bool = true) {
         guard let idx = document.components.firstIndex(where: { $0.id == componentID }) else { return }

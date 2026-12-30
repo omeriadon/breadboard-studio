@@ -39,6 +39,20 @@ struct Netlist {
 struct UnionFind {
     private var parent: [Int] = []
 
+    mutating func reset(count: Int) {
+        if parent.count == count {
+            for i in 0..<count {
+                parent[i] = i
+            }
+        } else {
+            parent.removeAll(keepingCapacity: true)
+            parent.reserveCapacity(count)
+            for i in 0..<count {
+                parent.append(i)
+            }
+        }
+    }
+
     mutating func makeSet() -> Int {
         parent.append(parent.count)
         return parent.count - 1

@@ -100,6 +100,7 @@ public enum CircuitExporter {
             showGrid: showGrid,
             showVoltageColors: showVoltageColors,
             showPinLabels: showPinLabels,
+            useBreadboardCache: true,
             in: ctx
         )
         ctx.restoreGState()
@@ -142,6 +143,7 @@ public enum CircuitExporter {
             showGrid: showGrid,
             showVoltageColors: showVoltageColors,
             showPinLabels: showPinLabels,
+            useBreadboardCache: false,
             in: ctx
         )
         ctx.restoreGState()
@@ -375,6 +377,7 @@ public enum CircuitExporter {
         showGrid: Bool,
         showVoltageColors: Bool,
         showPinLabels: Bool,
+        useBreadboardCache: Bool = true,
         in ctx: CGContext
     ) {
         ctx.setFillColor(theme.canvasBackground)
@@ -431,7 +434,8 @@ public enum CircuitExporter {
                 theme: theme,
                 isSelected: false,
                 nodeVoltages: snapshot.nodeVoltages,
-                showVoltageColors: showVoltageColors
+                showVoltageColors: showVoltageColors,
+                useCache: useBreadboardCache
             )
         }
 

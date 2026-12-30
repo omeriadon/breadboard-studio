@@ -50,15 +50,15 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
 
     private func build() {
         clearButton = ActionButton.icon("trash", label: "Clear Chat") { [weak self] in self?.clearChat() }
-        let title = UI.label("AI Chat", size: 13, weight: .bold)
-        let badge = BoxView(fill: StudioTheme.accent.withAlphaComponent(0.16), radius: 7)
+        let title = UI.label("AI Chat", size: StudioMetrics.panelTitleSize, weight: .bold)
+        let badge = BoxView(fill: StudioTheme.accent.withAlphaComponent(0.16), radius: StudioMetrics.controlRadius)
         UI.pin(providerBadge, to: badge, insets: NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 6))
         modelLabel.lineBreakMode = .byTruncatingTail
         modelLabel.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         let titles = UI.stack([title, UI.stack([badge, modelLabel], spacing: 5)], .vertical, spacing: 2)
         titles.setContentHuggingPriority(.init(1), for: .horizontal)
-        let header = UI.stack([titles, UI.spacer(), clearButton], insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 8))
-        header.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        let header = UI.stack([titles, UI.spacer(), clearButton], insets: NSEdgeInsets(top: 0, left: StudioMetrics.panelHorizontal, bottom: 0, right: StudioMetrics.spaceMD))
+        header.heightAnchor.constraint(equalToConstant: StudioMetrics.panelHeaderHeight).isActive = true
 
         let link = ActionButton("Open AI Settings") { [weak self] in
             LuminareSettingsView.requestAITab()
@@ -102,8 +102,8 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
             pillScroll.heightAnchor.constraint(equalToConstant: 28),
         ])
         attachmentArea = UI.column(
-            [pillScroll, UI.wrapping("Attachments stay in this chat session (not saved in circuit file)", size: 10)],
-            spacing: 4, insets: NSEdgeInsets(top: 6, left: 10, bottom: 0, right: 10)
+            [pillScroll, UI.wrapping("Attachments stay in this chat session (not saved in circuit file)", size: StudioMetrics.captionSize)],
+            spacing: StudioMetrics.spaceXS, insets: NSEdgeInsets(top: StudioMetrics.spaceSM, left: StudioMetrics.panelHorizontal, bottom: 0, right: StudioMetrics.panelHorizontal)
         )
 
         composer.configure()
@@ -115,7 +115,7 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
         composerScroll.autohidesScrollers = true
         composerScroll.scrollerStyle = .overlay
         composerScroll.documentView = composer
-        let box = BoxView(fill: .textBackgroundColor, stroke: .separatorColor, radius: 10)
+        let box = BoxView(fill: .textBackgroundColor, stroke: StudioMetrics.cardStrokeColor, radius: StudioMetrics.cardRadius)
         UI.pin(composerScroll, to: box, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4))
         box.heightAnchor.constraint(equalToConstant: 72).isActive = true
 
@@ -127,7 +127,9 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
         sendButton.bezelColor = StudioTheme.accent
         let buttons = UI.stack([attachButton, UI.spacer(), sendButton])
 
-        let footer = UI.column([box, buttons], spacing: 8, insets: NSEdgeInsets(top: 8, left: 10, bottom: 10, right: 10))
+        let footer = UI.column([box, buttons], spacing: StudioMetrics.spaceMD,
+                               insets: NSEdgeInsets(top: StudioMetrics.spaceMD, left: StudioMetrics.panelHorizontal,
+                                                    bottom: StudioMetrics.panelVertical, right: StudioMetrics.panelHorizontal))
 
         UI.pin(UI.column(
             [header, UI.divider(), setupBanner, scroll, errorBanner, attachmentArea, footer],

@@ -42,23 +42,21 @@ struct ACSolver {
     func solve(frequencyHz: Double) -> [Complex] {
         let n = operatingPoint.nodeCount
         let omega = 2 * .pi * frequencyHz
-        var a = [[Complex]](repeating: [Complex](repeating: .zero, count: n), count: n)
+        var a = [Complex](repeating: .zero, count: n * n)
         var b = [Complex](repeating: .zero, count: n)
         var islands = UnionFind()
-        for _ in 0...n {
-            _ = islands.makeSet()
-        }
+        islands.reset(count: n + 1)
 
         func admittance(_ p: Int?, _ q: Int?, _ y: Complex) {
             if let p {
-                a[p][p] = a[p][p] + y
+                a[p * n + p] = a[p * n + p] + y
             }
             if let q {
-                a[q][q] = a[q][q] + y
+                a[q * n + q] = a[q * n + q] + y
             }
             if let p, let q {
-                a[p][q] = a[p][q] - y
-                a[q][p] = a[q][p] - y
+                a[p * n + q] = a[p * n + q] - y
+                a[q * n + p] = a[q * n + p] - y
             }
             if y.magnitude > 0 {
                 islands.union(p ?? n, q ?? n)
@@ -107,9 +105,10 @@ struct ACSolver {
                             guard let row else {
                                 continue
                             }
+                            let rowBase = row * n
                             for (column, columnSign) in [(node(control.0), 1.0), (node(control.1), -1.0)] {
                                 if let column {
-                                    a[row][column] = a[row][column] + mutual * Complex(re: rowSign * columnSign)
+                                    a[rowBase + column] = a[rowBase + column] + mutual * Complex(re: rowSign * columnSign)
                                 }
                             }
                         }
@@ -148,11 +147,12 @@ struct ACSolver {
                         guard let row else {
                             continue
                         }
+                        let rowBase = row * n
                         if let cp {
-                            a[row][cp] = a[row][cp] + Complex(re: sign * gm)
+                            a[rowBase + cp] = a[rowBase + cp] + Complex(re: sign * gm)
                         }
                         if let cn {
-                            a[row][cn] = a[row][cn] - Complex(re: sign * gm)
+                            a[rowBase + cn] = a[rowBase + cn] - Complex(re: sign * gm)
                         }
                     }
                     if p == nil && gm != 0 {
@@ -163,49 +163,70 @@ struct ACSolver {
         }
 
         for node in 0..<n {
-            a[node][node] = a[node][node] + Complex(re: 1e-11)
+            let diag = node * n + node
+            a[diag] = a[diag] + Complex(re: 1e-11)
             if islands.find(node) != islands.find(n) {
-                a[node][node] = a[node][node] + Complex(re: 1e-3)
+                a[diag] = a[diag] + Complex(re: 1e-3)
                 islands.union(node, n)
             }
         }
 
-        return Self.eliminate(&a, &b)
+        return Self.eliminate(&a, &b, size: n)
     }
 
-    /// Gaussian elimination with partial pivoting.
-    private static func eliminate(_ a: inout [[Complex]], _ b: inout [Complex]) -> [Complex] {
-        let n = b.count
+    /// Gaussian elimination with partial pivoting on a flat row-major `n × n` matrix.
+    private static func eliminate(_ a: inout [Complex], _ b: inout [Complex], size n: Int) -> [Complex] {
+        guard n > 0 else { return [] }
         for col in 0..<n {
             var pivot = col
-            for row in (col + 1)..<max(n, col + 1) where a[row][col].magnitude > a[pivot][col].magnitude {
-                pivot = row
+            var maxMag = a[col * n + col].magnitude
+            if col + 1 < n {
+                for row in (col + 1)..<n {
+                    let mag = a[row * n + col].magnitude
+                    if mag > maxMag {
+                        maxMag = mag
+                        pivot = row
+                    }
+                }
             }
+            let colBase = col * n
             if pivot != col {
-                a.swapAt(pivot, col)
+                let pivBase = pivot * n
+                for k in col..<n {
+                    a.swapAt(pivBase + k, colBase + k)
+                }
                 b.swapAt(pivot, col)
             }
-            guard a[col][col].magnitude > 1e-18 else {
+            let p = a[colBase + col]
+            guard p.magnitude > 1e-18 else {
                 continue
             }
-            for row in (col + 1)..<max(n, col + 1) {
-                let factor = a[row][col] / a[col][col]
-                if factor == .zero {
-                    continue
+            if col + 1 < n {
+                for row in (col + 1)..<n {
+                    let rowBase = row * n
+                    let factor = a[rowBase + col] / p
+                    if factor == .zero {
+                        continue
+                    }
+                    a[rowBase + col] = .zero
+                    for k in (col + 1)..<n {
+                        a[rowBase + k] = a[rowBase + k] - factor * a[colBase + k]
+                    }
+                    b[row] = b[row] - factor * b[col]
                 }
-                for k in col..<n {
-                    a[row][k] = a[row][k] - factor * a[col][k]
-                }
-                b[row] = b[row] - factor * b[col]
             }
         }
         var x = [Complex](repeating: .zero, count: n)
         for row in stride(from: n - 1, through: 0, by: -1) {
+            let rowBase = row * n
             var sum = b[row]
-            for k in (row + 1)..<max(n, row + 1) {
-                sum = sum - a[row][k] * x[k]
+            if row + 1 < n {
+                for k in (row + 1)..<n {
+                    sum = sum - a[rowBase + k] * x[k]
+                }
             }
-            x[row] = a[row][row].magnitude > 1e-18 ? sum / a[row][row] : .zero
+            let diag = a[rowBase + row]
+            x[row] = diag.magnitude > 1e-18 ? sum / diag : .zero
         }
         return x
     }

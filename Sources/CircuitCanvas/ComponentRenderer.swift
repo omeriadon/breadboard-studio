@@ -3,11 +3,154 @@ import CircuitCore
 import CircuitEngine
 import CoreGraphics
 import Foundation
+import os
 
 /// High-craft procedural CoreGraphics renderer for breadboards and all circuit component symbols.
 /// Assumes a **flipped** CoreGraphics coordinate system (`y` increases downward), matching `CircuitCanvasNSView`.
 public enum ComponentRenderer {
     public static let pitch: CGFloat = CGFloat(CircuitMetrics.gridPitch)
+
+    // MARK: - Static Breadboard Image Cache (Bounded LRU)
+
+    private struct BreadboardCacheKey: Hashable, Sendable {
+        let kind: BreadboardKind
+        let columns: Int
+        let hasTopPowerRails: Bool
+        let hasBottomPowerRails: Bool
+        let hasTerminalStrips: Bool
+        let finish: String
+        let renderStyle: ComponentRenderStyle
+        let themePreset: CanvasThemePreset
+        let isDark: Bool
+        let quantizedScaleMilli: Int
+    }
+
+    private struct BreadboardLRUCache: @unchecked Sendable {
+        let maxEntries: Int
+        var entries: [BreadboardCacheKey: CGImage] = [:]
+        var order: [BreadboardCacheKey] = []
+
+        init(maxEntries: Int = 16) {
+            self.maxEntries = maxEntries
+        }
+
+        mutating func get(_ key: BreadboardCacheKey) -> CGImage? {
+            guard let image = entries[key] else { return nil }
+            if let idx = order.firstIndex(of: key) {
+                order.remove(at: idx)
+                order.append(key)
+            }
+            return image
+        }
+
+        mutating func insert(_ image: CGImage, for key: BreadboardCacheKey) {
+            if entries[key] != nil {
+                if let idx = order.firstIndex(of: key) {
+                    order.remove(at: idx)
+                }
+            } else if order.count >= maxEntries, let evicted = order.first {
+                order.removeFirst()
+                entries.removeValue(forKey: evicted)
+            }
+            entries[key] = image
+            order.append(key)
+        }
+
+        mutating func removeAll() {
+            entries.removeAll()
+            order.removeAll()
+        }
+    }
+
+    private static let breadboardCache = OSAllocatedUnfairLock(initialState: BreadboardLRUCache(maxEntries: 16))
+    private static let breadboardShadowPadding: CGFloat = 20.0
+    private static let breadboardMaxCachePixelDim: CGFloat = 4096.0
+    private static let breadboardScaleBuckets: [CGFloat] = [1.0, 1.5, 2.0, 3.0, 4.0]
+
+    static func clearBreadboardCache() {
+        breadboardCache.withLock { $0.removeAll() }
+    }
+
+    static var breadboardCacheCount: Int {
+        breadboardCache.withLock { $0.entries.count }
+    }
+
+    private static func quantizedBreadboardScale(for ctx: CGContext, contentWidth: CGFloat, contentHeight: CGFloat) -> CGFloat {
+        let ctm = ctx.ctm
+        let rawScale = max(hypot(ctm.a, ctm.b), hypot(ctm.c, ctm.d))
+        let bucket = breadboardScaleBuckets.first { $0 >= rawScale } ?? breadboardScaleBuckets.last ?? 4.0
+        let maxDim = max(contentWidth, contentHeight)
+        if maxDim > 0 {
+            let maxAllowedScale = breadboardMaxCachePixelDim / maxDim
+            return max(1.0, min(bucket, maxAllowedScale))
+        }
+        return bucket
+    }
+
+    private static func cachedStaticBreadboardImage(
+        spec: BreadboardSpec,
+        finish: String,
+        renderStyle: ComponentRenderStyle,
+        theme: CanvasTheme,
+        scale: CGFloat
+    ) -> CGImage? {
+        let key = BreadboardCacheKey(
+            kind: spec.kind,
+            columns: spec.columns,
+            hasTopPowerRails: spec.hasTopPowerRails,
+            hasBottomPowerRails: spec.hasBottomPowerRails,
+            hasTerminalStrips: spec.hasTerminalStrips,
+            finish: finish,
+            renderStyle: renderStyle,
+            themePreset: theme.themePreset,
+            isDark: theme.isDark,
+            quantizedScaleMilli: Int((scale * 1000.0).rounded())
+        )
+        if let hit = breadboardCache.withLock({ $0.get(key) }) {
+            return hit
+        }
+
+        let width = CGFloat(spec.gridSize.width) * pitch
+        let height = CGFloat(spec.gridSize.height) * pitch
+        let pad = breadboardShadowPadding
+        let totalW = width + pad * 2
+        let totalH = height + pad * 2
+        let pixelW = max(1, Int((totalW * scale).rounded(.up)))
+        let pixelH = max(1, Int((totalH * scale).rounded(.up)))
+
+        guard let bitmapCtx = CGContext(
+            data: nil,
+            width: pixelW,
+            height: pixelH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        bitmapCtx.setShouldAntialias(true)
+        bitmapCtx.setAllowsAntialiasing(true)
+        bitmapCtx.interpolationQuality = .high
+        // Flipped user space matching CircuitCanvasNSView (y increases downward)
+        bitmapCtx.translateBy(x: 0, y: CGFloat(pixelH))
+        bitmapCtx.scaleBy(x: scale, y: -scale)
+        bitmapCtx.translateBy(x: pad, y: pad)
+
+        drawStaticBreadboard(
+            spec: spec,
+            origin: .zero,
+            finish: finish,
+            renderStyle: renderStyle,
+            theme: theme,
+            in: bitmapCtx
+        )
+
+        guard let image = bitmapCtx.makeImage() else { return nil }
+        breadboardCache.withLock { $0.insert(image, for: key) }
+        return image
+    }
 
     // MARK: - Breadboard Rendering
 
@@ -23,7 +166,8 @@ public enum ComponentRenderer {
         showVoltageColors: Bool = false,
         showReferenceDesignators: Bool = true,
         isSimulating: Bool = true,
-        renderStyle: ComponentRenderStyle = .physical
+        renderStyle: ComponentRenderStyle = .physical,
+        useCache: Bool = true
     ) {
         let spec = bb.spec
         let origin = bb.position.toCanvasPoint()
@@ -37,10 +181,178 @@ public enum ComponentRenderer {
             return set
         }()
         let liveVoltageColors = isSimulating && showVoltageColors
-
         let palette = BreadboardPalette(finish: bb.colorTheme)
 
         ctx.saveGState()
+
+        var blittedFromCache = false
+        if useCache {
+            let pad = breadboardShadowPadding
+            let scale = quantizedBreadboardScale(
+                for: ctx,
+                contentWidth: width + pad * 2,
+                contentHeight: height + pad * 2
+            )
+            if let cachedImage = cachedStaticBreadboardImage(
+                spec: spec,
+                finish: bb.colorTheme,
+                renderStyle: renderStyle,
+                theme: theme,
+                scale: scale
+            ) {
+                let destRect = CGRect(
+                    x: origin.x - pad,
+                    y: origin.y - pad,
+                    width: width + pad * 2,
+                    height: height + pad * 2
+                )
+                ctx.saveGState()
+                ctx.translateBy(x: destRect.minX, y: destRect.maxY)
+                ctx.scaleBy(x: 1, y: -1)
+                ctx.draw(cachedImage, in: CGRect(x: 0, y: 0, width: destRect.width, height: destRect.height))
+                ctx.restoreGState()
+                blittedFromCache = true
+            }
+        }
+
+        if !blittedFromCache {
+            drawStaticBreadboard(
+                spec: spec,
+                origin: origin,
+                finish: bb.colorTheme,
+                renderStyle: renderStyle,
+                theme: theme,
+                in: ctx
+            )
+        }
+
+        // Dynamic selection ring & outer glow
+        if isSelected {
+            let bodyPath = CGPath(roundedRect: bodyRect, cornerWidth: isSchematic ? 4 : 10, cornerHeight: isSchematic ? 4 : 10, transform: nil)
+            ctx.addPath(bodyPath)
+            ctx.setStrokeColor(theme.selectionRing)
+            ctx.setLineWidth(2.5)
+            ctx.strokePath()
+
+            let glowRect = bodyRect.insetBy(dx: -4, dy: -4)
+            ctx.addPath(CGPath(roundedRect: glowRect, cornerWidth: isSchematic ? 7 : 13, cornerHeight: isSchematic ? 7 : 13, transform: nil))
+            ctx.setStrokeColor(theme.selectionRing.copy(alpha: 0.35) ?? theme.selectionRing)
+            ctx.setLineWidth(3)
+            ctx.strokePath()
+        }
+
+        // Highlight connected internal copper strip(s) when hovered or net-highlighted
+        for stripID in activeStrips {
+            let stripHoles = spec.holes.filter { $0.stripID == stripID }
+            if let first = stripHoles.first {
+                var minX = origin.x + CGFloat(first.localOffset.x) * pitch
+                var maxX = minX
+                var minY = origin.y + CGFloat(first.localOffset.y) * pitch
+                var maxY = minY
+                for h in stripHoles {
+                    let pt = bb.worldPosition(for: h).toCanvasPoint()
+                    minX = min(minX, pt.x)
+                    maxX = max(maxX, pt.x)
+                    minY = min(minY, pt.y)
+                    maxY = max(maxY, pt.y)
+                }
+                let stripRect = CGRect(x: minX - 8, y: minY - 8, width: (maxX - minX) + 16, height: (maxY - minY) + 16)
+                let stripPath = CGPath(roundedRect: stripRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+                ctx.addPath(stripPath)
+                ctx.setFillColor(theme.accentBlue.copy(alpha: theme.isDark ? 0.28 : 0.20) ?? theme.accentBlue)
+                ctx.fillPath()
+                ctx.addPath(stripPath)
+                ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.85) ?? theme.accentBlue)
+                ctx.setLineWidth(1.5)
+                ctx.strokePath()
+            }
+        }
+
+        // Dynamic tie-point hole overlays (only for highlighted strips, aligned drag points, or live voltage colors)
+        if !activeStrips.isEmpty || !alignedWorldPoints.isEmpty || (liveVoltageColors && !nodeVoltages.isEmpty) {
+            let outerSize: CGFloat = 9.0
+            let innerSize: CGFloat = 5.4
+            for hole in spec.holes {
+                let wp = bb.worldPosition(for: hole)
+                let isStripHit = !activeStrips.isEmpty && activeStrips.contains(hole.stripID)
+                let isAligned = !alignedWorldPoints.isEmpty && alignedWorldPoints.contains(wp)
+                let voltage: Double? = liveVoltageColors ? nodeVoltages[wp].flatMap { abs($0) > 0.1 ? $0 : nil } : nil
+
+                guard isStripHit || isAligned || voltage != nil else { continue }
+
+                let p = wp.toCanvasPoint()
+                if isSchematic {
+                    let r: CGFloat = isAligned || isStripHit ? 4.2 : 3.0
+                    let hr = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+                    if isAligned {
+                        ctx.setFillColor(theme.okGreen)
+                        ctx.fillEllipse(in: hr)
+                    } else if isStripHit {
+                        ctx.setFillColor(theme.accentBlue)
+                        ctx.fillEllipse(in: hr)
+                    } else if let v = voltage {
+                        ctx.setFillColor(theme.voltageColor(for: v))
+                        ctx.fillEllipse(in: hr)
+                    }
+                } else {
+                    let outerRect = CGRect(x: p.x - outerSize / 2, y: p.y - outerSize / 2, width: outerSize, height: outerSize)
+                    let innerRect = CGRect(x: p.x - innerSize / 2, y: p.y - innerSize / 2, width: innerSize, height: innerSize)
+
+                    let outerPath = CGPath(roundedRect: outerRect, cornerWidth: 1.8, cornerHeight: 1.8, transform: nil)
+                    ctx.addPath(outerPath)
+                    if isAligned {
+                        ctx.setFillColor(theme.okGreen)
+                    } else if isStripHit {
+                        ctx.setFillColor(theme.accentBlue)
+                    } else if let v = voltage {
+                        ctx.setFillColor(theme.voltageColor(for: v))
+                    } else {
+                        ctx.setFillColor(palette.holeRim)
+                    }
+                    ctx.fillPath()
+
+                    ctx.setFillColor(isAligned ? CGColor(red: 0.08, green: 0.25, blue: 0.12, alpha: 1) : palette.holeInterior)
+                    ctx.fill(innerRect)
+                }
+
+                if isAligned {
+                    ctx.addEllipse(in: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16))
+                    ctx.setStrokeColor(theme.okGreen)
+                    ctx.setLineWidth(2.0)
+                    ctx.strokePath()
+                }
+            }
+        }
+
+        // Board label at top-center outside edge
+        if showReferenceDesignators {
+            let titleFont = cachedSystemFont(size: 10, weight: .semibold)
+            drawText(
+                "\(bb.label) • \(bb.kind.shortName)",
+                at: CGPoint(x: origin.x + width * 0.5, y: origin.y - 10),
+                font: titleFont,
+                color: theme.textSecondary,
+                in: ctx
+            )
+        }
+
+        ctx.restoreGState()
+    }
+
+    /// Renders all static breadboard artwork (body, shadow, border, rails, trench, labels, and default holes).
+    private static func drawStaticBreadboard(
+        spec: BreadboardSpec,
+        origin: CGPoint,
+        finish: String,
+        renderStyle: ComponentRenderStyle,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        let width = CGFloat(spec.gridSize.width) * pitch
+        let height = CGFloat(spec.gridSize.height) * pitch
+        let bodyRect = CGRect(x: origin.x, y: origin.y, width: width, height: height)
+        let isSchematic = renderStyle == .schematic
+        let palette = BreadboardPalette(finish: finish)
 
         // Body fill & elevation
         let bodyPath = CGPath(roundedRect: bodyRect, cornerWidth: isSchematic ? 4 : 10, cornerHeight: isSchematic ? 4 : 10, transform: nil)
@@ -61,24 +373,16 @@ public enum ComponentRenderer {
             ctx.restoreGState()
         }
 
-        // Outer border
+        // Unselected outer border
         ctx.addPath(bodyPath)
-        ctx.setStrokeColor(isSelected ? theme.selectionRing : (isSchematic ? theme.componentBodyStroke.copy(alpha: 0.65) ?? theme.componentBodyStroke : palette.border))
-        ctx.setLineWidth(isSelected ? 2.5 : (isSchematic ? 1.0 : 1.25))
-        if isSchematic && !isSelected {
+        ctx.setStrokeColor(isSchematic ? theme.componentBodyStroke.copy(alpha: 0.65) ?? theme.componentBodyStroke : palette.border)
+        ctx.setLineWidth(isSchematic ? 1.0 : 1.25)
+        if isSchematic {
             ctx.setLineDash(phase: 0, lengths: [6, 4])
         }
         ctx.strokePath()
-        if isSchematic && !isSelected {
+        if isSchematic {
             ctx.setLineDash(phase: 0, lengths: [])
-        }
-
-        if isSelected {
-            let glowRect = bodyRect.insetBy(dx: -4, dy: -4)
-            ctx.addPath(CGPath(roundedRect: glowRect, cornerWidth: isSchematic ? 7 : 13, cornerHeight: isSchematic ? 7 : 13, transform: nil))
-            ctx.setStrokeColor(theme.selectionRing.copy(alpha: 0.35) ?? theme.selectionRing)
-            ctx.setLineWidth(3)
-            ctx.strokePath()
         }
 
         // Power rail stripes (red + and blue -)
@@ -169,101 +473,44 @@ public enum ComponentRenderer {
             drawRailStripe(from: CGPoint(x: lineLeft, y: yNeg), to: CGPoint(x: lineRight, y: yNeg), color: railBlue, sign: "−", in: ctx)
         }
 
-        // Highlight connected internal copper strip(s) behind holes when hovered or net-highlighted
-        for stripID in activeStrips {
-            let stripHoles = spec.holes.filter { $0.stripID == stripID }
-            if let first = stripHoles.first {
-                var minX = origin.x + CGFloat(first.localOffset.x) * pitch
-                var maxX = minX
-                var minY = origin.y + CGFloat(first.localOffset.y) * pitch
-                var maxY = minY
-                for h in stripHoles {
-                    let pt = bb.worldPosition(for: h).toCanvasPoint()
-                    minX = min(minX, pt.x)
-                    maxX = max(maxX, pt.x)
-                    minY = min(minY, pt.y)
-                    maxY = max(maxY, pt.y)
-                }
-                let stripRect = CGRect(x: minX - 8, y: minY - 8, width: (maxX - minX) + 16, height: (maxY - minY) + 16)
-                let stripPath = CGPath(roundedRect: stripRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
-                ctx.addPath(stripPath)
-                ctx.setFillColor(theme.accentBlue.copy(alpha: theme.isDark ? 0.28 : 0.20) ?? theme.accentBlue)
-                ctx.fillPath()
-                ctx.addPath(stripPath)
-                ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.85) ?? theme.accentBlue)
-                ctx.setLineWidth(1.5)
-                ctx.strokePath()
+        // Batched default tie-point holes (single CGMutablePath per layer)
+        if isSchematic {
+            let holesPath = CGMutablePath()
+            let r: CGFloat = 3.0
+            for hole in spec.holes {
+                let px = origin.x + CGFloat(hole.localOffset.x) * pitch
+                let py = origin.y + CGFloat(hole.localOffset.y) * pitch
+                holesPath.addEllipse(in: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2))
             }
-        }
-
-        // Tie-point holes (metallic-rimmed square sockets in physical, crisp circles in schematic)
-        let outerSize: CGFloat = 9.0
-        let innerSize: CGFloat = 5.4
-        for hole in spec.holes {
-            let wp = bb.worldPosition(for: hole)
-            let p = wp.toCanvasPoint()
-            let isStripHit = activeStrips.contains(hole.stripID)
-            let isAligned = alignedWorldPoints.contains(wp)
-
-            if isSchematic {
-                let r: CGFloat = isAligned || isStripHit ? 4.2 : 3.0
-                let hr = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-                if isAligned {
-                    ctx.setFillColor(theme.okGreen)
-                    ctx.fillEllipse(in: hr)
-                } else if isStripHit {
-                    ctx.setFillColor(theme.accentBlue)
-                    ctx.fillEllipse(in: hr)
-                } else if liveVoltageColors, let v = nodeVoltages[wp], abs(v) > 0.1 {
-                    ctx.setFillColor(theme.voltageColor(for: v))
-                    ctx.fillEllipse(in: hr)
-                } else {
-                    ctx.setStrokeColor(theme.componentBodyStroke.copy(alpha: 0.55) ?? theme.componentBodyStroke)
-                    ctx.setLineWidth(1.0)
-                    ctx.strokeEllipse(in: hr)
-                }
-            } else {
-                let outerRect = CGRect(x: p.x - outerSize / 2, y: p.y - outerSize / 2, width: outerSize, height: outerSize)
-                let innerRect = CGRect(x: p.x - innerSize / 2, y: p.y - innerSize / 2, width: innerSize, height: innerSize)
-
-                let outerPath = CGPath(roundedRect: outerRect, cornerWidth: 1.8, cornerHeight: 1.8, transform: nil)
-                ctx.addPath(outerPath)
-                if isAligned {
-                    ctx.setFillColor(theme.okGreen)
-                } else if isStripHit {
-                    ctx.setFillColor(theme.accentBlue)
-                } else if liveVoltageColors, let v = nodeVoltages[wp], abs(v) > 0.1 {
-                    ctx.setFillColor(theme.voltageColor(for: v))
-                } else {
-                    ctx.setFillColor(palette.holeRim)
-                }
-                ctx.fillPath()
-
-                ctx.setFillColor(isAligned ? CGColor(red: 0.08, green: 0.25, blue: 0.12, alpha: 1) : palette.holeInterior)
-                ctx.fill(innerRect)
+            ctx.addPath(holesPath)
+            ctx.setStrokeColor(theme.componentBodyStroke.copy(alpha: 0.55) ?? theme.componentBodyStroke)
+            ctx.setLineWidth(1.0)
+            ctx.strokePath()
+        } else {
+            let outerSize: CGFloat = 9.0
+            let innerSize: CGFloat = 5.4
+            let halfOuter = outerSize * 0.5
+            let halfInner = innerSize * 0.5
+            let outerPaths = CGMutablePath()
+            let innerPaths = CGMutablePath()
+            for hole in spec.holes {
+                let px = origin.x + CGFloat(hole.localOffset.x) * pitch
+                let py = origin.y + CGFloat(hole.localOffset.y) * pitch
+                outerPaths.addRoundedRect(
+                    in: CGRect(x: px - halfOuter, y: py - halfOuter, width: outerSize, height: outerSize),
+                    cornerWidth: 1.8,
+                    cornerHeight: 1.8
+                )
+                innerPaths.addRect(CGRect(x: px - halfInner, y: py - halfInner, width: innerSize, height: innerSize))
             }
+            ctx.addPath(outerPaths)
+            ctx.setFillColor(palette.holeRim)
+            ctx.fillPath()
 
-            if isAligned {
-                ctx.addEllipse(in: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16))
-                ctx.setStrokeColor(theme.okGreen)
-                ctx.setLineWidth(2.0)
-                ctx.strokePath()
-            }
+            ctx.addPath(innerPaths)
+            ctx.setFillColor(palette.holeInterior)
+            ctx.fillPath()
         }
-
-        // Board label at top-center outside edge
-        if showReferenceDesignators {
-            let titleFont = cachedSystemFont(size: 10, weight: .semibold)
-            drawText(
-                "\(bb.label) • \(bb.kind.shortName)",
-                at: CGPoint(x: origin.x + width * 0.5, y: origin.y - 10),
-                font: titleFont,
-                color: theme.textSecondary,
-                in: ctx
-            )
-        }
-
-        ctx.restoreGState()
     }
 
     private static func drawRailStripe(from a: CGPoint, to b: CGPoint, color: CGColor, sign: String, in ctx: CGContext) {

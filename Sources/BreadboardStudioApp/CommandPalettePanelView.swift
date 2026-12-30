@@ -15,18 +15,29 @@ private struct PaletteCommand {
 @MainActor
 final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let viewModel: StudioViewModel
+    let mode: CommandPaletteMode
     private let search = NSTextField()
     private let table = NSTableView()
     private let empty = UI.label("No matches", size: 12, color: .secondaryLabelColor)
     private var glass: (any GlassSurface)!
     private var results: [PaletteCommand] = []
-    private lazy var commands = actionCommands + boardCommands + templateCommands + partCommands
+    private lazy var commands: [PaletteCommand] = {
+        switch mode {
+        case .all:
+            return actionCommands + boardCommands + templateCommands + partCommands
+        case .addComponent:
+            return prioritizedPartCommands
+        }
+    }()
 
-    init(viewModel: StudioViewModel) {
+    init(viewModel: StudioViewModel, mode: CommandPaletteMode = .all) {
         self.viewModel = viewModel
+        self.mode = mode
         super.init(frame: .zero)
 
-        search.placeholderString = "Search parts, boards, templates and actions"
+        search.placeholderString = mode == .addComponent
+            ? "Add component… (click canvas to place, R to rotate)"
+            : "Search parts, boards, templates and actions"
         search.font = .systemFont(ofSize: 15)
         search.isBordered = false
         search.drawsBackground = false
@@ -51,9 +62,9 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
 
-        let header = UI.stack([UI.image("magnifyingglass", size: 14), search], spacing: 9,
-                              insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
-        header.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        let header = UI.stack([UI.image("magnifyingglass", size: StudioMetrics.toolbarIconSize), search], spacing: StudioMetrics.spaceMD,
+                              insets: NSEdgeInsets(top: 0, left: StudioMetrics.panelHorizontal + 2, bottom: 0, right: StudioMetrics.panelHorizontal + 2))
+        header.heightAnchor.constraint(equalToConstant: StudioMetrics.panelHeaderHeight).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 336).isActive = true
 
         let body = FlippedView()
@@ -74,7 +85,7 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
 
     override func layout() {
         super.layout()
-        let size = NSSize(width: 480, height: 383)
+        let size = NSSize(width: 480, height: StudioMetrics.panelHeaderHeight + 1 + 336)
         glass.frame = NSRect(x: ((bounds.width - size.width) / 2).rounded(), y: (bounds.height * 0.14).rounded(),
                              width: size.width, height: size.height)
     }
@@ -224,6 +235,9 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
                 viewModel.showCircuitAnalyzer()
             },
             action("Add Label", "textformat", "T", keywords: "text annotation note") { viewModel.addLabel() },
+            action("Quick Add Component…", "plus.circle", "A", keywords: "place part insert") {
+                viewModel.openAddComponentPalette()
+            },
             action("Zoom to Fit", "arrow.up.left.and.arrow.down.right", "⌘9") { viewModel.zoomToFit() },
             action("Toggle Oscilloscope", StudioTheme.oscilloscopeSymbol, "⌘3", keywords: "scope diagnostics") {
                 viewModel.showOscilloscopeDrawer.toggle()
@@ -240,6 +254,11 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Crosshairs: \(mode.rawValue.capitalized)", "scope", keywords: "alignment guides cursor") {
                 viewModel.crosshairMode = mode
             }
+        }
+        if viewModel.primaryEditableProperty != nil {
+            commands.append(action("Quick Edit Value…", "slider.horizontal.3", "E", keywords: "value resistance voltage capacitance") {
+                viewModel.requestInlineValueEdit()
+            })
         }
         if !viewModel.selection.componentIDs.isEmpty {
             commands.append(action("Create Custom IC…", "shippingbox", keywords: "package subcircuit") {
@@ -302,6 +321,44 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
                 keywords: "\(descriptor.typeID) \(descriptor.summary)"
             ) {
                 // The part follows the cursor: R rotates it, a click drops it.
+                viewModel.canvasController.beginInteractivePlacement(typeID: descriptor.typeID)
+            }
+        }
+    }
+
+    /// Lists favorited and recently used components first for instant `A` quick-add.
+    private var prioritizedPartCommands: [PaletteCommand] {
+        let viewModel = viewModel
+        let builtIn = ComponentCatalog.shared.allDescriptors
+        let builtInIDs = Set(builtIn.map(\.typeID))
+        let custom = viewModel.document.subcircuits
+            .filter { !builtInIDs.contains($0.typeID) }
+            .map { $0.makeDescriptor() }
+        let all = builtIn + custom
+        let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.typeID, $0) })
+
+        let favs = Set(viewModel.favoriteComponentIDs)
+        var ordered: [ComponentDescriptor] = []
+        var seen = Set<String>()
+
+        for id in viewModel.favoriteComponentIDs {
+            if seen.insert(id).inserted, let desc = byID[id] { ordered.append(desc) }
+        }
+        for id in viewModel.recentComponentIDs {
+            if seen.insert(id).inserted, let desc = byID[id] { ordered.append(desc) }
+        }
+        for desc in all where seen.insert(desc.typeID).inserted {
+            ordered.append(desc)
+        }
+
+        return ordered.map { descriptor in
+            let isFav = favs.contains(descriptor.typeID)
+            return PaletteCommand(
+                title: descriptor.displayName,
+                category: isFav ? "★ \(descriptor.category.rawValue)" : descriptor.category.rawValue,
+                symbol: StudioTheme.symbolName(for: descriptor.symbolKind),
+                keywords: "\(descriptor.typeID) \(descriptor.summary)"
+            ) {
                 viewModel.canvasController.beginInteractivePlacement(typeID: descriptor.typeID)
             }
         }

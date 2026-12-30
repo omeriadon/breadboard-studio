@@ -13,15 +13,60 @@ private func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> 
     NSColor(srgbRed: r, green: g, blue: b, alpha: a)
 }
 
+/// Shared layout, spacing, typography, and stroke tokens for consistent, balanced proportions across all views.
+enum StudioMetrics {
+    // Spacing scale
+    nonisolated static let spaceXS: CGFloat = 4
+    nonisolated static let spaceSM: CGFloat = 6
+    nonisolated static let spaceMD: CGFloat = 8
+    nonisolated static let spaceLG: CGFloat = 12
+    nonisolated static let spaceXL: CGFloat = 16
+    nonisolated static let spaceXXL: CGFloat = 20
+
+    // Corner radii
+    nonisolated static let panelRadius: CGFloat = 10
+    nonisolated static let cardRadius: CGFloat = 8
+    nonisolated static let controlRadius: CGFloat = 6
+
+    // Standard heights & icon sizes
+    nonisolated static let panelHeaderHeight: CGFloat = 44
+    nonisolated static let drawerHeaderHeight: CGFloat = 36
+    nonisolated static let toolbarIconSize: CGFloat = 14
+    nonisolated static let controlIconSize: CGFloat = 12
+    nonisolated static let compactIconSize: CGFloat = 11
+    nonisolated static let iconButtonWidth: CGFloat = 26
+    nonisolated static let iconButtonHeight: CGFloat = 22
+
+    // Standard insets
+    nonisolated static let panelHorizontal: CGFloat = 12
+    nonisolated static let panelVertical: CGFloat = 10
+    nonisolated static let sectionInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+    nonisolated static let cardInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+    nonisolated static let sheetInsets = NSEdgeInsets(top: 18, left: 20, bottom: 16, right: 20)
+
+    // Typography
+    nonisolated static let panelTitleSize: CGFloat = 13
+    nonisolated static let sectionHeaderSize: CGFloat = 10.5
+    nonisolated static let bodySize: CGFloat = 12
+    nonisolated static let compactBodySize: CGFloat = 11
+    nonisolated static let captionSize: CGFloat = 10
+
+    // Hairlines & subtle surfaces
+    nonisolated static let hairlineWidth: CGFloat = 1
+    @MainActor static var hairlineColor: NSColor { NSColor.separatorColor.withAlphaComponent(0.75) }
+    @MainActor static var cardStrokeColor: NSColor { NSColor.separatorColor.withAlphaComponent(0.6) }
+    @MainActor static var cardFillColor: NSColor { NSColor.labelColor.withAlphaComponent(0.04) }
+}
+
 @MainActor
 enum StudioTheme {
     /// Xcode Blue, the app-wide accent.
     static var accent: NSColor { StudioSettings.shared.accentColor }
 
     /// Corner radii: panels and drawers, inner cards, controls.
-    nonisolated static let panelRadius: CGFloat = 10
-    nonisolated static let cardRadius: CGFloat = 8
-    nonisolated static let controlRadius: CGFloat = 6
+    nonisolated static let panelRadius: CGFloat = StudioMetrics.panelRadius
+    nonisolated static let cardRadius: CGFloat = StudioMetrics.cardRadius
+    nonisolated static let controlRadius: CGFloat = StudioMetrics.controlRadius
 
     static let scopeBackground = rgb(0.03, 0.055, 0.095)
     static let scopeGridMinor = rgb(0.14, 0.25, 0.40, 0.45)
@@ -164,24 +209,12 @@ enum StudioTheme {
         }
     }
 
-    private static let customPrefix = "custom:"
+    private static let customPrefix = SFGiantIconBridge.customPrefix
     private static func custom(_ name: String) -> String { customPrefix + name }
-    private static var customCache: [String: NSImage] = [:]
 
     /// A bundled SF Builder symbol as a square template image.
     static func customSymbol(_ name: String, pointSize: CGFloat = 15) -> NSImage? {
-        let key = "\(name)@\(pointSize)"
-        if let cached = customCache[key] { return cached }
-        // Unbundled builds (`swift run`) read straight from the source tree.
-        let url = Bundle.main.url(forResource: name, withExtension: "pdf", subdirectory: "Symbols")
-            ?? URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Assets/Symbols/\(name).pdf")
-        guard let image = NSImage(contentsOf: url) else { return nil }
-        image.isTemplate = true
-        image.size = NSSize(width: pointSize, height: pointSize)
-        customCache[key] = image
-        return image
+        SFGiantIconBridge.customSymbol(name, pointSize: pointSize)
     }
 
     static func ledColor(named name: String) -> NSColor {
@@ -213,16 +246,20 @@ enum StudioTheme {
 
     // MARK: - Factories
 
-    static func symbol(_ name: String, size: CGFloat = 12, weight: NSFont.Weight = .medium, description: String? = nil) -> NSImage {
-        if name.hasPrefix(customPrefix) {
-            // The frame is the whole glyph, so it needs to be larger than an SF Symbol's point size.
-            let image = customSymbol(String(name.dropFirst(customPrefix.count)), pointSize: (size * 1.25).rounded())?.copy() as? NSImage
-            image?.accessibilityDescription = description
-            return image ?? NSImage()
-        }
-        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
-        return NSImage(systemSymbolName: name, accessibilityDescription: description)?
-            .withSymbolConfiguration(configuration) ?? NSImage()
+    static func symbol(
+        _ name: String,
+        size: CGFloat = 12,
+        weight: NSFont.Weight = .medium,
+        renderingMode: SFGiantRenderingMode = .monochrome,
+        description: String? = nil
+    ) -> NSImage {
+        SFGiantIconBridge.image(
+            named: name,
+            pointSize: size,
+            weight: weight,
+            renderingMode: renderingMode,
+            description: description
+        )
     }
 
     /// A round, non-template color chip for menus and toolbar items.

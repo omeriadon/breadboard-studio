@@ -60,6 +60,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var playbackPill: SimulationPlaybackPillView
     private var playbackTop: NSLayoutConstraint!
     private var isPlaybackShown = false
+    private let tuningPill: LiveTuningPillView
     private let libraryGlass: SidebarContainerView
     private let tabGlass: any GlassSurface
     private let inspectorGlass: SidebarContainerView
@@ -71,6 +72,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var rightHandle: ResizeHandleView!
 
     private var palette: CommandPalettePanelView?
+    private let inlineValuePopover = InlineValuePopoverController()
     private var sheet: (kind: SheetKind, controller: StudioSheetController)?
     private var modelObserver: Coalescer?
     private var liveObserver: Coalescer?
@@ -104,6 +106,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         ])
         tabGlass = StudioTheme.glass(tabBar, radius: 10, interactive: false)
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
+        tuningPill = LiveTuningPillView(viewModel: viewModel)
         statusGlass = StudioTheme.glass(statusBar, radius: StudioTheme.cardRadius)
         drawerGlass = StudioTheme.glass(drawer)
         meterGlass = StudioTheme.glass(meter)
@@ -168,11 +171,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         )
         if #available(macOS 26.0, *) { inspector.prefersCompactControlSizeMetrics = true }
 
-        for view in [canvas, toolbarHaze, tabGlass, statusGlass, drawerGlass, meterGlass, toolRail, toastGlass,
+        for view in [canvas, toolbarHaze, tabGlass, statusGlass, drawerGlass, meterGlass, tuningPill, toolRail, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
         }
+        tuningPill.isHidden = true
         // The resize strips only take the pointer; alpha hides their grip without affecting hit-testing.
         leftHandle.alphaValue = 0
         rightHandle.alphaValue = 0
@@ -199,6 +203,23 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func connect(_ viewModel: StudioViewModel) {
         viewModel.onStatusTextChange = { [weak self] in self?.statusBar.updateStatusText() }
         viewModel.openInTab = { [weak self] url in self?.open(url) ?? false }
+        viewModel.onRequestInlineValueEdit = { [weak self] in self?.presentInlineValuePopover() }
+    }
+
+    private func presentInlineValuePopover() {
+        guard let target = viewModel.primaryEditableProperty else { return }
+        let leftWidth = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) + sidebarInset : 0
+        let rightWidth = viewModel.showRightSidebar ? CGFloat(settings.rightSidebarWidth) + sidebarInset : 0
+        let centerX = leftWidth + (root.bounds.width - leftWidth - rightWidth) / 2
+        let centerY = root.bounds.height * 0.42
+        let anchorRect = NSRect(x: centerX.rounded() - 1, y: centerY.rounded() - 1, width: 2, height: 2)
+        inlineValuePopover.present(
+            for: target,
+            viewModel: viewModel,
+            relativeTo: anchorRect,
+            of: root,
+            restoreResponder: window?.firstResponder ?? canvas
+        )
     }
 
     private func observeActiveTab() {
@@ -249,6 +270,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         old.viewModel.showCommandPalette = false
         syncSheet()
         syncPalette()
+        inlineValuePopover.dismiss()
         old.canvas.cancelInteractivePlacement()
         old.canvas.multimeterProbes.placementMode = .none
         old.viewModel.isWindowOccluded = true
@@ -290,6 +312,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         playbackPill.removeFromSuperview()
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         installPlaybackPill()
+        tuningPill.bind(viewModel)
     }
 
     func closeActiveTab() {
@@ -460,6 +483,13 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             drawerGlass.frame = NSRect(x: minX, y: bottom - 205, width: width, height: 205)
             bottom -= 213
         }
+        if !tuningPill.isHidden {
+            let pillSize = tuningPill.fittingSize
+            let pillWidth = min(max(pillSize.width, 320), max(0, width - 16))
+            let pillX = (minX + (width - pillWidth) / 2).rounded()
+            let pillY = (bottom - LiveTuningPillView.height).rounded()
+            tuningPill.frame = NSRect(x: pillX, y: pillY, width: pillWidth, height: LiveTuningPillView.height)
+        }
         if viewModel.showMultimeter {
             let size = meter.fittingSize
             let meterHeight = min(size.height, max(0, bottom - top))
@@ -534,6 +564,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         meter.update()
 
         syncPlaybackPill()
+        tuningPill.isHidden = !tuningPill.update()
         syncPalette()
         syncSheet()
         root.needsLayout = true
@@ -544,6 +575,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         canvas.snapshot = viewModel.snapshot
         if isOutlineVisible, viewModel.isSimulating { updateOutlineRows() }
         if isPlaybackShown { playbackPill.update() }
+        if !tuningPill.isHidden { tuningPill.update() }
         if viewModel.showRightSidebar { inspector.update() }
         statusBar.update()
         if viewModel.showOscilloscopeDrawer { drawer.update() }
@@ -594,13 +626,19 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func syncPalette() {
-        if viewModel.showCommandPalette, palette == nil {
-            let view = CommandPalettePanelView(viewModel: viewModel)
-            view.frame = root.bounds
-            root.addSubview(view)
-            palette = view
-            view.focusSearch()
-        } else if !viewModel.showCommandPalette, let view = palette {
+        if viewModel.showCommandPalette {
+            if let existing = palette, existing.mode != viewModel.commandPaletteMode {
+                existing.removeFromSuperview()
+                palette = nil
+            }
+            if palette == nil {
+                let view = CommandPalettePanelView(viewModel: viewModel, mode: viewModel.commandPaletteMode)
+                view.frame = root.bounds
+                root.addSubview(view)
+                palette = view
+                view.focusSearch()
+            }
+        } else if let view = palette {
             view.removeFromSuperview()
             palette = nil
         }

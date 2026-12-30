@@ -129,7 +129,7 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         button.bezelColor = StudioTheme.accent
         button.keyEquivalent = "\r"
         let fields = UI.stack(lines, .vertical, spacing: 8)
-        let row = UI.stack([fields, UI.spacer(), button], spacing: 12, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
+        let row = UI.stack([fields, UI.spacer(), button], spacing: StudioMetrics.spaceLG, insets: StudioMetrics.cardInsets)
         return StudioTheme.glass(row, radius: StudioTheme.cardRadius)
     }
 
@@ -161,11 +161,11 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         generate.bezelColor = StudioTheme.accent
 
         let lists = UI.stack([
-            UI.column([UI.label("Inputs (up to 10)", size: 11, weight: .semibold, color: .secondaryLabelColor), inputList], spacing: 4),
-            UI.column([UI.label("Outputs", size: 11, weight: .semibold, color: .secondaryLabelColor), outputList], spacing: 4),
-        ], spacing: 12, alignment: .top)
+            UI.column([UI.sectionHeader("Inputs (up to 10)"), inputList], spacing: StudioMetrics.spaceXS),
+            UI.column([UI.sectionHeader("Outputs"), outputList], spacing: StudioMetrics.spaceXS),
+        ], spacing: StudioMetrics.spaceLG, alignment: .top)
         lists.distribution = .fillEqually
-        let body = UI.column([lists, UI.stack([UI.spacer(), generate])], spacing: 8, insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
+        let body = UI.column([lists, UI.stack([UI.spacer(), generate])], spacing: StudioMetrics.spaceMD, insets: StudioMetrics.cardInsets)
         let card = StudioTheme.glass(body, radius: StudioTheme.cardRadius)
 
         truthTableView.dataSource = self

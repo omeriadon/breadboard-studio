@@ -16,7 +16,6 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
     private static let size = NSSize(width: 760, height: 580)
     private static let buttonHeight: CGFloat = 40
-    private static let xcodeBlue = NSColor(srgbRed: 0, green: 0.478, blue: 1, alpha: 1)
 
     init(perform: @escaping (WelcomeAction) -> Void) {
         self.perform = perform
@@ -163,7 +162,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     private func row(_ title: String, _ symbol: String, _ action: WelcomeAction) -> NSView {
         let row = WelcomeRowView()
         row.onClick = { [weak self] in self?.perform(action) }
-        let icon = UI.image(symbol, size: 15, color: Self.xcodeBlue)
+        let icon = UI.image(symbol, size: 15, color: StudioTheme.accent)
         icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
         UI.pin(UI.stack([icon, UI.label(title, size: 13, weight: .medium), UI.spacer()], spacing: 10), to: row,
                insets: NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
@@ -230,7 +229,7 @@ private final class WelcomeRowView: HoverRowView {
             NSColor.labelColor.withAlphaComponent(0.08).setFill()
             capsule.fill()
         }
-        NSColor.separatorColor.setStroke()
+        StudioMetrics.hairlineColor.setStroke()
         capsule.lineWidth = 0.5
         capsule.stroke()
     }

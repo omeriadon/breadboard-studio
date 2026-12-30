@@ -61,7 +61,9 @@ public final class StudioSettings: ObservableObject {
 
     private static let prefix = "studio."
     private let defaults: UserDefaults
+    public let syncedStore: SyncedSettingsStore
     private var isResetting = false
+    private var remoteSyncObserver: NSObjectProtocol?
 
     // General
     @Published public var confirmBreadboardDelete: Bool { didSet { save(confirmBreadboardDelete, "confirmBreadboardDelete") } }
@@ -127,14 +129,18 @@ public final class StudioSettings: ObservableObject {
 
     var canvasOverride: CanvasAppearanceOverride { effectiveTheme.canvasOverride }
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard, syncedStore: SyncedSettingsStore? = nil) {
         self.defaults = defaults
+        let store = syncedStore ?? (defaults === UserDefaults.standard
+            ? SyncedSettingsStore.shared
+            : SyncedSettingsStore(defaults: defaults, observeSystemStore: false))
+        self.syncedStore = store
 
         func value<T>(_ key: String, _ fallback: T) -> T {
-            defaults.object(forKey: Self.prefix + key) as? T ?? fallback
+            store.object(forKey: Self.prefix + key) as? T ?? fallback
         }
         func choice<T: RawRepresentable & Sendable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
-            defaults.string(forKey: Self.prefix + key).flatMap(T.init(rawValue:)) ?? fallback
+            store.string(forKey: Self.prefix + key).flatMap(T.init(rawValue:)) ?? fallback
         }
 
         confirmBreadboardDelete = value("confirmBreadboardDelete", true)
@@ -176,19 +182,45 @@ public final class StudioSettings: ObservableObject {
         exportIncludesGrid = value("exportGrid", true)
         exportIncludesSimulation = value("exportSimulation", true)
         bomFormat = choice("bomFormat", .markdown)
+
+        remoteSyncObserver = NotificationCenter.default.addObserver(
+            forName: SyncedSettingsStore.didPullRemoteChangesNotification,
+            object: store,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reloadFromStore()
+            }
+        }
+    }
+
+    isolated deinit {
+        if let remoteSyncObserver {
+            NotificationCenter.default.removeObserver(remoteSyncObserver)
+        }
     }
 
     private func save(_ value: Any, _ key: String) {
         guard !isResetting else { return }
-        defaults.set(value, forKey: Self.prefix + key)
+        syncedStore.set(value, forKey: Self.prefix + key)
+    }
+
+    /// Re-reads persisted values after a remote iCloud KVS pull without echoing writes back.
+    public func reloadFromStore() {
+        let fresh = StudioSettings(defaults: defaults, syncedStore: syncedStore)
+        applyValues(from: fresh)
     }
 
     public func resetToDefaults() {
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.prefix) {
-            defaults.removeObject(forKey: key)
+            syncedStore.removeObject(forKey: key)
         }
         // A fresh instance reads only fallbacks now that the keys are gone.
-        let fresh = StudioSettings(defaults: defaults)
+        let fresh = StudioSettings(defaults: defaults, syncedStore: syncedStore)
+        applyValues(from: fresh)
+    }
+
+    private func applyValues(from fresh: StudioSettings) {
         isResetting = true
         defer { isResetting = false }
 

@@ -28,6 +28,15 @@ public final class CircuitSimulator {
     /// The stamps of the last solution, kept for small-signal analysis.
     private(set) var linearization: Linearization?
 
+    /// Cached netlist and precomputed topology tables, reused across frames when the circuit is unchanged.
+    private var preparedNetlist: PreparedNetlist?
+    /// Reusable flat row-major MNA matrix (`n * n`) and solver scratch buffers.
+    private var matrixBuffer: [Double] = []
+    private var rhsBuffer: [Double] = []
+    private var solutionBuffer: [Double] = []
+    private var singularBuffer: [Int] = []
+    private var islandsBuffer = UnionFind()
+
     public init(options: SimulationOptions = SimulationOptions()) {
         self.options = options
     }
@@ -39,6 +48,7 @@ public final class CircuitSimulator {
         history = []
         lastProperties = [:]
         isDiscontinuous = true
+        preparedNetlist = nil
     }
 
     /// Advances the transient simulation by `dt` seconds.
@@ -113,13 +123,63 @@ public final class CircuitSimulator {
         }
     }
 
-    private func solve(document: CircuitDocument, catalog: ComponentCatalog, dt: Double, isDC: Bool) -> SimulationSnapshot {
+    private struct ElementTemplate {
+        var flat: FlatComponent
+        var model: ComponentSimulationModel
+        var nodes: [String: Int?]
+        var wiredPins: Set<String>
+    }
+
+    private struct WireNetwork {
+        struct Group {
+            var unknowns: [Int]
+            /// Row-major Laplacian of the wires between the unknown nodes.
+            var matrix: [Double]
+        }
+        var nodeOfKey: [NodeKey: Int]
+        var groups: [Group]
+        var ends: [(id: UUID, start: Int, end: Int)]
+    }
+
+    private struct PreparedNetlist {
+        var catalogID: ObjectIdentifier
+        var components: [ComponentInstance]
+        var wires: [Wire]
+        var breadboards: [BreadboardInstance]
+        var subcircuits: [SubcircuitDefinition]
+        var netLabels: [NetLabel]
+
+        var netlist: Netlist
+        var baseDiagnostics: [SimulationDiagnostic]
+        var nodeOfNet: [Int?]
+        var nodeCount: Int
+        var usersPerNet: [Int]
+        var elementTemplates: [ElementTemplate]
+        var breadboardHoleNets: [(point: GridPoint, net: Int)]
+        var componentPinNets: [(point: GridPoint, net: Int)]
+        var wireNetwork: WireNetwork
+
+        func matches(_ document: CircuitDocument, catalog: ComponentCatalog) -> Bool {
+            catalogID == ObjectIdentifier(catalog)
+                && components == document.components
+                && wires == document.wires
+                && breadboards == document.breadboards
+                && subcircuits == document.subcircuits
+                && netLabels == document.netLabels
+        }
+    }
+
+    private func prepareNetlist(document: CircuitDocument, catalog: ComponentCatalog) -> (prepared: PreparedNetlist, wasCached: Bool) {
+        if let cached = preparedNetlist, cached.matches(document, catalog: catalog) {
+            return (cached, true)
+        }
+
         var builder = NetlistBuilder(document: document, catalog: catalog)
         let netlist = builder.build()
-        var diagnostics = netlist.diagnostics
+        var baseDiagnostics = netlist.diagnostics
 
         let models = netlist.components.map { SimulationStampRegistry.shared.model(for: $0.descriptor.simulationModelID) }
-        let groundNet = netlist.groundNet ?? fallbackGround(netlist, models, &diagnostics)
+        let groundNet = netlist.groundNet ?? fallbackGround(netlist, models, &baseDiagnostics)
 
         // Nets -> matrix indices; ground is eliminated (nil).
         var nodeOfNet = [Int?](repeating: nil, count: netlist.netCount)
@@ -129,55 +189,123 @@ public final class CircuitSimulator {
             nodeCount += 1
         }
 
-        var voltages = [Double](repeating: 0, count: nodeCount)
-        for (key, net) in netlist.netOfKey {
-            if let node = nodeOfNet[net], let previous = lastVoltages[key] { voltages[node] = previous }
-        }
-
         // Count pins and wires per net, to tell dangling pins from connected ones.
         var usersPerNet = [Int](repeating: 0, count: netlist.netCount)
-        for key in netlist.netOfKey.keys {
+        for (key, net) in netlist.netOfKey {
             switch key {
-            case .pin, .ground: usersPerNet[netlist.netOfKey[key]!] += 1
+            case .pin, .ground: usersPerNet[net] += 1
             default: break
             }
         }
 
-        var elements: [Element] = []
+        var elementTemplates: [ElementTemplate] = []
+        elementTemplates.reserveCapacity(netlist.components.count)
         for (index, flat) in netlist.components.enumerated() {
             guard let model = models[index] else {
-                diagnostics.append(.make(.warning, "\(flat.instance.label): no simulation model “\(flat.descriptor.simulationModelID)”.", flat.ownerID))
+                baseDiagnostics.append(.make(.warning, "\(flat.instance.label): no simulation model “\(flat.descriptor.simulationModelID)”.", flat.ownerID))
                 continue
             }
             var nodes: [String: Int?] = [:]
+            nodes.reserveCapacity(flat.descriptor.pins.count)
             var wired: Set<String> = []
             for pin in flat.descriptor.pins {
                 guard let net = netlist.net(flat.instance.id, pin.id) else { continue }
                 nodes[pin.id] = .some(nodeOfNet[net])
                 if usersPerNet[net] > 1 { wired.insert(pin.id) }
             }
-            let context = StampContext(
-                component: flat.instance,
-                descriptor: flat.descriptor,
+            elementTemplates.append(ElementTemplate(flat: flat, model: model, nodes: nodes, wiredPins: wired))
+        }
+
+        var breadboardHoleNets: [(point: GridPoint, net: Int)] = []
+        for board in document.breadboards {
+            var netOfStrip: [String: Int] = [:]
+            for (key, net) in netlist.netOfKey {
+                if case let .strip(scope, id, stripID) = key, scope == NetlistBuilder.rootScope, id == board.id {
+                    netOfStrip[stripID] = net
+                }
+            }
+            if !netOfStrip.isEmpty {
+                for hole in board.spec.holes {
+                    if let net = netOfStrip[hole.stripID] {
+                        breadboardHoleNets.append((board.worldPosition(for: hole), net))
+                    }
+                }
+            }
+        }
+
+        var componentPinNets: [(point: GridPoint, net: Int)] = []
+        for component in document.components {
+            guard let descriptor = document.descriptor(for: component.typeID, catalog: catalog) else { continue }
+            for pin in descriptor.pins {
+                if let net = netlist.net(component.id, pin.id) {
+                    componentPinNets.append((component.worldPosition(for: pin), net))
+                }
+            }
+        }
+
+        let wireNetwork = buildWireNetwork(netlist)
+
+        let prepared = PreparedNetlist(
+            catalogID: ObjectIdentifier(catalog),
+            components: document.components,
+            wires: document.wires,
+            breadboards: document.breadboards,
+            subcircuits: document.subcircuits,
+            netLabels: document.netLabels,
+            netlist: netlist,
+            baseDiagnostics: baseDiagnostics,
+            nodeOfNet: nodeOfNet,
+            nodeCount: nodeCount,
+            usersPerNet: usersPerNet,
+            elementTemplates: elementTemplates,
+            breadboardHoleNets: breadboardHoleNets,
+            componentPinNets: componentPinNets,
+            wireNetwork: wireNetwork
+        )
+        preparedNetlist = prepared
+        return (prepared, false)
+    }
+
+    private func solve(document: CircuitDocument, catalog: ComponentCatalog, dt: Double, isDC: Bool) -> SimulationSnapshot {
+        let (prepared, wasCached) = prepareNetlist(document: document, catalog: catalog)
+        let netlist = prepared.netlist
+        var diagnostics = prepared.baseDiagnostics
+        let nodeOfNet = prepared.nodeOfNet
+        let nodeCount = prepared.nodeCount
+        let usersPerNet = prepared.usersPerNet
+
+        var voltages = [Double](repeating: 0, count: nodeCount)
+        if !lastVoltages.isEmpty {
+            for (key, net) in netlist.netOfKey {
+                if let node = nodeOfNet[net], let previous = lastVoltages[key] { voltages[node] = previous }
+            }
+        }
+
+        var elements: [Element] = []
+        elements.reserveCapacity(prepared.elementTemplates.count)
+        for template in prepared.elementTemplates {
+            let existingState = states[template.flat.instance.id]
+            var context = StampContext(
+                component: template.flat.instance,
+                descriptor: template.flat.descriptor,
                 dt: dt,
                 time: time + dt,
                 isDC: isDC,
-                state: states[flat.instance.id] ?? [:],
-                nodes: nodes,
-                wiredPins: wired
+                state: existingState ?? [:],
+                nodes: template.nodes,
+                wiredPins: template.wiredPins
             )
-            elements.append(Element(flat: flat, model: model, context: context))
+            context.isInitialising = existingState == nil
+            elements.append(Element(flat: template.flat, model: template.model, context: context))
         }
 
-        for i in elements.indices {
-            elements[i].context.isInitialising = states[elements[i].flat.instance.id] == nil
+        if !wasCached {
+            let properties = Dictionary(document.components.map { ($0.id, $0.properties) }, uniquingKeysWith: { first, _ in first })
+            if properties != lastProperties {
+                isDiscontinuous = true
+            }
+            lastProperties = properties
         }
-
-        let properties = Dictionary(document.components.map { ($0.id, $0.properties) }, uniquingKeysWith: { first, _ in first })
-        if properties != lastProperties {
-            isDiscontinuous = true
-        }
-        lastProperties = properties
 
         var problemsFound = SolveProblems()
         var averages = [Averages](repeating: Averages(), count: elements.count)
@@ -260,24 +388,12 @@ public final class CircuitSimulator {
 
         // Node voltages by world position (top-level pins, junctions and breadboard holes).
         var nodeVoltages: [GridPoint: Double] = [:]
-        for board in document.breadboards {
-            var netOfStrip: [String: Int] = [:]
-            for (key, net) in netlist.netOfKey {
-                if case let .strip(scope, id, stripID) = key, scope == NetlistBuilder.rootScope, id == board.id {
-                    netOfStrip[stripID] = net
-                }
-            }
-            for hole in board.spec.holes {
-                if let net = netOfStrip[hole.stripID] { nodeVoltages[board.worldPosition(for: hole)] = voltage(ofNet: net) }
-            }
+        nodeVoltages.reserveCapacity(prepared.breadboardHoleNets.count + prepared.componentPinNets.count)
+        for entry in prepared.breadboardHoleNets {
+            nodeVoltages[entry.point] = voltage(ofNet: entry.net)
         }
-        for component in document.components {
-            guard let descriptor = document.descriptor(for: component.typeID, catalog: catalog) else { continue }
-            for pin in descriptor.pins {
-                if let net = netlist.net(component.id, pin.id) {
-                    nodeVoltages[component.worldPosition(for: pin)] = voltage(ofNet: net)
-                }
-            }
+        for entry in prepared.componentPinNets {
+            nodeVoltages[entry.point] = voltage(ofNet: entry.net)
         }
 
         for label in document.netLabels {
@@ -286,8 +402,9 @@ public final class CircuitSimulator {
             }
         }
 
-        let wireCurrents = wireCurrents(netlist, pinInjections)
+        let wireCurrents = wireCurrents(prepared.wireNetwork, pinInjections)
         var wireTelemetry: [UUID: WireTelemetry] = [:]
+        wireTelemetry.reserveCapacity(netlist.wires.count)
         for wire in netlist.wires {
             guard let net = netlist.netOfKey[wire.start] else { continue }
             wireTelemetry[wire.id] = WireTelemetry(voltage: voltage(ofNet: net), current: wireCurrents[wire.id] ?? 0)
@@ -598,6 +715,28 @@ public final class CircuitSimulator {
         return result
     }
 
+    private func prepareSolverBuffers(size n: Int) {
+        let matrixCount = n * n
+        if matrixBuffer.count != matrixCount {
+            matrixBuffer = [Double](repeating: 0, count: matrixCount)
+        } else if matrixCount > 0 {
+            matrixBuffer.withUnsafeMutableBufferPointer { buf in
+                buf.initialize(repeating: 0)
+            }
+        }
+        if rhsBuffer.count != n {
+            rhsBuffer = [Double](repeating: 0, count: n)
+        } else if n > 0 {
+            rhsBuffer.withUnsafeMutableBufferPointer { buf in
+                buf.initialize(repeating: 0)
+            }
+        }
+        if solutionBuffer.count != n {
+            solutionBuffer = [Double](repeating: 0, count: n)
+        }
+        islandsBuffer.reset(count: n + 1)
+    }
+
     private func iterate(
         _ elements: inout [Element],
         _ voltages: inout [Double],
@@ -609,13 +748,7 @@ public final class CircuitSimulator {
         var isNearlySettled = false
         var singular: [Int] = []
         for _ in 0..<Self.maxIterations {
-            var a = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
-            var b = [Double](repeating: 0, count: n)
-            // Index n stands for ground while looking for floating islands.
-            var islands = UnionFind()
-            for _ in 0...n {
-                _ = islands.makeSet()
-            }
+            prepareSolverBuffers(size: n)
             var needsIteration = false
 
             for i in elements.indices {
@@ -627,39 +760,43 @@ public final class CircuitSimulator {
                 needsIteration = needsIteration || elements[i].context.needsIteration
 
                 for entry in elements[i].context.stamps {
-                    Self.assemble(entry.stamp, &a, &b, &islands, ground: n)
+                    Self.assemble(entry.stamp, &matrixBuffer, &rhsBuffer, &islandsBuffer, size: n)
                 }
             }
 
             // Tie each floating island to 0 V at one node; no current can flow through a single tie.
             for node in 0..<n {
-                a[node][node] += Self.gmin + shunt
-                if islands.find(node) != islands.find(n) {
-                    a[node][node] += 1e-3
-                    islands.union(node, n)
+                let diag = node * n + node
+                matrixBuffer[diag] += Self.gmin + shunt
+                if islandsBuffer.find(node) != islandsBuffer.find(n) {
+                    matrixBuffer[diag] += 1e-3
+                    islandsBuffer.union(node, n)
                 }
             }
 
             // The stamps are exact at `voltages`, so `A v - b` is the current Kirchhoff says is missing.
             // Nodes held only by leakage jitter by rounding error alone, so a current balance that is
             // exact to a picoamp is accepted while the voltage is still moving by a millivolt or less.
-            if (isSettled || (isNearlySettled && Self.residualIsSmall(a, b, voltages, absolute: 1e-12, relative: 0)))
-                && !needsIteration && Self.residualIsSmall(a, b, voltages) {
+            if (isSettled || (isNearlySettled && Self.residualIsSmall(matrixBuffer, rhsBuffer, voltages, size: n, absolute: 1e-12, relative: 0)))
+                && !needsIteration && Self.residualIsSmall(matrixBuffer, rhsBuffer, voltages, size: n) {
                 return IterationResult(converged: true, singular: singular)
             }
 
-            var matrix = a
-            var rhs = b
-            let solution = LinearSolver.solve(&matrix, &rhs)
-            singular = solution.singular
-            let next = solution.values
+            // Solve directly in-place on the flat matrix and rhs buffers (zero per-iteration copy).
+            LinearSolver.solve(&matrixBuffer, &rhsBuffer, size: n, into: &solutionBuffer, singular: &singularBuffer)
+            singular = singularBuffer
             isSettled = true
-            isNearlySettled = (0..<n).allSatisfy { abs(next[$0] - voltages[$0]) <= 1e-3 }
-            for i in 0..<n where abs(next[i] - voltages[i]) > 1e-6 + 1e-6 * abs(next[i]) {
-                isSettled = false
-                break
+            isNearlySettled = true
+            for i in 0..<n {
+                let delta = abs(solutionBuffer[i] - voltages[i])
+                if delta > 1e-3 {
+                    isNearlySettled = false
+                }
+                if delta > 1e-6 + 1e-6 * abs(solutionBuffer[i]) {
+                    isSettled = false
+                }
+                voltages[i] = solutionBuffer[i]
             }
-            voltages = next
             for i in elements.indices {
                 elements[i].context.voltages = voltages
             }
@@ -667,18 +804,18 @@ public final class CircuitSimulator {
         return IterationResult(converged: false, singular: singular)
     }
 
-    private static func assemble(_ stamp: Stamp, _ a: inout [[Double]], _ b: inout [Double], _ islands: inout UnionFind, ground n: Int) {
+    private static func assemble(_ stamp: Stamp, _ a: inout [Double], _ b: inout [Double], _ islands: inout UnionFind, size n: Int) {
         switch stamp {
         case let .conductance(p, q, g):
             if let p {
-                a[p][p] += g
+                a[p * n + p] += g
             }
             if let q {
-                a[q][q] += g
+                a[q * n + q] += g
             }
             if let p, let q {
-                a[p][q] -= g
-                a[q][p] -= g
+                a[p * n + q] -= g
+                a[q * n + p] -= g
             }
             if g > 0 {
                 islands.union(p ?? n, q ?? n)
@@ -691,16 +828,15 @@ public final class CircuitSimulator {
                 b[q] += amps
             }
         case let .transconductance(p, q, cp, cn, gm):
-            for (row, sign) in [(p, 1.0), (q, -1.0)] {
-                guard let row else {
-                    continue
-                }
-                if let cp {
-                    a[row][cp] += sign * gm
-                }
-                if let cn {
-                    a[row][cn] -= sign * gm
-                }
+            if let p {
+                let rowBase = p * n
+                if let cp { a[rowBase + cp] += gm }
+                if let cn { a[rowBase + cn] -= gm }
+            }
+            if let q {
+                let rowBase = q * n
+                if let cp { a[rowBase + cp] -= gm }
+                if let cn { a[rowBase + cn] += gm }
             }
             // A controlled source that senses its own output, or is referenced to ground, drives its node.
             if let q, cp == q, gm != 0 {
@@ -712,25 +848,40 @@ public final class CircuitSimulator {
     }
 
     private static func residualIsSmall(
-        _ a: [[Double]],
+        _ a: [Double],
         _ b: [Double],
         _ v: [Double],
+        size n: Int,
         absolute: Double = 1e-9,
         relative: Double = 1e-6
     ) -> Bool {
-        for row in b.indices {
-            var sum = -b[row]
-            var scale = abs(b[row])
-            for column in v.indices where a[row][column] != 0 {
-                let term = a[row][column] * v[column]
-                sum += term
-                scale += abs(term)
-            }
-            if !(abs(sum) <= absolute + relative * scale) {
-                return false
+        guard n > 0 else { return true }
+        return a.withUnsafeBufferPointer { aBuf in
+            b.withUnsafeBufferPointer { bBuf in
+                v.withUnsafeBufferPointer { vBuf in
+                    let ap = aBuf.baseAddress!
+                    let bp = bBuf.baseAddress!
+                    let vp = vBuf.baseAddress!
+                    for row in 0..<n {
+                        let rowBase = row * n
+                        var sum = -bp[row]
+                        var scale = abs(bp[row])
+                        for column in 0..<n {
+                            let aij = ap[rowBase + column]
+                            if aij != 0 {
+                                let term = aij * vp[column]
+                                sum += term
+                                scale += abs(term)
+                            }
+                        }
+                        if !(abs(sum) <= absolute + relative * scale) {
+                            return false
+                        }
+                    }
+                    return true
+                }
             }
         }
-        return true
     }
 
     // MARK: - Diagnostics
@@ -755,15 +906,29 @@ public final class CircuitSimulator {
         _ n: Int,
         _ usersPerNet: [Int]
     ) -> [SimulationDiagnostic] {
-        var a = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
-        var b = [Double](repeating: 0, count: n)
-        var islands = UnionFind()
-        for _ in 0...n {
-            _ = islands.makeSet()
+        if rhsBuffer.count != n {
+            rhsBuffer = [Double](repeating: 0, count: n)
+        } else if n > 0 {
+            rhsBuffer.withUnsafeMutableBufferPointer { $0.initialize(repeating: 0) }
         }
+        islandsBuffer.reset(count: n + 1)
         for element in elements {
             for entry in element.context.stamps {
-                Self.assemble(entry.stamp, &a, &b, &islands, ground: n)
+                switch entry.stamp {
+                case let .conductance(p, q, g):
+                    if g > 0 {
+                        islandsBuffer.union(p ?? n, q ?? n)
+                    }
+                case let .current(p, q, amps):
+                    if let p { rhsBuffer[p] -= amps }
+                    if let q { rhsBuffer[q] += amps }
+                case let .transconductance(p, q, cp, _, gm):
+                    if let q, cp == q, gm != 0 {
+                        islandsBuffer.union(q, p ?? n)
+                    } else if p == nil && gm != 0 {
+                        islandsBuffer.union(q ?? n, n)
+                    }
+                }
             }
         }
         var wired: Set<Int> = []
@@ -773,11 +938,11 @@ public final class CircuitSimulator {
             }
         }
         var groups: [Int: [Int]] = [:]
-        for node in 0..<n where islands.find(node) != islands.find(n) && wired.contains(node) {
-            groups[islands.find(node), default: []].append(node)
+        for node in 0..<n where islandsBuffer.find(node) != islandsBuffer.find(n) && wired.contains(node) {
+            groups[islandsBuffer.find(node), default: []].append(node)
         }
         return groups.values.sorted { $0[0] < $1[0] }.map { nodes in
-            let forced = abs(nodes.reduce(0) { $0 + b[$1] }) > 1e-9
+            let forced = abs(nodes.reduce(0) { $0 + rhsBuffer[$1] }) > 1e-9
             let label = name(ofNode: nodes[0], netlist, nodeOfNet)
             return .make(
                 forced ? .warning : .info,
@@ -821,12 +986,12 @@ public final class CircuitSimulator {
         }
     }
 
-    /// Wire currents from Kirchhoff's current law on each net.
+    /// Works out, once per topology, which points each net's copper joins and how its wires connect them.
     ///
     /// Copper (strips, overlaps, net labels, internal links) has no resistance, so points it joins are
     /// one node and a wire across them carries nothing. Each wire is then an equal small resistance,
     /// which shares the current between parallel wires and around loops.
-    private func wireCurrents(_ netlist: Netlist, _ injections: [NodeKey: Double]) -> [UUID: Double] {
+    private func buildWireNetwork(_ netlist: Netlist) -> WireNetwork {
         var index: [NodeKey: Int] = [:]
         var copper = UnionFind()
 
@@ -841,23 +1006,13 @@ public final class CircuitSimulator {
         for (a, b) in netlist.links {
             copper.union(id(a), id(b))
         }
-        for wire in netlist.wires {
-            _ = id(wire.start)
-            _ = id(wire.end)
-        }
-
-        var injected: [Int: Double] = [:]
-        for (key, amps) in injections {
-            if let i = index[key] {
-                injected[copper.find(i), default: 0] += amps
-            }
-        }
-
         var neighbours: [Int: [Int]] = [:]
         var ends: [(id: UUID, start: Int, end: Int)] = []
         for wire in netlist.wires {
-            let start = copper.find(id(wire.start))
-            let end = copper.find(id(wire.end))
+            let first = id(wire.start)
+            let second = id(wire.end)
+            let start = copper.find(first)
+            let end = copper.find(second)
             ends.append((wire.id, start, end))
             if start != end {
                 neighbours[start, default: []].append(end)
@@ -865,46 +1020,69 @@ public final class CircuitSimulator {
             }
         }
 
-        var potential: [Int: Double] = [:]
+        var groups: [WireNetwork.Group] = []
         var visited: Set<Int> = []
         let ground = index[.ground].map { copper.find($0) }
         // Ground is the first reference, so any return current drains there.
         let roots = (ground.map { [$0] } ?? []) + neighbours.keys.sorted()
         for root in roots where !visited.contains(root) {
-            var group = [root]
+            var members = [root]
             visited.insert(root)
             var head = 0
-            while head < group.count {
-                for next in neighbours[group[head]] ?? [] where !visited.contains(next) {
+            while head < members.count {
+                for next in neighbours[members[head]] ?? [] where !visited.contains(next) {
                     visited.insert(next)
-                    group.append(next)
+                    members.append(next)
                 }
                 head += 1
             }
-            // The first node is the 0 V reference; solve the Laplacian for the others.
-            let unknowns = Array(group.dropFirst())
+            // The first node is the 0 V reference; the others are unknowns in the Laplacian.
+            let unknowns = Array(members.dropFirst())
             guard !unknowns.isEmpty else {
                 continue
             }
             let position = Dictionary(uniqueKeysWithValues: unknowns.enumerated().map { ($0.element, $0.offset) })
-            var a = [[Double]](repeating: [Double](repeating: 0, count: unknowns.count), count: unknowns.count)
-            var b = unknowns.map { injected[$0] ?? 0 }
+            let size = unknowns.count
+            var matrix = [Double](repeating: 0, count: size * size)
             for (row, node) in unknowns.enumerated() {
                 for next in neighbours[node] ?? [] {
-                    a[row][row] += 1
+                    matrix[row * size + row] += 1
                     if let column = position[next] {
-                        a[row][column] -= 1
+                        matrix[row * size + column] -= 1
                     }
                 }
             }
-            let solution = LinearSolver.solve(&a, &b).values
-            for (row, node) in unknowns.enumerated() {
+            groups.append(WireNetwork.Group(unknowns: unknowns, matrix: matrix))
+        }
+
+        let nodeOfKey = index.mapValues { copper.find($0) }
+        return WireNetwork(nodeOfKey: nodeOfKey, groups: groups, ends: ends)
+    }
+
+    /// Wire currents from Kirchhoff's current law on each net.
+    private func wireCurrents(_ network: WireNetwork, _ injections: [NodeKey: Double]) -> [UUID: Double] {
+        guard !network.ends.isEmpty else {
+            return [:]
+        }
+        var injected: [Int: Double] = [:]
+        for (key, amps) in injections {
+            if let node = network.nodeOfKey[key] {
+                injected[node, default: 0] += amps
+            }
+        }
+
+        var potential: [Int: Double] = [:]
+        for group in network.groups {
+            var matrix = group.matrix
+            var rhs = group.unknowns.map { injected[$0] ?? 0 }
+            let solution = LinearSolver.solve(&matrix, &rhs, size: group.unknowns.count).values
+            for (row, node) in group.unknowns.enumerated() {
                 potential[node] = solution[row]
             }
         }
 
         var result: [UUID: Double] = [:]
-        for wire in ends {
+        for wire in network.ends {
             result[wire.id] = wire.start == wire.end ? 0 : (potential[wire.start] ?? 0) - (potential[wire.end] ?? 0)
         }
         return result

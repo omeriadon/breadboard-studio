@@ -38,9 +38,7 @@ private struct SettingsTabIcon: View {
     var side: CGFloat = 22
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: side * 0.52, weight: .medium))
-            .symbolRenderingMode(.monochrome)
+        SFGiantSymbolView(name: symbol, size: side * 0.52, weight: .medium, renderingMode: .monochrome)
             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             .frame(width: side, height: side)
             .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: side * 0.28, style: .continuous))
@@ -54,6 +52,7 @@ private struct SettingsTabIcon: View {
 
 struct LuminareSettingsView: View {
     @ObservedObject var settings: StudioSettings
+    @ObservedObject private var syncedStore = SyncedSettingsStore.shared
     @State private var tab = LuminareSettingsView.takeRequestedTab() ?? .general
     @State private var ai = AISettings.load()
     /// Resolved binary per provider. A missing key means not checked yet.
@@ -103,7 +102,10 @@ struct LuminareSettingsView: View {
         }
         // The View menu can change the mode while this window is open.
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
-            storedCrosshair = UserDefaults.standard.string(forKey: Self.crosshairKey)
+            storedCrosshair = settings.syncedStore.string(forKey: Self.crosshairKey)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SyncedSettingsStore.didPullRemoteChangesNotification).receive(on: RunLoop.main)) { _ in
+            storedCrosshair = settings.syncedStore.string(forKey: Self.crosshairKey)
         }
     }
 
@@ -173,9 +175,37 @@ struct LuminareSettingsView: View {
             toggle("Zoom to fit when loading a template", $settings.zoomToFitOnLoad,
                    hint: "Resizes the view so the whole template or lab circuit is visible.")
         }
+        LuminareSection("iCloud Sync") {
+            iCloudSyncRow
+        }
         LuminareSection {
             LuminareButton("All settings", "Reset to Defaults…", role: .destructive, action: confirmReset)
         }
+    }
+
+    private var iCloudSyncRow: some View {
+        let active = syncedStore.status == .active
+        return HStack(spacing: 8) {
+            SFGiantSymbolView(
+                name: active ? "icloud.fill" : "icloud.slash",
+                size: 13,
+                weight: .medium
+            )
+            .foregroundStyle(active ? Color.accentColor : Color.secondary)
+            label(
+                "iCloud Settings Sync",
+                "Syncs theme, grid, wiring, display options, and favorite components across your Macs and future iPads. CLI paths, window frames, and sidebar widths stay local."
+            )
+            Spacer(minLength: 8)
+            Text(syncedStore.status.label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(active ? Color.green : Color.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background((active ? Color.green : Color.gray).opacity(0.15), in: .capsule)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder private var canvas: some View {
@@ -492,7 +522,7 @@ struct LuminareSettingsView: View {
             aiProvider.wrappedValue = provider
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                SFGiantSymbolView(name: selected ? "largecircle.fill.circle" : "circle", size: 13, weight: .regular)
                     .foregroundStyle(selected ? Color.accentColor : .secondary)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(provider.displayName)
@@ -576,7 +606,7 @@ struct LuminareSettingsView: View {
             },
             set: { mode in
                 storedCrosshair = mode.rawValue
-                UserDefaults.standard.set(mode.rawValue, forKey: Self.crosshairKey)
+                settings.syncedStore.set(mode.rawValue, forKey: Self.crosshairKey)
                 settings.showFullCrosshair = mode == .full
             }
         )

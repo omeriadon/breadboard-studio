@@ -64,8 +64,8 @@ class ActionButton: NSButton {
         button.toolTip = label
         button.setAccessibilityLabel(label)
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(equalToConstant: 26).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        button.widthAnchor.constraint(equalToConstant: StudioMetrics.iconButtonWidth).isActive = true
+        button.heightAnchor.constraint(equalToConstant: StudioMetrics.iconButtonHeight).isActive = true
         return button
     }
 
@@ -263,7 +263,16 @@ enum UI {
         return field
     }
 
-    static func image(_ symbol: String, size: CGFloat = 12, color: NSColor = .secondaryLabelColor, weight: NSFont.Weight = .medium) -> NSImageView {
+    static func sectionHeader(_ title: String, detail: String? = nil) -> NSStackView {
+        let heading = label(title.uppercased(), size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor)
+        var views: [NSView] = [heading, spacer()]
+        if let detail {
+            views.append(label(detail, size: StudioMetrics.captionSize, color: .tertiaryLabelColor, digits: true))
+        }
+        return stack(views, spacing: StudioMetrics.spaceSM)
+    }
+
+    static func image(_ symbol: String, size: CGFloat = StudioMetrics.controlIconSize, color: NSColor = .secondaryLabelColor, weight: NSFont.Weight = .medium) -> NSImageView {
         let view = NSImageView(image: StudioTheme.symbol(symbol, size: size, weight: weight))
         view.contentTintColor = color
         view.setContentHuggingPriority(.required, for: .horizontal)

@@ -88,10 +88,10 @@ final class CreateSubcircuitSheetController: StudioSheetController, NSTextFieldD
 
         install(UI.column([
             header, UI.divider(), metadata,
-            UI.stack([UI.label("Exposed Package Pins", size: 12, weight: .semibold), UI.spacer(), exposedLabel]),
+            UI.stack([UI.label("EXPOSED PACKAGE PINS", size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor), UI.spacer(), exposedLabel]),
             pinScroll, replace, UI.divider(),
             UI.stack([UI.spacer(), cancel, create]),
-        ], spacing: 12, insets: NSEdgeInsets(top: 18, left: 18, bottom: 16, right: 18)))
+        ], spacing: StudioMetrics.spaceLG, insets: StudioMetrics.sheetInsets))
     }
 
     private func pinRow(_ index: Int) -> NSView {

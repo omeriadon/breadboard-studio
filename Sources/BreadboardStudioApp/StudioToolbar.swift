@@ -247,7 +247,7 @@ final class ToolRailView: NSView {
             button.imagePosition = .imageOnly
             button.refusesFirstResponder = true // The canvas keeps the V / W / H keys.
             button.wantsLayer = true
-            button.layer?.cornerRadius = 7
+            button.layer?.cornerRadius = StudioMetrics.controlRadius
             button.tag = index
             // Unflipped coordinates: the first tool sits on top.
             button.frame = NSRect(x: 4, y: Self.size.height - 36 - CGFloat(index) * 36, width: 32, height: 32)
@@ -255,7 +255,7 @@ final class ToolRailView: NSView {
             buttons.append((tool, button))
         }
 
-        let glass = StudioTheme.glass(content, radius: 10)
+        let glass = StudioTheme.glass(content, radius: StudioMetrics.panelRadius)
         glass.frame = bounds
         glass.autoresizingMask = [.width, .height]
         addSubview(glass)

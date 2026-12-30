@@ -95,9 +95,9 @@ final class AboutWindowController: NSWindowController {
         let box = NSBox()
         box.boxType = .custom
         box.titlePosition = .noTitle
-        box.cornerRadius = 10
-        box.borderWidth = 1
-        box.borderColor = .separatorColor
+        box.cornerRadius = StudioMetrics.panelRadius
+        box.borderWidth = StudioMetrics.hairlineWidth
+        box.borderColor = StudioMetrics.cardStrokeColor
         box.fillColor = .quaternarySystemFill
         box.contentViewMargins = .zero
         let holder = NSView()
