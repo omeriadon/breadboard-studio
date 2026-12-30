@@ -146,7 +146,7 @@ public enum CircuitAnalyzer {
                 return []
             }
         case .net(let name):
-            guard let label = document.netLabels.first(where: { $0.netName == NetLabel(name: name, position: .zero).netName }) else {
+            guard let label = document.netLabels.first(where: { $0.answers(to: name) }) else {
                 return []
             }
             positive = netlist.netOfKey[.point(scope: NetlistBuilder.rootScope, label.position)]

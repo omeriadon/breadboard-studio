@@ -239,6 +239,18 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             },
             action("Add Label", "textformat", "T", keywords: "text annotation note") { viewModel.addLabel() },
             action("Add Net Label", "tag", "L", keywords: "net name power port ground flag") { viewModel.addNetLabel() },
+            action("Add Power Port…", "bolt.fill", "⇧P", keywords: "gnd ground vcc supply rail 3.3v 5v 12v vbat") {
+                viewModel.requestPowerPort()
+            },
+            action("Auto-Route Wires", "point.topleft.down.curvedto.point.bottomright.up", keywords: "router obstacle avoid tidy") {
+                viewModel.canvasController.canvasView?.autoRouteSelectedWires()
+            },
+            action("Clean Up Wires", "wand.and.stars", keywords: "merge stubs junction tidy") {
+                viewModel.canvasController.canvasView?.cleanUpWires()
+            },
+            action("Bundle / Unbundle Bus", "rectangle.compress.vertical", "⌘B", keywords: "signal bundle group wires") {
+                viewModel.toggleBundleSelection()
+            },
             action("Flip Horizontal", "arrow.left.and.right", "X", keywords: "mirror") {
                 viewModel.flipSelected(horizontal: true)
             },

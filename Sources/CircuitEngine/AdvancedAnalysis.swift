@@ -22,7 +22,7 @@ public enum AnalysisProbe: Hashable, Sendable {
             if wanted.isGround {
                 return 0
             }
-            guard let label = document.netLabels.first(where: { $0.netName == wanted.netName }) else {
+            guard let label = document.netLabels.first(where: { $0.answers(to: name) }) else {
                 return nil
             }
             return snapshot.nodeVoltages[label.position]
