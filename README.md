@@ -22,7 +22,7 @@
 - **Bench tools:** multimeter, oscilloscope, DC sweep, Bode plot, FFT, truth tables and rules checks.
 - **Scriptable boards:** blink LEDs from a Raspberry Pi, Pico, Arduino or ESP32.
 - **AI built in:** a chat sidebar using your Claude Code, Codex, Antigravity or Ollama setup (no API keys), plus an MCP server that lets assistants build circuits.
-- **Mac native:** document tabs, command palette (<kbd>⌘K</kbd>), Quick Look and guided labs.
+- **Mac native:** document tabs, command palette (<kbd>⇧⌘P</kbd>), Quick Look and guided labs.
 - **PCB & interchange:** PCB layout with DRC and Gerber export, SPICE import and export, BOM, and PNG, PDF and SVG export.
 
 ## Quick start

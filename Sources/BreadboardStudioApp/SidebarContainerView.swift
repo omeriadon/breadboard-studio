@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// A floating sidebar whose corners stay concentric with the window's, with a compact
 /// icon tab strip over its pages. A page without a view is made when first selected; once
@@ -160,56 +161,262 @@ protocol ScrollEdgeExtending: NSView {}
 
 /// A scrolling area with pinned bars above and below it.
 ///
-/// On macOS 26 and later the bars are a split view item's top and bottom accessories, so the
-/// scroll view fills the whole view, AppKit sets its content and scroller insets, and content
-/// softens as it passes underneath. Earlier systems stack the three between hairlines.
+/// On macOS 26 and later this hosts a SwiftUI view using `.safeAreaBar(edge: .top/.bottom)`
+/// and `.scrollEdgeEffectStyle(.soft, for: .all)`, so the scroll view extends behind the
+/// bars with native Liquid Glass progressive blur while receiving the exact bar heights as
+/// safe-area insets. Earlier systems use `.safeAreaInset` with `.ultraThinMaterial`.
 final class ScrollEdgeBarsView: FlippedView {
-    /// Owns the accessory controllers; only its view is in the hierarchy.
-    private var splitController: NSViewController?
+    private let hostingView: NSHostingView<ScrollEdgeBarsContentView>
 
     init(scroll: NSScrollView, top: NSView, bottom: NSView? = nil) {
-        super.init(frame: .zero)
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
         scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
-
-        guard #available(macOS 26.0, *) else {
-            var views = [top, UI.divider(), scroll]
-            if let bottom { views += [UI.divider(), bottom] }
-            UI.pin(UI.column(views, spacing: 0), to: self)
-            return
-        }
-
-        func accessory(_ bar: NSView) -> NSSplitViewItemAccessoryViewController {
-            bar.translatesAutoresizingMaskIntoConstraints = false
-            let controller = NSSplitViewItemAccessoryViewController()
-            controller.view = bar
-            controller.automaticallyAppliesContentInsets = false
-            if #available(macOS 26.1, *) { controller.preferredScrollEdgeEffectStyle = .soft }
-            return controller
-        }
-
-        let content = NSViewController()
-        content.view = scroll
-        let item = NSSplitViewItem(viewController: content)
-        item.addTopAlignedAccessoryViewController(accessory(top))
-        if let bottom { item.addBottomAlignedAccessoryViewController(accessory(bottom)) }
-        let split = NSSplitViewController()
-        split.addSplitViewItem(item)
-        splitController = split
-        UI.pin(split.view, to: self)
-        // Without this the split view takes its content's fitting width, not the sidebar's.
-        if split.splitView !== split.view {
-            split.splitView.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                split.splitView.topAnchor.constraint(equalTo: split.view.topAnchor),
-                split.splitView.bottomAnchor.constraint(equalTo: split.view.bottomAnchor),
-                split.splitView.leadingAnchor.constraint(equalTo: split.view.leadingAnchor),
-                split.splitView.trailingAnchor.constraint(equalTo: split.view.trailingAnchor),
-            ])
-        }
+        hostingView = NSHostingView(
+            rootView: ScrollEdgeBarsContentView(scroll: scroll, top: top, bottom: bottom)
+        )
+        hostingView.sizingOptions = []
+        super.init(frame: .zero)
+        UI.pin(hostingView, to: self)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+}
+
+private struct ScrollEdgeBarsContentView: View {
+    let scroll: NSScrollView
+    let top: NSView
+    let bottom: NSView?
+
+    @State private var measuredSafeArea = EdgeInsets()
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            modernBody
+        } else {
+            legacyBody
+        }
+    }
+
+    @available(macOS 26.0, *)
+    @ViewBuilder
+    private var modernBody: some View {
+        if let bottom {
+            scrollContent
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    EmbeddedBarView(bar: top)
+                }
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    EmbeddedBarView(bar: bottom)
+                }
+                .scrollEdgeEffectStyle(.soft, for: .all)
+        } else {
+            scrollContent
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    EmbeddedBarView(bar: top)
+                }
+                .scrollEdgeEffectStyle(.soft, for: .all)
+        }
+    }
+
+    @ViewBuilder
+    private var legacyBody: some View {
+        if let bottom {
+            scrollContent
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        EmbeddedBarView(bar: top)
+                        Divider()
+                    }
+                    .background(.ultraThinMaterial)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
+                        Divider()
+                        EmbeddedBarView(bar: bottom)
+                    }
+                    .background(.ultraThinMaterial)
+                }
+        } else {
+            scrollContent
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        EmbeddedBarView(bar: top)
+                        Divider()
+                    }
+                    .background(.ultraThinMaterial)
+                }
+        }
+    }
+
+    private var scrollContent: some View {
+        EmbeddedScrollView(scrollView: scroll, safeAreaInsets: measuredSafeArea)
+            .ignoresSafeArea(.all)
+            .overlay {
+                GeometryReader { proxy in
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .onAppear { measuredSafeArea = proxy.safeAreaInsets }
+                        .onChange(of: proxy.safeAreaInsets) { _, newValue in
+                            measuredSafeArea = newValue
+                        }
+                }
+            }
+    }
+}
+
+private struct EmbeddedScrollView: NSViewRepresentable {
+    let scrollView: NSScrollView
+    let safeAreaInsets: EdgeInsets
+
+    func makeNSView(context: Context) -> NSScrollView {
+        scrollView.automaticallyAdjustsContentInsets = true
+        return scrollView
+    }
+
+    func updateNSView(_ nsView: NSScrollView, context: Context) {
+        let base = nsView.superview?.safeAreaInsets ?? NSEdgeInsetsZero
+        let desired = NSEdgeInsets(
+            top: max(0, safeAreaInsets.top - base.top),
+            left: max(0, safeAreaInsets.leading - base.left),
+            bottom: max(0, safeAreaInsets.bottom - base.bottom),
+            right: max(0, safeAreaInsets.trailing - base.right)
+        )
+        if !insetsEqual(nsView.additionalSafeAreaInsets, desired) {
+            nsView.additionalSafeAreaInsets = desired
+        }
+    }
+
+    private func insetsEqual(_ a: NSEdgeInsets, _ b: NSEdgeInsets) -> Bool {
+        abs(a.top - b.top) < 0.5
+            && abs(a.left - b.left) < 0.5
+            && abs(a.bottom - b.bottom) < 0.5
+            && abs(a.right - b.right) < 0.5
+    }
+}
+
+/// Hosts an AppKit bar view inside SwiftUI, sizing it to the proposed width and its
+/// Auto Layout fitting height so pinned controls never stretch or clip.
+private struct EmbeddedBarView: NSViewRepresentable {
+    let bar: NSView
+
+    func makeNSView(context: Context) -> BarHostView {
+        BarHostView(bar: bar)
+    }
+
+    func updateNSView(_ nsView: BarHostView, context: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: BarHostView, context: Context) -> CGSize? {
+        let width = proposal.width ?? nsView.fittingSize.width
+        guard width > 0 else { return nsView.fittingSize }
+        return nsView.measuredSize(forWidth: width)
+    }
+}
+
+private final class BarHostView: FlippedView {
+    private let widthConstraint: NSLayoutConstraint
+    private var lastMeasuredHeight: CGFloat = -1
+
+    init(bar: NSView) {
+        widthConstraint = bar.widthAnchor.constraint(equalToConstant: 240)
+        widthConstraint.priority = .init(999)
+        super.init(frame: .zero)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: topAnchor),
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func measuredSize(forWidth width: CGFloat) -> CGSize {
+        widthConstraint.constant = width
+        widthConstraint.isActive = true
+        let size = fittingSize
+        widthConstraint.isActive = false
+        let height = ceil(size.height)
+        lastMeasuredHeight = height
+        return CGSize(width: width, height: height)
+    }
+
+    override func layout() {
+        super.layout()
+        guard bounds.width > 0 else { return }
+        let previous = lastMeasuredHeight
+        let current = ceil(fittingSize.height)
+        if previous >= 0, abs(current - previous) > 0.5 {
+            lastMeasuredHeight = current
+            invalidateIntrinsicContentSize()
+        }
+    }
+}
+
+/// A scroll view that stays at the top while its bar insets settle, and on pre-macOS 26
+/// fades content out where it passes under those bars.
+final class EdgeScrollView: NSScrollView {
+    /// How far inside a bar's inner edge the content is still partly visible.
+    private static let fadeLength: CGFloat = 16
+    private var pinnedTop: CGFloat = 0
+    private let fade = CAGradientLayer()
+
+    override func tile() {
+        super.tile()
+        let top = contentInsets.top
+        if top != pinnedTop {
+            let wasAtTop = contentView.bounds.minY <= 0.5 - pinnedTop
+            pinnedTop = top
+            if wasAtTop { scrollToTop() }
+        }
+        updateFade()
+    }
+
+    override func layout() {
+        super.layout()
+        updateFade()
+    }
+
+    private func updateFade() {
+        if #available(macOS 26.0, *) {
+            if layer?.mask === fade { layer?.mask = nil }
+            return
+        }
+        let top = contentInsets.top
+        let bottom = contentInsets.bottom
+        let height = bounds.height
+        guard top + bottom > 0, height > top + bottom else {
+            if layer?.mask === fade { layer?.mask = nil }
+            return
+        }
+        wantsLayer = true
+        guard let layer else { return }
+
+        // Distances from the top edge, with the opacity there.
+        var stops: [(y: CGFloat, alpha: CGFloat)] = []
+        if top > 0 {
+            stops += [(0, 0), (max(0, top - Self.fadeLength), 0.08), (top, 1)]
+        } else {
+            stops.append((0, 1))
+        }
+        if bottom > 0 {
+            stops += [(height - bottom, 1), (min(height, height - bottom + Self.fadeLength), 0.08), (height, 0)]
+        } else {
+            stops.append((height, 1))
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let flipped = layer.contentsAreFlipped()
+        fade.frame = layer.bounds
+        fade.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+        fade.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
+        fade.locations = stops.map { NSNumber(value: Double($0.y / height)) }
+        fade.colors = stops.map { CGColor(gray: 0, alpha: $0.alpha) }
+        layer.mask = fade
+        CATransaction.commit()
+    }
 }
 
 extension NSScrollView {

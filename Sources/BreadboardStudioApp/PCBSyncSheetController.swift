@@ -98,12 +98,16 @@ final class PCBSyncSheetController: StudioSheetController {
 
         changes = PCBSyncEngine.computeECO(document: document)
         ecoHeader.stringValue = changes.isEmpty ? "ECO — board matches the schematic" : "ECO — \(changes.count) pending"
-        applyButton.isEnabled = !changes.isEmpty
+        let needsBoard = document.pcbBoards.isEmpty
+            && (!document.pcbFootprints.isEmpty || changes.contains { $0.kind == .addFootprint })
+        applyButton.title = needsBoard ? "Create PCB Board & Sync" : "Apply All (Smart Sync)"
+        applyButton.isEnabled = needsBoard || !changes.isEmpty
+        if needsBoard, changes.isEmpty { ecoHeader.stringValue = "ECO — no PCB board yet" }
         var ecoRows = changes.map { (symbol: Self.symbol(for: $0.kind), color: NSColor.secondaryLabelColor, text: $0.summary) }
-        if document.pcbBoards.isEmpty {
+        if needsBoard {
             ecoRows.insert((
-                StudioTheme.diagnosticSymbol(.warning), StudioTheme.diagnosticColor(.warning),
-                "There is no PCB board yet, so new footprints have no outline to be placed in."
+                "info.circle", NSColor.secondaryLabelColor,
+                "There is no PCB board yet. One sized for your parts will be created and the footprints placed on it."
             ), at: 0)
         }
         fill(ecoList, ecoRows)
@@ -142,9 +146,13 @@ final class PCBSyncSheetController: StudioSheetController {
 
     private func applyAll() {
         var updated = viewModel.document
-        let applied = PCBSyncEngine.smartSync(document: &updated)
+        let pending = changes.count
+        let created = PCBSyncEngine.createBoard(document: &updated)
+        let applied = created ? pending : PCBSyncEngine.smartSync(document: &updated).count
         viewModel.applyDocumentChange(updated)
-        viewModel.showToast("Applied \(applied.count) PCB change\(applied.count == 1 ? "" : "s")")
+        viewModel.showToast(created
+            ? "Created a PCB board and placed \(updated.pcbFootprints.count) footprints"
+            : "Applied \(applied) PCB change\(applied == 1 ? "" : "s")")
         refresh()
     }
 

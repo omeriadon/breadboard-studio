@@ -111,7 +111,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         case .zoomFit:
             item = button(identifier, "Zoom to Fit", "arrow.up.left.and.arrow.down.right", "Zoom to Fit (⌘9)", #selector(zoomToFit))
         case .palette:
-            item = button(identifier, "Commands", "command", "Command Palette (⌘K)", #selector(togglePalette))
+            item = button(identifier, "Commands", "command", "Command Palette (⇧⌘P)", #selector(togglePalette))
         case .zoom:
             let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
             menuItem.label = "Zoom"

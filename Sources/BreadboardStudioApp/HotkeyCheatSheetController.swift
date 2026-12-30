@@ -23,14 +23,14 @@ final class HotkeyCheatSheetController {
             ("⌘Z / ⇧⌘Z", "Undo / redo"), ("⌘C / ⌘X / ⌘V", "Copy / cut / paste"),
         ]),
         Column(title: "Probing & Sim", rows: [
-            ("⌘P", "Simulate / edit"), ("⇧⌘P", "Pause"), ("⌥⌘P", "Single step"),
+            ("⌘P", "Simulate / edit"), ("⌥⌘P", "Pause"), ("⌥⇧⌘P", "Single step"),
             ("Click", "Probe V or I (probe tool)"), ("Drag", "Probe V(A) − V(B)"),
             ("⌥ Click", "Probe a part's power"), ("⇧⌘M", "Multimeter"),
             ("⌘3", "Oscilloscope"), ("⌥⌘A", "Circuit analyzer"),
         ]),
         Column(title: "Navigation & Tabs", rows: [
             ("Space-drag", "Pan"), ("⌘+ / ⌘−", "Zoom"), ("⌘0 / ⌘9", "Actual size / fit"),
-            ("⌘1 / ⌘2 / ⌘4", "Library / inspector / map"), ("⌘K", "Command palette"),
+            ("⌘1 / ⌘2 / ⌘4", "Library / inspector / map"), ("⇧⌘P", "Command palette"),
             ("⌘T / ⌘W", "New / close tab"), ("?", "This sheet"), ("Esc", "Cancel or dismiss"),
         ]),
     ]

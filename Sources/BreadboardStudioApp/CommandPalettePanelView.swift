@@ -11,7 +11,7 @@ private struct PaletteCommand {
     let run: @MainActor () -> Void
 }
 
-/// `⌘K` launcher over every part, board, template and studio action.
+/// `⇧⌘P` launcher over every part, board, template and studio action.
 @MainActor
 final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let viewModel: StudioViewModel

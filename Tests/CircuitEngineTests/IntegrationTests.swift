@@ -79,3 +79,23 @@ struct IntegrationTests {
         #expect(controller.activeViewModel.isUntouched)
     }
 }
+
+@Test func syncCreatesAFirstPCBBoardThatHoldsEveryFootprint() {
+    var document = CircuitDocument()
+    for index in 0..<14 {
+        document.components.append(ComponentInstance(
+            typeID: index % 5 == 0 ? "raspberry_pi_pico" : "resistor",
+            label: "X\(index)",
+            position: GridPoint(x: index * 4, y: 0)
+        ))
+    }
+    // Footprints already synced without a board, so the ECO has nothing left to apply.
+    PCBSyncEngine.smartSync(document: &document)
+
+    #expect(PCBSyncEngine.createBoard(document: &document))
+    let board = document.pcbBoards[0]
+    #expect(document.pcbFootprints.count == 14)
+    #expect(document.pcbFootprints.allSatisfy { $0.boardID == board.id })
+    #expect(PCBDRCEngine.check(document: document).allSatisfy { $0.severity != .error })
+    #expect(!PCBSyncEngine.createBoard(document: &document))
+}

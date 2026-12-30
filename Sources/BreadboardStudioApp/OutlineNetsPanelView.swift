@@ -106,7 +106,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
         table.onKeyboardSelection = { [weak self] in self?.activate(self?.table.selectedRow ?? -1) }
         table.setAccessibilityLabel("Circuit outline")
 
-        let scroll = NSScrollView()
+        let scroll = EdgeScrollView()
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
