@@ -134,7 +134,8 @@ private func divider() -> CircuitDocument {
         #expect(on.isConverged)
         let q = on.reading(doc, "Q1")
         #expect(q.current > 0.015 && q.current < 0.025)
-        #expect(q.voltageDrop > 0.19 && q.voltageDrop < 0.3)
+        // Ebers-Moll saturation sits in the tens to low hundreds of millivolts.
+        #expect(q.voltageDrop > 0.02 && q.voltageDrop < 0.3)
         #expect(on.reading(doc, "LED1").brightness > 0.75)
 
         doc.set("SW1", "closed", .bool(false))

@@ -111,8 +111,9 @@ struct Junction {
             result.i -= reverse.i
             result.g += reverse.g
         }
-        result.i += 1e-12 * v
-        result.g += 1e-12
+        // A little leakage keeps nodes behind reverse-biased junctions well conditioned.
+        result.i += 1e-9 * v
+        result.g += 1e-9
         return result
     }
 

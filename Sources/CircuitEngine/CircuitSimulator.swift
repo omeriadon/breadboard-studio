@@ -306,6 +306,8 @@ public final class CircuitSimulator {
     private struct SolveProblems {
         var failed = false
         var oscillating = false
+        /// A part changed state, such as a gate, relay or fuse.
+        var switched = false
         var singular: Set<Int> = []
 
         mutating func note(_ result: IterationResult) {
@@ -369,7 +371,11 @@ public final class CircuitSimulator {
                 target = end
             }
             var crossesEdge = false
-            if options.isAdaptive && substeps < budget {
+            // Scripts and latches start in the first solution, so it is kept very short.
+            if options.isAdaptive && substeps == 0 && elements.contains(where: { $0.context.isInitialising }) && dt > Self.edgeGuard * 4 {
+                target = now + Self.edgeGuard * 2
+                crossesEdge = true
+            } else if options.isAdaptive && substeps < budget {
                 if let edge = nextEvent(elements, after: now + Self.edgeGuard * 1.5), edge < end - 1e-6, edge - Self.edgeGuard <= target {
                     if edge - Self.edgeGuard > now + 1e-12 {
                         target = edge - Self.edgeGuard
@@ -450,7 +456,7 @@ public final class CircuitSimulator {
             now = target
             time = target
             isFrameStart = false
-            isDiscontinuous = crossesEdge || hasEvent
+            isDiscontinuous = crossesEdge || hasEvent || attempt.switched
             previousRates = isDiscontinuous ? [:] : rates
             for i in elements.indices {
                 states[elements[i].flat.instance.id] = elements[i].context.state
@@ -522,6 +528,7 @@ public final class CircuitSimulator {
             if !changed {
                 return result
             }
+            problems.switched = true
             result = solveNonlinear(&elements, &voltages, allowsStepping: allowsStepping)
         }
         problems.oscillating = true
@@ -586,6 +593,7 @@ public final class CircuitSimulator {
     ) -> IterationResult {
         let n = voltages.count
         var isSettled = false
+        var isNearlySettled = false
         var singular: [Int] = []
         for _ in 0..<Self.maxIterations {
             var a = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
@@ -620,7 +628,10 @@ public final class CircuitSimulator {
             }
 
             // The stamps are exact at `voltages`, so `A v - b` is the current Kirchhoff says is missing.
-            if isSettled && !needsIteration && Self.residualIsSmall(a, b, voltages) {
+            // Nodes held only by leakage jitter by rounding error alone, so a current balance that is
+            // exact to a picoamp is accepted while the voltage is still moving by a millivolt or less.
+            if (isSettled || (isNearlySettled && Self.residualIsSmall(a, b, voltages, absolute: 1e-12, relative: 0)))
+                && !needsIteration && Self.residualIsSmall(a, b, voltages) {
                 return IterationResult(converged: true, singular: singular)
             }
 
@@ -630,6 +641,7 @@ public final class CircuitSimulator {
             singular = solution.singular
             let next = solution.values
             isSettled = true
+            isNearlySettled = (0..<n).allSatisfy { abs(next[$0] - voltages[$0]) <= 1e-3 }
             for i in 0..<n where abs(next[i] - voltages[i]) > 1e-6 + 1e-6 * abs(next[i]) {
                 isSettled = false
                 break
@@ -686,7 +698,13 @@ public final class CircuitSimulator {
         }
     }
 
-    private static func residualIsSmall(_ a: [[Double]], _ b: [Double], _ v: [Double]) -> Bool {
+    private static func residualIsSmall(
+        _ a: [[Double]],
+        _ b: [Double],
+        _ v: [Double],
+        absolute: Double = 1e-9,
+        relative: Double = 1e-6
+    ) -> Bool {
         for row in b.indices {
             var sum = -b[row]
             var scale = abs(b[row])
@@ -695,7 +713,7 @@ public final class CircuitSimulator {
                 sum += term
                 scale += abs(term)
             }
-            if !(abs(sum) <= 1e-9 + 1e-6 * scale) {
+            if !(abs(sum) <= absolute + relative * scale) {
                 return false
             }
         }
