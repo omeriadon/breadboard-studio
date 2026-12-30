@@ -131,6 +131,16 @@ enum StudioTheme {
         case .lcd1602:              return "textformat"
         case .logicProbe:           return "waveform.path"
         case .clockGenerator:       return "clock.fill"
+        case .cd4017:               return "cpu"
+        case .ic74HC14:             return "cpu"
+        case .lm358:                return "cpu"
+        case .lm339:                return "cpu"
+        case .lm386:                return "speaker.wave.2.fill"
+        case .bridgeRectifier:      return "diamond"
+        case .transformer:          return "bolt.horizontal.fill"
+        case .solidStateRelay:      return "switch.2"
+        case .quadSevenSegment:     return "textformat.123"
+        case .electretMicrophone:   return "mic.fill"
         }
     }
 
