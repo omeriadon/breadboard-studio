@@ -248,7 +248,7 @@ public enum CircuitExporter {
         }
         for via in document.pcbVias {
             let p = via.position.toCanvasPoint()
-            lines.append(String(format: #"  <circle cx="%.1f" cy="%.1f" r="4" fill="#c97b3c"/>"#, p.x, p.y))
+            lines.append(String(format: ##"  <circle cx="%.1f" cy="%.1f" r="4" fill="#c97b3c"/>"##, p.x, p.y))
         }
 
         // Wires
