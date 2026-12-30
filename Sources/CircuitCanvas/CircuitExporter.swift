@@ -190,13 +190,14 @@ public enum CircuitExporter {
         }
 
         // Breadboards
-        let bbFill = theme.hexString(for: theme.breadboardBody)
-        let bbStroke = theme.hexString(for: theme.breadboardBorder)
-        let holeFill = theme.hexString(for: theme.breadboardHoleInterior)
         let textCol = theme.hexString(for: theme.textPrimary)
         let subTextCol = theme.hexString(for: theme.textSecondary)
 
         for bb in document.breadboards {
+            let palette = BreadboardPalette(finish: bb.colorTheme)
+            let bbFill = theme.hexString(for: palette.body)
+            let bbStroke = theme.hexString(for: palette.border)
+            let holeFill = theme.hexString(for: palette.holeInterior)
             let origin = bb.position.toCanvasPoint()
             let w = CGFloat(bb.spec.gridSize.width) * pitch
             let h = CGFloat(bb.spec.gridSize.height) * pitch
@@ -205,8 +206,8 @@ public enum CircuitExporter {
                 escapeXML(bb.label)
             ))
             lines.append(String(
-                format: #"    <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="10" fill="%@" stroke="%@" stroke-width="1.5"/>"#,
-                origin.x, origin.y, w, h, bbFill, bbStroke
+                format: #"    <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="10" fill="%@" fill-opacity="%.2f" stroke="%@" stroke-width="1.5"/>"#,
+                origin.x, origin.y, w, h, bbFill, palette.body.alpha, bbStroke
             ))
             lines.append(String(
                 format: #"    <text x="%.1f" y="%.1f" font-family="-apple-system, sans-serif" font-size="10" font-weight="600" text-anchor="middle" fill="%@">%@</text>"#,

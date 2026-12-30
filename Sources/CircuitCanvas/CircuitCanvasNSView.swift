@@ -1566,12 +1566,6 @@ public final class CircuitCanvasNSView: NSView {
         ctx.clip()
 
         // 1. Breadboards
-        let bbFill = theme.isDark
-            ? CGColor(red: 0.22, green: 0.26, blue: 0.33, alpha: 0.92)
-            : CGColor(red: 0.91, green: 0.89, blue: 0.83, alpha: 0.95)
-        let bbStroke = theme.isDark
-            ? CGColor(red: 0.38, green: 0.44, blue: 0.54, alpha: 0.75)
-            : CGColor(red: 0.66, green: 0.62, blue: 0.54, alpha: 0.75)
         for bb in document.breadboards {
             let origin = bb.position.toCanvasPoint()
             let r = CGRect(
@@ -1582,11 +1576,12 @@ public final class CircuitCanvasNSView: NSView {
             )
             let mr = tf.worldRectToMap(r)
             let p = CGPath(roundedRect: mr, cornerWidth: 2, cornerHeight: 2, transform: nil)
+            let palette = BreadboardPalette(finish: bb.colorTheme)
             ctx.addPath(p)
-            ctx.setFillColor(bbFill)
+            ctx.setFillColor(palette.body)
             ctx.fillPath()
             ctx.addPath(p)
-            ctx.setStrokeColor(bbStroke)
+            ctx.setStrokeColor(palette.border)
             ctx.setLineWidth(0.7)
             ctx.strokePath()
         }

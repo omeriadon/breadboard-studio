@@ -334,6 +334,50 @@ public struct CanvasInteractionCallbacks {
     }
 }
 
+// MARK: - Breadboard Finish Palette
+
+/// Physical board colors for the finish stored in `BreadboardInstance.colorTheme`.
+/// A board's finish is independent of the canvas theme and the light/dark appearance.
+public struct BreadboardPalette: Sendable {
+    public let body: CGColor
+    public let border: CGColor
+    public let trench: CGColor
+    public let holeRim: CGColor
+    public let holeInterior: CGColor
+    /// Row letters and column numbers printed on the board.
+    public let lettering: CGColor
+
+    /// Unknown names fall back to Classic Ivory.
+    public init(finish: String) {
+        func rgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat = 1) -> CGColor {
+            CGColor(red: red, green: green, blue: blue, alpha: alpha)
+        }
+        switch finish {
+        case "Slate Dark":
+            body = rgb(0.20, 0.23, 0.27)
+            border = rgb(0.36, 0.40, 0.47)
+            trench = rgb(0.11, 0.13, 0.16)
+            holeRim = rgb(0.42, 0.46, 0.53)
+            holeInterior = rgb(0.04, 0.04, 0.04)
+            lettering = rgb(0.80, 0.83, 0.88)
+        case "Translucent Blue":
+            body = rgb(0.36, 0.66, 0.96, 0.55)
+            border = rgb(0.18, 0.47, 0.82, 0.90)
+            trench = rgb(0.10, 0.36, 0.68, 0.45)
+            holeRim = rgb(0.58, 0.79, 0.98)
+            holeInterior = rgb(0.03, 0.22, 0.45)
+            lettering = rgb(0.02, 0.10, 0.24)
+        default:
+            body = rgb(0.95, 0.93, 0.86)
+            border = rgb(0.78, 0.75, 0.68)
+            trench = rgb(0.84, 0.82, 0.76)
+            holeRim = rgb(0.66, 0.63, 0.56)
+            holeInterior = rgb(0.32, 0.32, 0.32)
+            lettering = rgb(0.34, 0.32, 0.28)
+        }
+    }
+}
+
 // MARK: - Canvas Theme & Palette
 
 public struct CanvasTheme: Sendable {
@@ -661,111 +705,6 @@ public struct CanvasTheme: Sendable {
             return isDark
                 ? CGColor(red: 0.80, green: 0.80, blue: 0.83, alpha: 1.0)
                 : CGColor(red: 0.24, green: 0.24, blue: 0.27, alpha: 1.0)
-        }
-    }
-
-    public var breadboardBody: CGColor {
-        switch themePreset {
-        case .xcodeBlue:
-            return isDark
-                ? CGColor(red: 0.135, green: 0.160, blue: 0.200, alpha: 1.0) // tactile dark slate
-                : CGColor(red: 0.965, green: 0.955, blue: 0.920, alpha: 1.0) // classic ivory
-        case .midnightBlueprint:
-            return CGColor(red: 0.063, green: 0.118, blue: 0.220, alpha: 1.0)
-        case .warmLabPaper:
-            return CGColor(red: 0.937, green: 0.918, blue: 0.867, alpha: 1.0)
-        case .oscilloscopePhosphor:
-            return CGColor(red: 0.063, green: 0.106, blue: 0.086, alpha: 1.0)
-        case .retroPCB:
-            return CGColor(red: 0.063, green: 0.141, blue: 0.102, alpha: 1.0)
-        case .monochrome:
-            return isDark
-                ? CGColor(red: 0.10, green: 0.10, blue: 0.115, alpha: 1.0)
-                : CGColor(red: 0.965, green: 0.965, blue: 0.972, alpha: 1.0)
-        }
-    }
-
-    public var breadboardBorder: CGColor {
-        switch themePreset {
-        case .xcodeBlue:
-            return isDark
-                ? CGColor(red: 0.26, green: 0.31, blue: 0.39, alpha: 1.0)
-                : CGColor(red: 0.78, green: 0.75, blue: 0.68, alpha: 1.0)
-        case .midnightBlueprint:
-            return CGColor(red: 0.180, green: 0.337, blue: 0.541, alpha: 1.0)
-        case .warmLabPaper:
-            return CGColor(red: 0.769, green: 0.733, blue: 0.651, alpha: 1.0)
-        case .oscilloscopePhosphor:
-            return CGColor(red: 0.157, green: 0.290, blue: 0.224, alpha: 1.0)
-        case .retroPCB:
-            return CGColor(red: 0.282, green: 0.400, blue: 0.231, alpha: 1.0)
-        case .monochrome:
-            return isDark
-                ? CGColor(red: 0.46, green: 0.46, blue: 0.50, alpha: 1.0)
-                : CGColor(red: 0.16, green: 0.16, blue: 0.18, alpha: 1.0)
-        }
-    }
-
-    public var breadboardTrench: CGColor {
-        switch themePreset {
-        case .xcodeBlue:
-            return isDark
-                ? CGColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1.0)
-                : CGColor(red: 0.84, green: 0.82, blue: 0.76, alpha: 1.0)
-        case .midnightBlueprint:
-            return CGColor(red: 0.031, green: 0.063, blue: 0.122, alpha: 1.0)
-        case .warmLabPaper:
-            return CGColor(red: 0.867, green: 0.835, blue: 0.765, alpha: 1.0)
-        case .oscilloscopePhosphor:
-            return CGColor(red: 0.027, green: 0.051, blue: 0.039, alpha: 1.0)
-        case .retroPCB:
-            return CGColor(red: 0.027, green: 0.071, blue: 0.047, alpha: 1.0)
-        case .monochrome:
-            return isDark
-                ? CGColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1.0)
-                : CGColor(red: 0.86, green: 0.86, blue: 0.88, alpha: 1.0)
-        }
-    }
-
-    public var breadboardHoleRim: CGColor {
-        switch themePreset {
-        case .xcodeBlue:
-            return isDark
-                ? CGColor(red: 0.35, green: 0.40, blue: 0.48, alpha: 1.0)
-                : CGColor(red: 0.66, green: 0.63, blue: 0.56, alpha: 1.0)
-        case .midnightBlueprint:
-            return CGColor(red: 0.247, green: 0.424, blue: 0.620, alpha: 1.0)
-        case .warmLabPaper:
-            return CGColor(red: 0.635, green: 0.600, blue: 0.518, alpha: 1.0)
-        case .oscilloscopePhosphor:
-            return CGColor(red: 0.204, green: 0.380, blue: 0.294, alpha: 1.0)
-        case .retroPCB:
-            return CGColor(red: 0.722, green: 0.596, blue: 0.298, alpha: 1.0)
-        case .monochrome:
-            return isDark
-                ? CGColor(red: 0.48, green: 0.48, blue: 0.52, alpha: 1.0)
-                : CGColor(red: 0.45, green: 0.45, blue: 0.49, alpha: 1.0)
-        }
-    }
-
-    public var breadboardHoleInterior: CGColor {
-        switch themePreset {
-        case .xcodeBlue:
-            return isDark
-                ? CGColor(red: 0.04, green: 0.05, blue: 0.07, alpha: 1.0)
-                : CGColor(red: 0.14, green: 0.14, blue: 0.16, alpha: 1.0)
-        case .midnightBlueprint:
-            return CGColor(red: 0.016, green: 0.035, blue: 0.078, alpha: 1.0)
-        case .warmLabPaper:
-            return CGColor(red: 0.141, green: 0.137, blue: 0.125, alpha: 1.0)
-        case .oscilloscopePhosphor:
-            return CGColor(red: 0.012, green: 0.027, blue: 0.020, alpha: 1.0)
-        case .retroPCB:
-            return CGColor(red: 0.016, green: 0.039, blue: 0.024, alpha: 1.0)
-        case .monochrome:
-            return isDark
-                ? CGColor(red: 0.02, green: 0.02, blue: 0.025, alpha: 1.0)
-                : CGColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1.0)
         }
     }
 

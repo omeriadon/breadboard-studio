@@ -38,6 +38,8 @@ public enum ComponentRenderer {
         }()
         let liveVoltageColors = isSimulating && showVoltageColors
 
+        let palette = BreadboardPalette(finish: bb.colorTheme)
+
         ctx.saveGState()
 
         // Body fill & elevation
@@ -54,14 +56,14 @@ public enum ComponentRenderer {
                 color: CGColor(red: 0, green: 0, blue: 0, alpha: theme.isDark ? 0.45 : 0.16)
             )
             ctx.addPath(bodyPath)
-            ctx.setFillColor(theme.breadboardBody)
+            ctx.setFillColor(palette.body)
             ctx.fillPath()
             ctx.restoreGState()
         }
 
         // Outer border
         ctx.addPath(bodyPath)
-        ctx.setStrokeColor(isSelected ? theme.selectionRing : (isSchematic ? theme.componentBodyStroke.copy(alpha: 0.65) ?? theme.componentBodyStroke : theme.breadboardBorder))
+        ctx.setStrokeColor(isSelected ? theme.selectionRing : (isSchematic ? theme.componentBodyStroke.copy(alpha: 0.65) ?? theme.componentBodyStroke : palette.border))
         ctx.setLineWidth(isSelected ? 2.5 : (isSchematic ? 1.0 : 1.25))
         if isSchematic && !isSelected {
             ctx.setLineDash(phase: 0, lengths: [6, 4])
@@ -94,7 +96,7 @@ public enum ComponentRenderer {
 
             // Separator groove under top rail
             let sepY = origin.y + pitch * 3.0
-            ctx.setStrokeColor(theme.breadboardBorder.copy(alpha: 0.55) ?? theme.breadboardBorder)
+            ctx.setStrokeColor(palette.border.copy(alpha: 0.55) ?? palette.border)
             ctx.setLineWidth(1.0)
             ctx.move(to: CGPoint(x: origin.x + 10, y: sepY))
             ctx.addLine(to: CGPoint(x: origin.x + width - 10, y: sepY))
@@ -117,7 +119,7 @@ public enum ComponentRenderer {
                 ctx.stroke(trenchRect)
             } else {
                 ctx.addPath(CGPath(roundedRect: trenchRect, cornerWidth: 3, cornerHeight: 3, transform: nil))
-                ctx.setFillColor(theme.breadboardTrench)
+                ctx.setFillColor(palette.trench)
                 ctx.fillPath()
             }
 
@@ -125,7 +127,8 @@ public enum ComponentRenderer {
             let upperRows = ["A", "B", "C", "D", "E"]
             let lowerRows = ["F", "G", "H", "I", "J"]
             let labelFont = cachedMonospacedFont(size: 8.5, weight: .semibold)
-            let labelColor = theme.textSecondary.copy(alpha: 0.82) ?? theme.textSecondary
+            // Schematic boards have a theme-colored body, so their lettering follows the theme.
+            let labelColor = isSchematic ? theme.textSecondary.copy(alpha: 0.82) ?? theme.textSecondary : palette.lettering
 
             for (i, ch) in upperRows.enumerated() {
                 let y = origin.y + CGFloat(upperStartY + i) * pitch
@@ -154,7 +157,7 @@ public enum ComponentRenderer {
         if spec.hasBottomPowerRails {
             let botStartY = spec.gridSize.height - 3
             let sepY = origin.y + CGFloat(botStartY) * pitch - pitch * 0.92
-            ctx.setStrokeColor(theme.breadboardBorder.copy(alpha: 0.55) ?? theme.breadboardBorder)
+            ctx.setStrokeColor(palette.border.copy(alpha: 0.55) ?? palette.border)
             ctx.setLineWidth(1.0)
             ctx.move(to: CGPoint(x: origin.x + 10, y: sepY))
             ctx.addLine(to: CGPoint(x: origin.x + width - 10, y: sepY))
@@ -232,11 +235,11 @@ public enum ComponentRenderer {
                 } else if liveVoltageColors, let v = nodeVoltages[wp], abs(v) > 0.1 {
                     ctx.setFillColor(theme.voltageColor(for: v))
                 } else {
-                    ctx.setFillColor(theme.breadboardHoleRim)
+                    ctx.setFillColor(palette.holeRim)
                 }
                 ctx.fillPath()
 
-                ctx.setFillColor(isAligned ? CGColor(red: 0.08, green: 0.25, blue: 0.12, alpha: 1) : theme.breadboardHoleInterior)
+                ctx.setFillColor(isAligned ? CGColor(red: 0.08, green: 0.25, blue: 0.12, alpha: 1) : palette.holeInterior)
                 ctx.fill(innerRect)
             }
 

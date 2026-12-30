@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var welcomeController: WelcomeWindowController?
     private var tourController: GuidedTourController?
     private var shortcutsController: KeyboardShortcutsWindowController?
+    private var aboutController: AboutWindowController?
     private let recentMenu = NSMenu(title: "Open Recent")
     private var pendingURL: URL?
     private var bridge: MCPBridgeServer?
@@ -100,6 +101,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         settingsController?.showWindow(nil)
         settingsController?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func showAbout() {
+        let controller = aboutController ?? AboutWindowController()
+        aboutController = controller
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
     }
 
     private func startTour() {
@@ -295,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
         [
             submenu("Breadboard Studio", [
-                chain("About Breadboard Studio", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+                command("About Breadboard Studio") { [unowned self] in showAbout() },
                 .separator(),
                 command("Settings…", ",") { [unowned self] in showSettings() },
                 command("Interactive Guided Tour…", available: { [unowned self] in isUnblocked }) { [unowned self] in

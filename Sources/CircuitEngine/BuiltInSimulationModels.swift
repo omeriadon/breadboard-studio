@@ -36,17 +36,18 @@ struct Junction {
     var forward: Double
     var onResistance = 5.0
     var breakdown: Double?
+    /// Voltage scale of the exponential knee: smaller turns on more sharply.
+    var width = 0.03
 
-    private static let width = 0.03
     private static let leakage = 1e-9
 
     private var knee: Double { forward - 0.02 * onResistance }
 
     private func branch(_ excess: Double) -> (i: Double, g: Double) {
-        let x = excess / Self.width
+        let x = excess / width
         let softplus = x > 40 ? x : log1p(exp(x))
         let logistic = 1 / (1 + exp(-x))
-        return (Self.width * softplus / onResistance, logistic / onResistance)
+        return (width * softplus / onResistance, logistic / onResistance)
     }
 
     func evaluate(_ v: Double) -> (i: Double, g: Double) {
@@ -375,7 +376,8 @@ struct BJTModel: ComponentSimulationModel {
         let beta = c.double("beta", 100)
         let (anode, cathode) = junctionPins
         let (high, low) = path
-        let be = Junction(forward: 0.7, onResistance: 10).stamp(&c, anode, cathode, key: "vbe")
+        // Knee at 0.65 V, sharp enough that 0.4 V draws well under a nanoamp of base current.
+        let be = Junction(forward: 0.7, onResistance: 2.5, width: 0.015).stamp(&c, anode, cathode, key: "vbe")
         let demand = beta * be.i
         let vce = c.voltage(high, low)
         let available = (vce - Self.saturationVoltage) * Self.saturationConductance

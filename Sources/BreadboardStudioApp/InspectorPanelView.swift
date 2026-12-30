@@ -577,9 +577,12 @@ final class InspectorPanelView: FlippedView {
             title.setAccessibilityLabel("Circuit Title")
             form.row("Title", title)
             form.onUpdate { title.refresh(viewModel.document.title) }
+        }
 
+        // Its own section, so the editor gets the panel's full width.
+        form.section("Notes") {
             let notes = NotesView(text: viewModel.document.notes) { viewModel.updateDocumentMetadata(notes: $0) }
-            form.row("Notes", notes.scroll, alignment: .top)
+            form.full(notes.framed())
             form.onUpdate { notes.refresh(viewModel.document.notes) }
         }
 
@@ -766,8 +769,31 @@ private final class NotesView: NSObject, NSTextViewDelegate {
         }
         scroll.borderType = .bezelBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.heightAnchor.constraint(equalToConstant: isMonospaced ? 140 : 60).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: isMonospaced ? 140 : 110).isActive = true
         scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
+    }
+
+    /// The editor in a rounded border. `NSBox` follows appearance changes by itself.
+    func framed() -> NSBox {
+        let box = NSBox()
+        box.boxType = .custom
+        box.titlePosition = .noTitle
+        box.cornerRadius = 6
+        box.borderWidth = 1
+        box.borderColor = .separatorColor
+        box.fillColor = .textBackgroundColor
+        box.contentViewMargins = .zero
+
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = false
+        scroll.autohidesScrollers = true
+        textView?.drawsBackground = false
+        textView?.textContainerInset = NSSize(width: 2, height: 5)
+
+        let content = NSView()
+        box.contentView = content
+        UI.pin(scroll, to: content, insets: NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 2))
+        return box
     }
 
     func refresh(_ text: String) {

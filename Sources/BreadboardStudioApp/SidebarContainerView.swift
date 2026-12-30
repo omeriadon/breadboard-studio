@@ -5,7 +5,7 @@ final class SidebarContainerView: NSView {
     private let glass: NSGlassEffectView
 
     init(_ content: NSView) {
-        glass = StudioTheme.glass(content)
+        glass = StudioTheme.glass(content, interactive: false)
         super.init(frame: .zero)
         glass.autoresizingMask = [.width, .height]
         glass.frame = bounds

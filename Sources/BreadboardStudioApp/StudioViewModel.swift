@@ -137,6 +137,7 @@ public final class StudioViewModel: ObservableObject {
 
     private var appliedSettings: CanvasDisplayOptions?
     private var appliedSpeed: Double?
+    private var appliedFinish: String?
 
     /// The canvas options the settings currently describe.
     private func optionsFromSettings() -> CanvasDisplayOptions {
@@ -179,6 +180,17 @@ public final class StudioViewModel: ObservableObject {
         if appliedSpeed != settings.defaultSimulationSpeed {
             appliedSpeed = settings.defaultSimulationSpeed
             simulationSpeed = settings.defaultSimulationSpeed
+        }
+        // Only a change to the setting repaints the boards, so finishes picked per board in the
+        // inspector (or stored in an opened file) survive unrelated settings changes.
+        if appliedFinish != settings.breadboardFinish {
+            let isInitial = appliedFinish == nil
+            appliedFinish = settings.breadboardFinish
+            if !isInitial {
+                var updated = document
+                Self.applyFinish(settings.breadboardFinish, to: &updated)
+                if updated != document { applyDocumentChange(updated) }
+            }
         }
     }
 
