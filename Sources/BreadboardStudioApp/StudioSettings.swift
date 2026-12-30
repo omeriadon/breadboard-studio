@@ -13,31 +13,7 @@ extension SettingChoice {
     public var id: String { rawValue }
 }
 
-public enum StartupCircuit: String, SettingChoice {
-    case breadboardLED, blankBreadboard, raspberryPiGPIO, rcCharging, emptyCanvas
-
-    public var title: String {
-        switch self {
-        case .breadboardLED:   return "Breadboard LED"
-        case .blankBreadboard: return "Blank Breadboard"
-        case .raspberryPiGPIO: return "Raspberry Pi GPIO"
-        case .rcCharging:      return "RC Charging"
-        case .emptyCanvas:     return "Empty Canvas"
-        }
-    }
-
-    func makeDocument() -> CircuitDocument {
-        switch self {
-        case .breadboardLED:   return TemplateLibrary.makeBreadboardLED()
-        case .blankBreadboard: return TemplateLibrary.makeBlankBreadboard()
-        case .raspberryPiGPIO: return TemplateLibrary.makeRaspberryPiBreadboard()
-        case .rcCharging:      return TemplateLibrary.makeRCCharging()
-        case .emptyCanvas:     return CircuitDocument()
-        }
-    }
-}
-
-public enum ThemeChoice: String, SettingChoice {
+public enum ThemeChoice: String, SettingChoice, Sendable {
     case system, dark, light
 
     public var title: String {
@@ -65,7 +41,9 @@ public enum ThemeChoice: String, SettingChoice {
     }
 }
 
-public enum AccentChoice: String, SettingChoice {
+/// `matchTheme` takes the accent of the visual theme.
+public enum AccentChoice: String, SettingChoice, Sendable {
+    case matchTheme = "theme"
     case xcodeBlue = "007AFF"
     case electricCyan = "00B4D8"
     case indigo = "5856D6"
@@ -73,25 +51,16 @@ public enum AccentChoice: String, SettingChoice {
 
     public var title: String {
         switch self {
+        case .matchTheme:   return "Match Theme"
         case .xcodeBlue:    return "Xcode Blue"
         case .electricCyan: return "Electric Cyan"
         case .indigo:       return "Indigo"
         case .emerald:      return "Emerald"
         }
     }
-
-    var color: NSColor {
-        let value = UInt32(rawValue, radix: 16) ?? 0x007AFF
-        return NSColor(
-            srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
-            green: CGFloat((value >> 8) & 0xFF) / 255,
-            blue: CGFloat(value & 0xFF) / 255,
-            alpha: 1
-        )
-    }
 }
 
-public enum BOMFormat: String, SettingChoice {
+public enum BOMFormat: String, SettingChoice, Sendable {
     case markdown, csv
 
     public var title: String { self == .markdown ? "Markdown" : "CSV" }
@@ -114,8 +83,6 @@ public final class StudioSettings: ObservableObject {
     private var isResetting = false
 
     // General
-    @Published public var startupCircuit: StartupCircuit { didSet { save(startupCircuit.rawValue, "startupCircuit") } }
-    @Published public var defaultStartInSimulateMode: Bool { didSet { save(defaultStartInSimulateMode, "startInSimulate") } }
     @Published public var confirmBreadboardDelete: Bool { didSet { save(confirmBreadboardDelete, "confirmBreadboardDelete") } }
     @Published public var showToasts: Bool { didSet { save(showToasts, "showToasts") } }
     @Published public var zoomToFitOnLoad: Bool { didSet { save(zoomToFitOnLoad, "zoomToFitOnLoad") } }
@@ -141,15 +108,13 @@ public final class StudioSettings: ObservableObject {
     @Published public var wireThickness: Double { didSet { save(wireThickness, "wireThickness") } }
 
     // Simulation
-    @Published public var simulationRate: Int { didSet { save(simulationRate, "simulationRate") } }
     @Published public var defaultSimulationSpeed: Double { didSet { save(defaultSimulationSpeed, "simulationSpeed") } }
     @Published public var showCurrentFlow: Bool { didSet { save(showCurrentFlow, "showCurrentFlow") } }
     @Published public var currentFlowSpeed: Double { didSet { save(currentFlowSpeed, "currentFlowSpeed") } }
     @Published public var showVoltageColors: Bool { didSet { save(showVoltageColors, "showVoltageColors") } }
-    @Published public var showOvercurrentWarnings: Bool { didSet { save(showOvercurrentWarnings, "overcurrentWarnings") } }
-    @Published public var scopeHistoryDepth: Int { didSet { save(scopeHistoryDepth, "scopeDepth") } }
 
     // Appearance
+    @Published public var themePreset: CanvasThemePreset { didSet { save(themePreset.rawValue, "themePreset") } }
     @Published public var theme: ThemeChoice { didSet { save(theme.rawValue, "theme") } }
     @Published public var accent: AccentChoice { didSet { save(accent.rawValue, "accent") } }
     @Published public var breadboardFinish: String { didSet { save(breadboardFinish, "breadboardFinish") } }
@@ -163,7 +128,32 @@ public final class StudioSettings: ObservableObject {
     @Published public var exportIncludesSimulation: Bool { didSet { save(exportIncludesSimulation, "exportSimulation") } }
     @Published public var bomFormat: BOMFormat { didSet { save(bomFormat.rawValue, "bomFormat") } }
 
-    public var accentColor: NSColor { accent.color }
+    public var accentHex: String {
+        accent == .matchTheme ? themePreset.accentHex : accent.rawValue
+    }
+
+    public var accentColor: NSColor {
+        let value = UInt32(accentHex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x007AFF
+        return NSColor(
+            srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+
+    /// Themes designed for one appearance override the light/dark choice.
+    var effectiveTheme: ThemeChoice {
+        switch themePreset.forcesDarkAppearance {
+        case true?:  return .dark
+        case false?: return .light
+        case nil:    return theme
+        }
+    }
+
+    var appearance: NSAppearance? { effectiveTheme.appearance }
+
+    var canvasOverride: CanvasAppearanceOverride { effectiveTheme.canvasOverride }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -171,12 +161,10 @@ public final class StudioSettings: ObservableObject {
         func value<T>(_ key: String, _ fallback: T) -> T {
             defaults.object(forKey: Self.prefix + key) as? T ?? fallback
         }
-        func choice<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
+        func choice<T: RawRepresentable & Sendable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
             defaults.string(forKey: Self.prefix + key).flatMap(T.init(rawValue:)) ?? fallback
         }
 
-        startupCircuit = choice("startupCircuit", .breadboardLED)
-        defaultStartInSimulateMode = value("startInSimulate", false)
         confirmBreadboardDelete = value("confirmBreadboardDelete", true)
         showToasts = value("showToasts", true)
         zoomToFitOnLoad = value("zoomToFitOnLoad", true)
@@ -199,16 +187,14 @@ public final class StudioSettings: ObservableObject {
         wireColor = choice("wireColor", .green)
         wireThickness = value("wireThickness", 2.6)
 
-        simulationRate = value("simulationRate", 30)
         defaultSimulationSpeed = value("simulationSpeed", 1.0)
         showCurrentFlow = value("showCurrentFlow", true)
         currentFlowSpeed = value("currentFlowSpeed", 1.0)
         showVoltageColors = value("showVoltageColors", false)
-        showOvercurrentWarnings = value("overcurrentWarnings", true)
-        scopeHistoryDepth = value("scopeDepth", 400)
 
+        themePreset = choice("themePreset", .xcodeBlue)
         theme = choice("theme", .system)
-        accent = choice("accent", .xcodeBlue)
+        accent = choice("accent", .matchTheme)
         breadboardFinish = value("breadboardFinish", Self.finishes[0])
         renderStyle = choice("renderStyle", .physical)
         leftSidebarWidth = value("leftWidth", 252.0)
@@ -234,8 +220,6 @@ public final class StudioSettings: ObservableObject {
         isResetting = true
         defer { isResetting = false }
 
-        startupCircuit = fresh.startupCircuit
-        defaultStartInSimulateMode = fresh.defaultStartInSimulateMode
         confirmBreadboardDelete = fresh.confirmBreadboardDelete
         showToasts = fresh.showToasts
         zoomToFitOnLoad = fresh.zoomToFitOnLoad
@@ -255,13 +239,11 @@ public final class StudioSettings: ObservableObject {
         wireRoutingStyle = fresh.wireRoutingStyle
         wireColor = fresh.wireColor
         wireThickness = fresh.wireThickness
-        simulationRate = fresh.simulationRate
         defaultSimulationSpeed = fresh.defaultSimulationSpeed
         showCurrentFlow = fresh.showCurrentFlow
         currentFlowSpeed = fresh.currentFlowSpeed
         showVoltageColors = fresh.showVoltageColors
-        showOvercurrentWarnings = fresh.showOvercurrentWarnings
-        scopeHistoryDepth = fresh.scopeHistoryDepth
+        themePreset = fresh.themePreset
         theme = fresh.theme
         accent = fresh.accent
         breadboardFinish = fresh.breadboardFinish

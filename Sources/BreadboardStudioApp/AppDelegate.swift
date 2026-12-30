@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private lazy var viewModel = StudioViewModel()
     private var windowController: StudioWindowController?
     private var settingsController: SettingsWindowController?
+    private var welcomeController: WelcomeWindowController?
     private var pendingURL: URL?
 
     private var settings: StudioSettings { viewModel.settings }
@@ -14,27 +15,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: - Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.appearance = settings.theme.appearance
+        NSApp.appearance = settings.appearance
         NSApp.mainMenu = makeMainMenu()
-        let controller = StudioWindowController(viewModel: viewModel) { [weak self] in
-            self?.showSettings(nil)
-        }
-        windowController = controller
-        controller.showWindow(nil)
-        NSApp.activate()
         if let pendingURL {
-            viewModel.openDocument(at: pendingURL)
             self.pendingURL = nil
+            showStudio()
+            viewModel.openDocument(at: pendingURL)
+        } else if WelcomeWindowController.showsOnLaunch {
+            showWelcome(nil)
+        } else {
+            showStudio()
         }
+        NSApp.activate()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }
-        if windowController == nil {
+        if NSApp.mainMenu == nil {
             pendingURL = url
         } else {
+            showStudio()
             viewModel.openDocument(at: url)
-            windowController?.showWindow(nil)
+        }
+    }
+
+    /// Shows the main window, creating it on first use, and dismisses the Welcome window.
+    private func showStudio() {
+        let controller = windowController ?? StudioWindowController(viewModel: viewModel) { [weak self] in
+            self?.showSettings(nil)
+        }
+        windowController = controller
+        controller.showWindow(nil)
+        welcomeController?.close()
+    }
+
+    @objc private func showWelcome(_ sender: Any?) {
+        if welcomeController == nil {
+            welcomeController = WelcomeWindowController { [weak self] action in
+                self?.perform(action)
+            }
+        }
+        welcomeController?.showWindow(sender)
+        welcomeController?.window?.makeKeyAndOrderFront(sender)
+    }
+
+    private func perform(_ action: WelcomeAction) {
+        switch action {
+        case .newFreeForm:
+            showStudio()
+            viewModel.newFreeFormDocument()
+        case .newBreadboard:
+            showStudio()
+            viewModel.newBreadboardDocument()
+        case .open:
+            if viewModel.openDocument() { showStudio() }
+        case .openRecent(let url):
+            if viewModel.openDocument(at: url) { showStudio() }
+        case .templates:
+            showStudio()
+            viewModel.showTemplatesSheet = true
         }
     }
 
@@ -99,9 +138,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         exportItem.submenu = exportMenu
 
         _ = submenu("File", [
-            own("New Circuit", #selector(newCircuit), "n"),
-            own("New from Template…", #selector(showTemplates), "n", [.command, .shift]),
+            own("New Free-Form Circuit", #selector(newFreeFormCircuit), "n"),
+            own("New Breadboard Circuit", #selector(newBreadboardCircuit), "n", [.command, .shift]),
+            own("New from Template or Lab…", #selector(showTemplates), "n", [.command, .option]),
             own("Open…", #selector(openCircuit), "o"),
+            own("Import SPICE Netlist (.cir)…", #selector(importSPICE)),
             .separator(),
             chain("Close", #selector(NSWindow.performClose(_:)), "w"),
             own("Save", #selector(saveCircuit), "s"),
@@ -163,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             chain("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             chain("Zoom", #selector(NSWindow.performZoom(_:))),
             .separator(),
+            own("Welcome to Breadboard Studio", #selector(showWelcome(_:)), "1", [.command, .shift]),
             chain("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
         return main
@@ -182,8 +224,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let studio = isStudioFrontmost
         switch item.action {
-        case #selector(showSettings(_:)):
+        case #selector(showSettings(_:)), #selector(showWelcome(_:)):
             return true
+        case #selector(newFreeFormCircuit), #selector(newBreadboardCircuit), #selector(openCircuit),
+             #selector(showTemplates), #selector(importSPICE):
+            return NSApp.modalWindow == nil && windowController?.window?.attachedSheet == nil
         case #selector(showAnalyzer):
             return NSApp.modalWindow == nil && windowController?.window?.attachedSheet == nil
         case #selector(performUndo):
@@ -250,9 +295,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    @objc private func newCircuit() { viewModel.newDocument() }
-    @objc private func showTemplates() { viewModel.showTemplatesSheet = true }
-    @objc private func openCircuit() { viewModel.openDocument() }
+    @objc private func newFreeFormCircuit() { perform(.newFreeForm) }
+    @objc private func newBreadboardCircuit() { perform(.newBreadboard) }
+    @objc private func showTemplates() { perform(.templates) }
+    @objc private func openCircuit() { perform(.open) }
+    @objc private func importSPICE() {
+        showStudio()
+        viewModel.importSPICENetlist()
+    }
     @objc private func saveCircuit() { viewModel.saveDocument() }
     @objc private func saveCircuitAs() { viewModel.saveDocumentAs() }
     @objc private func exportPNG() { viewModel.exportPNG() }

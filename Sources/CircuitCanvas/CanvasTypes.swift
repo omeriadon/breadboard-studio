@@ -119,6 +119,44 @@ public enum CanvasAppearanceOverride: String, CaseIterable, Codable, Hashable, S
     }
 }
 
+public enum CanvasThemePreset: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
+    case xcodeBlue = "xcode_blue"
+    case midnightBlueprint = "midnight_blueprint"
+    case warmLabPaper = "warm_lab_paper"
+    case oscilloscopePhosphor = "oscilloscope_phosphor"
+    case retroPCB = "retro_pcb"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .xcodeBlue: return "Xcode Electric Blue"
+        case .midnightBlueprint: return "Midnight Blueprint"
+        case .warmLabPaper: return "Warm Lab Paper"
+        case .oscilloscopePhosphor: return "Oscilloscope Phosphor"
+        case .retroPCB: return "Retro PCB"
+        }
+    }
+
+    public var accentHex: String {
+        switch self {
+        case .xcodeBlue: return "007AFF"
+        case .midnightBlueprint: return "38BDF8"
+        case .warmLabPaper: return "1D4ED8"
+        case .oscilloscopePhosphor: return "22C55E"
+        case .retroPCB: return "F59E0B"
+        }
+    }
+
+    public var forcesDarkAppearance: Bool? {
+        switch self {
+        case .xcodeBlue: return nil // follows system
+        case .midnightBlueprint, .oscilloscopePhosphor, .retroPCB: return true
+        case .warmLabPaper: return false
+        }
+    }
+}
+
 public enum ComponentRenderStyle: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
     case physical
     case schematic
@@ -153,6 +191,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var zoomSensitivity: Double = 1.0
     public var invertScrollZoom: Bool = false
     public var appearanceOverride: CanvasAppearanceOverride = .system
+    public var themePreset: CanvasThemePreset = .xcodeBlue
     public var accentHex: String = "007AFF"
     public var renderStyle: ComponentRenderStyle = .physical
     public var autoWireOnNodeClick: Bool = true
@@ -179,6 +218,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         zoomSensitivity: Double = 1.0,
         invertScrollZoom: Bool = false,
         appearanceOverride: CanvasAppearanceOverride = .system,
+        themePreset: CanvasThemePreset = .xcodeBlue,
         accentHex: String = "007AFF",
         renderStyle: ComponentRenderStyle = .physical,
         autoWireOnNodeClick: Bool = true,
@@ -204,6 +244,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         self.zoomSensitivity = zoomSensitivity
         self.invertScrollZoom = invertScrollZoom
         self.appearanceOverride = appearanceOverride
+        self.themePreset = themePreset
         self.accentHex = accentHex
         self.renderStyle = renderStyle
         self.autoWireOnNodeClick = autoWireOnNodeClick
@@ -239,6 +280,10 @@ public struct CanvasInteractionCallbacks {
     /// so the host can snapshot the pre-drag document for a single undo step.
     public var onBeginUndoGroup: (() -> Void)?
 
+    /// Fired when a continuous drag gesture is cancelled (e.g. released over a sidebar exclusion zone)
+    /// so the host can discard the pending undo snapshot without leaving a phantom undo entry.
+    public var onCancelUndoGroup: (() -> Void)?
+
     /// Fired when the canvas requests a tool switch (e.g., V/W/H keyboard shortcuts).
     public var onToolChange: ((_ tool: CanvasTool) -> Void)?
 
@@ -262,6 +307,7 @@ public struct CanvasInteractionCallbacks {
         onToggleComponent: ((_ componentID: UUID, _ propertyKey: String?) -> Void)? = nil,
         onHoverStatusChange: ((_ status: String?) -> Void)? = nil,
         onBeginUndoGroup: (() -> Void)? = nil,
+        onCancelUndoGroup: (() -> Void)? = nil,
         onToolChange: ((_ tool: CanvasTool) -> Void)? = nil,
         onProbePlaced: ((_ isRed: Bool, _ endpoint: PinEndpoint) -> Void)? = nil,
         onCursorGridChange: ((_ label: String?) -> Void)? = nil,
@@ -274,6 +320,7 @@ public struct CanvasInteractionCallbacks {
         self.onToggleComponent = onToggleComponent
         self.onHoverStatusChange = onHoverStatusChange
         self.onBeginUndoGroup = onBeginUndoGroup
+        self.onCancelUndoGroup = onCancelUndoGroup
         self.onToolChange = onToolChange
         self.onProbePlaced = onProbePlaced
         self.onCursorGridChange = onCursorGridChange
@@ -285,22 +332,34 @@ public struct CanvasInteractionCallbacks {
 
 public struct CanvasTheme: Sendable {
     public let isDark: Bool
+    public let themePreset: CanvasThemePreset
     public let accentHex: String
     private let resolvedAccent: CGColor
 
-    public init(isDark: Bool, accentHex: String = "007AFF") {
+    public init(
+        isDark: Bool,
+        accentHex: String = "007AFF",
+        themePreset: CanvasThemePreset = .xcodeBlue
+    ) {
         self.isDark = isDark
-        self.accentHex = accentHex
-        let defaultAccent = isDark
-            ? CGColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1.0)
-            : CGColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
+        self.themePreset = themePreset
         let normalized = accentHex.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
             .uppercased()
-        if normalized.isEmpty || normalized == "007AFF" {
+        let effectiveHex: String
+        if normalized.isEmpty || (themePreset != .xcodeBlue && normalized == "007AFF") {
+            effectiveHex = themePreset.accentHex
+        } else {
+            effectiveHex = normalized
+        }
+        self.accentHex = effectiveHex
+        let defaultAccent = isDark
+            ? CGColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1.0)
+            : CGColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
+        if themePreset == .xcodeBlue && effectiveHex == "007AFF" {
             self.resolvedAccent = defaultAccent
         } else {
-            self.resolvedAccent = Self.color(fromHex: accentHex, fallback: defaultAccent)
+            self.resolvedAccent = Self.color(fromHex: effectiveHex, fallback: defaultAccent)
         }
     }
 
@@ -309,17 +368,65 @@ public struct CanvasTheme: Sendable {
         override: CanvasAppearanceOverride = .system,
         accentHex: String = "007AFF"
     ) -> CanvasTheme {
+        current(
+            for: appearance,
+            override: override,
+            accentHex: accentHex,
+            themePreset: .xcodeBlue
+        )
+    }
+
+    public static func current(
+        for appearance: NSAppearance?,
+        override: CanvasAppearanceOverride = .system,
+        accentHex: String = "007AFF",
+        themePreset: CanvasThemePreset
+    ) -> CanvasTheme {
         let isDark: Bool
-        switch override {
-        case .dark:
-            isDark = true
-        case .light:
-            isDark = false
-        case .system:
-            let match = appearance?.bestMatch(from: [.darkAqua, .aqua])
-            isDark = match == .darkAqua
+        if let forcedDark = themePreset.forcesDarkAppearance {
+            isDark = forcedDark
+        } else {
+            switch override {
+            case .dark:
+                isDark = true
+            case .light:
+                isDark = false
+            case .system:
+                let match = appearance?.bestMatch(from: [.darkAqua, .aqua])
+                isDark = match == .darkAqua
+            }
         }
-        return CanvasTheme(isDark: isDark, accentHex: accentHex)
+        return CanvasTheme(isDark: isDark, accentHex: accentHex, themePreset: themePreset)
+    }
+
+    public static func previewColors(
+        for preset: CanvasThemePreset
+    ) -> (background: NSColor, grid: NSColor, accent: NSColor, wire: NSColor, label: NSColor) {
+        let theme = CanvasTheme(
+            isDark: preset.forcesDarkAppearance ?? true,
+            accentHex: preset.accentHex,
+            themePreset: preset
+        )
+        let wireCG: CGColor
+        switch preset {
+        case .xcodeBlue:
+            wireCG = theme.color(for: .green)
+        case .midnightBlueprint:
+            wireCG = theme.electricCyan
+        case .warmLabPaper:
+            wireCG = theme.color(for: .red)
+        case .oscilloscopePhosphor:
+            wireCG = theme.color(for: .green)
+        case .retroPCB:
+            wireCG = theme.warningAmber
+        }
+        return (
+            background: NSColor(cgColor: theme.canvasBackground) ?? .windowBackgroundColor,
+            grid: NSColor(cgColor: theme.gridMajorLine) ?? .gridColor,
+            accent: NSColor(cgColor: theme.accentBlue) ?? .controlAccentColor,
+            wire: NSColor(cgColor: wireCG) ?? .systemGreen,
+            label: NSColor(cgColor: theme.textPrimary) ?? .labelColor
+        )
     }
 
     public static func color(fromHex hex: String, fallback: CGColor) -> CGColor {
@@ -334,99 +441,264 @@ public struct CanvasTheme: Sendable {
         return CGColor(red: r, green: g, blue: b, alpha: 1.0)
     }
 
-    /// Accent color (#007AFF light / #0A84FF dark by default, or parsed custom `accentHex`).
+    /// Accent color (#007AFF light / #0A84FF dark for Xcode Electric Blue, or the preset/custom hex).
     public var accentBlue: CGColor {
         resolvedAccent
     }
 
     public var electricCyan: CGColor {
-        isDark
-            ? CGColor(red: 0.25, green: 0.78, blue: 1.0, alpha: 1.0)
-            : CGColor(red: 0.0, green: 0.62, blue: 1.0, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.25, green: 0.78, blue: 1.0, alpha: 1.0)
+                : CGColor(red: 0.0, green: 0.62, blue: 1.0, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.490, green: 0.827, blue: 0.988, alpha: 1.0) // #7DD3FC
+        case .warmLabPaper:
+            return CGColor(red: 0.008, green: 0.518, blue: 0.780, alpha: 1.0) // #0284C7
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.290, green: 0.871, blue: 0.502, alpha: 1.0) // #4ADE80
+        case .retroPCB:
+            return CGColor(red: 0.988, green: 0.827, blue: 0.302, alpha: 1.0) // #FCD34D
+        }
     }
 
     public var canvasBackground: CGColor {
-        isDark
-            ? CGColor(red: 0.067, green: 0.082, blue: 0.110, alpha: 1.0) // #11151C blueprint slate
-            : CGColor(red: 0.961, green: 0.969, blue: 0.984, alpha: 1.0) // #F5F7FB crisp drafting white
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.067, green: 0.082, blue: 0.110, alpha: 1.0) // #11151C blueprint slate
+                : CGColor(red: 0.961, green: 0.969, blue: 0.984, alpha: 1.0) // #F5F7FB crisp drafting white
+        case .midnightBlueprint:
+            return CGColor(red: 0.043, green: 0.075, blue: 0.141, alpha: 1.0) // #0B1324 deep navy CAD blueprint
+        case .warmLabPaper:
+            return CGColor(red: 0.969, green: 0.961, blue: 0.933, alpha: 1.0) // #F7F5EE warm engineering graph paper
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.047, green: 0.071, blue: 0.063, alpha: 1.0) // #0C1210 dark Tektronix charcoal
+        case .retroPCB:
+            return CGColor(red: 0.047, green: 0.102, blue: 0.075, alpha: 1.0) // #0C1A13 rich solder-mask green
+        }
     }
 
     public var gridMinorLine: CGColor {
-        isDark
-            ? CGColor(red: 0.15, green: 0.20, blue: 0.28, alpha: 0.55)
-            : CGColor(red: 0.80, green: 0.84, blue: 0.90, alpha: 0.55)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.15, green: 0.20, blue: 0.28, alpha: 0.55)
+                : CGColor(red: 0.80, green: 0.84, blue: 0.90, alpha: 0.55)
+        case .midnightBlueprint:
+            return CGColor(red: 0.114, green: 0.208, blue: 0.341, alpha: 0.55) // #1D3557
+        case .warmLabPaper:
+            return CGColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 0.55) // #CBD5E1
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.090, green: 0.220, blue: 0.157, alpha: 0.58) // #173828
+        case .retroPCB:
+            return CGColor(red: 0.114, green: 0.231, blue: 0.169, alpha: 0.55) // #1D3B2B
+        }
     }
 
     public var gridMajorLine: CGColor {
-        isDark
-            ? CGColor(red: 0.20, green: 0.28, blue: 0.40, alpha: 0.75)
-            : CGColor(red: 0.66, green: 0.73, blue: 0.84, alpha: 0.75)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.20, green: 0.28, blue: 0.40, alpha: 0.75)
+                : CGColor(red: 0.66, green: 0.73, blue: 0.84, alpha: 0.75)
+        case .midnightBlueprint:
+            return CGColor(red: 0.157, green: 0.294, blue: 0.478, alpha: 0.78) // #284B7A
+        case .warmLabPaper:
+            return CGColor(red: 0.580, green: 0.639, blue: 0.722, alpha: 0.72) // #94A3B8
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.133, green: 0.329, blue: 0.231, alpha: 0.78) // #22543B
+        case .retroPCB:
+            return CGColor(red: 0.220, green: 0.341, blue: 0.176, alpha: 0.72) // #38572D gold-green
+        }
     }
 
     public var gridDot: CGColor {
-        isDark
-            ? CGColor(red: 0.34, green: 0.44, blue: 0.58, alpha: 0.75)
-            : CGColor(red: 0.58, green: 0.66, blue: 0.78, alpha: 0.75)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.34, green: 0.44, blue: 0.58, alpha: 0.75)
+                : CGColor(red: 0.58, green: 0.66, blue: 0.78, alpha: 0.75)
+        case .midnightBlueprint:
+            return CGColor(red: 0.294, green: 0.537, blue: 0.722, alpha: 0.78) // #4B89B8
+        case .warmLabPaper:
+            return CGColor(red: 0.490, green: 0.553, blue: 0.639, alpha: 0.75) // #7D8DA3
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.204, green: 0.478, blue: 0.341, alpha: 0.78) // #347A57
+        case .retroPCB:
+            return CGColor(red: 0.357, green: 0.478, blue: 0.247, alpha: 0.78) // #5B7A3F
+        }
     }
 
     public var textPrimary: CGColor {
-        isDark
-            ? CGColor(red: 0.93, green: 0.95, blue: 0.98, alpha: 1.0)
-            : CGColor(red: 0.10, green: 0.13, blue: 0.18, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.93, green: 0.95, blue: 0.98, alpha: 1.0)
+                : CGColor(red: 0.10, green: 0.13, blue: 0.18, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.922, green: 0.957, blue: 1.0, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.118, green: 0.141, blue: 0.180, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.894, green: 0.969, blue: 0.918, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.957, green: 0.961, blue: 0.910, alpha: 1.0)
+        }
     }
 
     public var textSecondary: CGColor {
-        isDark
-            ? CGColor(red: 0.62, green: 0.69, blue: 0.78, alpha: 1.0)
-            : CGColor(red: 0.38, green: 0.43, blue: 0.52, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.62, green: 0.69, blue: 0.78, alpha: 1.0)
+                : CGColor(red: 0.38, green: 0.43, blue: 0.52, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.541, green: 0.706, blue: 0.839, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.353, green: 0.384, blue: 0.439, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.498, green: 0.710, blue: 0.580, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.659, green: 0.722, blue: 0.600, alpha: 1.0)
+        }
     }
 
     public var componentBodyFill: CGColor {
-        isDark
-            ? CGColor(red: 0.14, green: 0.17, blue: 0.22, alpha: 1.0)
-            : CGColor(red: 0.99, green: 0.99, blue: 1.0, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.14, green: 0.17, blue: 0.22, alpha: 1.0)
+                : CGColor(red: 0.99, green: 0.99, blue: 1.0, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.067, green: 0.125, blue: 0.231, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 1.0, green: 0.996, blue: 0.976, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.071, green: 0.118, blue: 0.098, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.075, green: 0.149, blue: 0.110, alpha: 1.0)
+        }
     }
 
     public var componentBodyStroke: CGColor {
-        isDark
-            ? CGColor(red: 0.36, green: 0.43, blue: 0.54, alpha: 1.0)
-            : CGColor(red: 0.28, green: 0.33, blue: 0.41, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.36, green: 0.43, blue: 0.54, alpha: 1.0)
+                : CGColor(red: 0.28, green: 0.33, blue: 0.41, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.294, green: 0.478, blue: 0.659, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.231, green: 0.267, blue: 0.329, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.239, green: 0.431, blue: 0.329, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.451, green: 0.431, blue: 0.271, alpha: 1.0)
+        }
     }
 
     public var pinMetal: CGColor {
-        isDark
-            ? CGColor(red: 0.76, green: 0.80, blue: 0.86, alpha: 1.0)
-            : CGColor(red: 0.46, green: 0.50, blue: 0.56, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.76, green: 0.80, blue: 0.86, alpha: 1.0)
+                : CGColor(red: 0.46, green: 0.50, blue: 0.56, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.722, green: 0.831, blue: 0.933, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.400, green: 0.439, blue: 0.502, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.663, green: 0.788, blue: 0.714, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.898, green: 0.773, blue: 0.482, alpha: 1.0) // ENIG gold
+        }
     }
 
     public var breadboardBody: CGColor {
-        isDark
-            ? CGColor(red: 0.135, green: 0.160, blue: 0.200, alpha: 1.0) // tactile dark slate
-            : CGColor(red: 0.965, green: 0.955, blue: 0.920, alpha: 1.0) // classic ivory
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.135, green: 0.160, blue: 0.200, alpha: 1.0) // tactile dark slate
+                : CGColor(red: 0.965, green: 0.955, blue: 0.920, alpha: 1.0) // classic ivory
+        case .midnightBlueprint:
+            return CGColor(red: 0.063, green: 0.118, blue: 0.220, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.937, green: 0.918, blue: 0.867, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.063, green: 0.106, blue: 0.086, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.063, green: 0.141, blue: 0.102, alpha: 1.0)
+        }
     }
 
     public var breadboardBorder: CGColor {
-        isDark
-            ? CGColor(red: 0.26, green: 0.31, blue: 0.39, alpha: 1.0)
-            : CGColor(red: 0.78, green: 0.75, blue: 0.68, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.26, green: 0.31, blue: 0.39, alpha: 1.0)
+                : CGColor(red: 0.78, green: 0.75, blue: 0.68, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.180, green: 0.337, blue: 0.541, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.769, green: 0.733, blue: 0.651, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.157, green: 0.290, blue: 0.224, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.282, green: 0.400, blue: 0.231, alpha: 1.0)
+        }
     }
 
     public var breadboardTrench: CGColor {
-        isDark
-            ? CGColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1.0)
-            : CGColor(red: 0.84, green: 0.82, blue: 0.76, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1.0)
+                : CGColor(red: 0.84, green: 0.82, blue: 0.76, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.031, green: 0.063, blue: 0.122, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.867, green: 0.835, blue: 0.765, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.027, green: 0.051, blue: 0.039, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.027, green: 0.071, blue: 0.047, alpha: 1.0)
+        }
     }
 
     public var breadboardHoleRim: CGColor {
-        isDark
-            ? CGColor(red: 0.35, green: 0.40, blue: 0.48, alpha: 1.0)
-            : CGColor(red: 0.66, green: 0.63, blue: 0.56, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.35, green: 0.40, blue: 0.48, alpha: 1.0)
+                : CGColor(red: 0.66, green: 0.63, blue: 0.56, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.247, green: 0.424, blue: 0.620, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.635, green: 0.600, blue: 0.518, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.204, green: 0.380, blue: 0.294, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.722, green: 0.596, blue: 0.298, alpha: 1.0)
+        }
     }
 
     public var breadboardHoleInterior: CGColor {
-        isDark
-            ? CGColor(red: 0.04, green: 0.05, blue: 0.07, alpha: 1.0)
-            : CGColor(red: 0.14, green: 0.14, blue: 0.16, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.04, green: 0.05, blue: 0.07, alpha: 1.0)
+                : CGColor(red: 0.14, green: 0.14, blue: 0.16, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.016, green: 0.035, blue: 0.078, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.141, green: 0.137, blue: 0.125, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.012, green: 0.027, blue: 0.020, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.016, green: 0.039, blue: 0.024, alpha: 1.0)
+        }
     }
 
     public var selectionRing: CGColor {
@@ -442,9 +714,20 @@ public struct CanvasTheme: Sendable {
     }
 
     public var okGreen: CGColor {
-        isDark
-            ? CGColor(red: 0.188, green: 0.820, blue: 0.345, alpha: 1.0)
-            : CGColor(red: 0.14, green: 0.70, blue: 0.28, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.188, green: 0.820, blue: 0.345, alpha: 1.0)
+                : CGColor(red: 0.14, green: 0.70, blue: 0.28, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.204, green: 0.827, blue: 0.600, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.133, green: 0.773, blue: 0.369, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.290, green: 0.871, blue: 0.502, alpha: 1.0)
+        }
     }
 
     public var warningAmber: CGColor {
@@ -452,13 +735,35 @@ public struct CanvasTheme: Sendable {
     }
 
     public var lcdBackground: CGColor {
-        isDark
-            ? CGColor(red: 0.05, green: 0.11, blue: 0.13, alpha: 1.0)
-            : CGColor(red: 0.10, green: 0.16, blue: 0.19, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return isDark
+                ? CGColor(red: 0.05, green: 0.11, blue: 0.13, alpha: 1.0)
+                : CGColor(red: 0.10, green: 0.16, blue: 0.19, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.020, green: 0.075, blue: 0.149, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.102, green: 0.169, blue: 0.149, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.020, green: 0.078, blue: 0.047, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.039, green: 0.102, blue: 0.063, alpha: 1.0)
+        }
     }
 
     public var lcdForeground: CGColor {
-        CGColor(red: 0.35, green: 0.90, blue: 1.0, alpha: 1.0)
+        switch themePreset {
+        case .xcodeBlue:
+            return CGColor(red: 0.35, green: 0.90, blue: 1.0, alpha: 1.0)
+        case .midnightBlueprint:
+            return CGColor(red: 0.337, green: 0.800, blue: 0.949, alpha: 1.0)
+        case .warmLabPaper:
+            return CGColor(red: 0.525, green: 0.937, blue: 0.675, alpha: 1.0)
+        case .oscilloscopePhosphor:
+            return CGColor(red: 0.290, green: 0.871, blue: 0.502, alpha: 1.0)
+        case .retroPCB:
+            return CGColor(red: 0.984, green: 0.749, blue: 0.141, alpha: 1.0)
+        }
     }
 
     public func color(for wireColor: WireColor) -> CGColor {

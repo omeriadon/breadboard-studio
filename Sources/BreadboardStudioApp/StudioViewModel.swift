@@ -84,17 +84,27 @@ public final class StudioViewModel: ObservableObject {
     private var pasteCount: Int = 0
     /// Document state from before an in-progress drag or slider edit, recorded on its first change.
     private var pendingUndoSnapshot: CircuitDocument?
+    /// Names the text field an open group belongs to, so consecutive typing stays one step.
+    private var pendingUndoKey: String?
+    /// The document as last opened or saved; `nil` when it has never been on disk (an import).
+    private var savedDocument: CircuitDocument?
+
+    /// Oscilloscope samples kept per probe.
+    static let scopeHistoryDepth = 600
+
+    /// The simulation loop follows the Mac's display refresh rate.
+    static var simulationRate: Int {
+        min(120, max(30, NSScreen.main?.maximumFramesPerSecond ?? 60))
+    }
 
     // MARK: - Init & Lifecycle
 
     public init(settings: StudioSettings? = nil, document: CircuitDocument? = nil) {
         let settings = settings ?? .shared
         self.settings = settings
-        var initial = document ?? settings.startupCircuit.makeDocument()
-        if document == nil {
-            Self.applyFinish(settings.breadboardFinish, to: &initial)
-        }
+        let initial = document ?? TemplateLibrary.makeBlankFreeForm()
         self.document = initial
+        self.savedDocument = initial
         self.simulationSpeed = settings.defaultSimulationSpeed
         applySettings()
         snapshot = checked(simulator.solveDC(document: initial))
@@ -105,12 +115,9 @@ public final class StudioViewModel: ObservableObject {
             .sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.settingsDidChange() }
             }
-        if settings.defaultStartInSimulateMode {
-            setSimulating(true, announce: false)
-        }
     }
 
-    deinit {
+    isolated deinit {
         simulationTimer?.invalidate()
         toastTask?.cancel()
     }
@@ -118,9 +125,7 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Settings
 
     private var appliedSettings: CanvasDisplayOptions?
-    private var appliedRate = 0
     private var appliedSpeed: Double?
-    private var appliedWarnings = true
 
     /// The canvas options the settings currently describe.
     private func optionsFromSettings() -> CanvasDisplayOptions {
@@ -143,8 +148,9 @@ public final class StudioViewModel: ObservableObject {
         options.wireRoutingStyle = settings.wireRoutingStyle
         options.wireThickness = settings.wireThickness
         options.currentDotSpeed = settings.currentFlowSpeed
-        options.appearanceOverride = settings.theme.canvasOverride
-        options.accentHex = settings.accent.rawValue
+        options.appearanceOverride = settings.canvasOverride
+        options.accentHex = settings.accentHex
+        options.themePreset = settings.themePreset
         options.renderStyle = settings.renderStyle
         options.isSimulating = isSimulating
         options.showMiniMap = settings.showMiniMap
@@ -158,7 +164,6 @@ public final class StudioViewModel: ObservableObject {
             appliedSettings = options
             displayOptions = options
         }
-        appliedWarnings = settings.showOvercurrentWarnings
         if appliedSpeed != settings.defaultSimulationSpeed {
             appliedSpeed = settings.defaultSimulationSpeed
             simulationSpeed = settings.defaultSimulationSpeed
@@ -166,18 +171,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     private func settingsDidChange() {
-        let warningsChanged = appliedWarnings != settings.showOvercurrentWarnings
         applySettings()
-        if appliedRate != settings.simulationRate {
-            updateSimulationTimer()
-        }
-        if scopeHistory.count > settings.scopeHistoryDepth {
-            scopeHistory.removeFirst(scopeHistory.count - settings.scopeHistoryDepth)
-            snapshot.oscilloscopeHistory = scopeHistory
-        }
-        if warningsChanged {
-            refreshReadings()
-        }
         // Menus and views read several settings through the view model.
         objectWillChange.send()
     }
@@ -204,10 +198,10 @@ public final class StudioViewModel: ObservableObject {
     private func updateSimulationTimer() {
         simulationTimer?.invalidate()
         simulationTimer = nil
-        appliedRate = settings.simulationRate
         guard isSimulating, !isPaused else { return }
-        let timer = Timer(timeInterval: 1.0 / Double(max(1, appliedRate)), repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+        tickInterval = 1.0 / Double(Self.simulationRate)
+        let timer = Timer(timeInterval: tickInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
                 self?.simulationTick()
             }
         }
@@ -215,8 +209,10 @@ public final class StudioViewModel: ObservableObject {
         simulationTimer = timer
     }
 
+    private var tickInterval = 1.0 / 60.0
+
     private var stepDuration: Double {
-        (1.0 / Double(max(1, settings.simulationRate))) * max(0.05, min(10.0, simulationSpeed))
+        tickInterval * max(0.05, min(10.0, simulationSpeed))
     }
 
     private func simulationTick() {
@@ -224,21 +220,20 @@ public final class StudioViewModel: ObservableObject {
         advance(by: stepDuration)
     }
 
-    /// Steps the solver and keeps a scope buffer of the user's chosen depth, which may
-    /// be longer or shorter than the engine's own.
+    /// Steps the solver and keeps a scope buffer, which may be longer than the engine's own.
     private func advance(by dt: Double) {
         var next = simulator.step(document: document, dt: dt)
         if let sample = next.oscilloscopeHistory.last, sample.time != scopeHistory.last?.time {
             scopeHistory.append(sample)
-            if scopeHistory.count > settings.scopeHistoryDepth {
-                scopeHistory.removeFirst(scopeHistory.count - settings.scopeHistoryDepth)
+            if scopeHistory.count > Self.scopeHistoryDepth {
+                scopeHistory.removeFirst(scopeHistory.count - Self.scopeHistoryDepth)
             }
         }
         next.oscilloscopeHistory = scopeHistory
         snapshot = checked(next)
     }
 
-    /// Adds the electrical rules checker's findings to the solver's, then applies the warning setting.
+    /// Adds the electrical rules checker's findings to the solver's.
     private func checked(_ solved: SimulationSnapshot) -> SimulationSnapshot {
         var result = solved
         let key = { (item: SimulationDiagnostic) in
@@ -251,20 +246,6 @@ public final class StudioViewModel: ObservableObject {
             solverForm.message = solverForm.message.replacingOccurrences(of: " has a problem: ", with: ": ")
             guard !seen.contains(key(solverForm)), seen.insert(key(diagnostic)).inserted else { continue }
             result.diagnostics.append(diagnostic)
-        }
-        return filtered(result)
-    }
-
-    private func filtered(_ solved: SimulationSnapshot) -> SimulationSnapshot {
-        guard !settings.showOvercurrentWarnings else { return solved }
-        var result = solved
-        for (id, var reading) in result.componentTelemetry where reading.isOvercurrent {
-            reading.isOvercurrent = false
-            result.componentTelemetry[id] = reading
-        }
-        // Matches the engine's overcurrent and burnout messages.
-        result.diagnostics.removeAll { diagnostic in
-            ["exceeds its", "very high current", "is blown.", "dissipates more than its"].contains { diagnostic.message.contains($0) }
         }
         return result
     }
@@ -339,50 +320,72 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Mutation Helpers & Undo/Redo
 
     /// Starts a continuous edit: every following `recordUndo: false` change undoes as one step.
-    /// The snapshot is only pushed once something changes, so a plain click leaves history alone.
+    /// The snapshot is only pushed once the edit is over, so a plain click or a cancelled drag
+    /// leaves history alone.
     public func beginUndoGroup() {
+        commitUndoGroup()
         pendingUndoSnapshot = document
+    }
+
+    /// Abandons an open group, e.g. a drag that was cancelled, without recording it.
+    public func cancelUndoGroup() {
+        pendingUndoSnapshot = nil
+        pendingUndoKey = nil
+        updateHistoryFlags()
+    }
+
+    private func commitUndoGroup() {
+        if let pendingUndoSnapshot, pendingUndoSnapshot != document {
+            history.recordSnapshot(pendingUndoSnapshot)
+        }
+        pendingUndoSnapshot = nil
+        pendingUndoKey = nil
     }
 
     public func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool = true) {
         guard updated != document else { return }
         if recordUndo {
+            commitUndoGroup()
             history.recordSnapshot(document)
-        } else if let pendingUndoSnapshot {
-            history.recordSnapshot(pendingUndoSnapshot)
+        } else if pendingUndoSnapshot == nil {
+            // Nothing may change without a way back.
+            pendingUndoSnapshot = document
         }
-        pendingUndoSnapshot = nil
         document = updated
-        hasUnsavedChanges = true
-        updateHistoryFlags()
-        refreshSolverAfterEdit()
+        documentDidChange()
     }
 
     public func undo() {
+        commitUndoGroup()
         guard let previous = history.undo(current: document) else { return }
-        pendingUndoSnapshot = nil
         document = previous
         pruneSelection()
-        hasUnsavedChanges = true
-        updateHistoryFlags()
-        refreshSolverAfterEdit()
+        documentDidChange()
         showToast("Undo")
     }
 
     public func redo() {
-        guard let next = history.redo(current: document) else { return }
-        pendingUndoSnapshot = nil
+        commitUndoGroup()
+        guard let next = history.redo(current: document) else {
+            updateHistoryFlags()
+            return
+        }
         document = next
         pruneSelection()
-        hasUnsavedChanges = true
-        updateHistoryFlags()
-        refreshSolverAfterEdit()
+        documentDidChange()
         showToast("Redo")
     }
 
+    private func documentDidChange() {
+        hasUnsavedChanges = document != savedDocument
+        updateHistoryFlags()
+        refreshSolverAfterEdit()
+    }
+
     private func updateHistoryFlags() {
-        canUndo = history.canUndo
-        canRedo = history.canRedo
+        let groupHasChanges = pendingUndoSnapshot.map { $0 != document } ?? false
+        canUndo = history.canUndo || groupHasChanges
+        canRedo = history.canRedo && !groupHasChanges
     }
 
     private func pruneSelection() {
@@ -737,6 +740,12 @@ public final class StudioViewModel: ObservableObject {
         var updated = document
         if let title { updated.title = title }
         if let notes { updated.notes = notes }
+        guard updated != document else { return }
+        let key = title != nil ? "title" : "notes"
+        if pendingUndoKey != key {
+            beginUndoGroup()
+            pendingUndoKey = key
+        }
         applyDocumentChange(updated, recordUndo: false)
     }
 
@@ -1000,11 +1009,28 @@ public final class StudioViewModel: ObservableObject {
         return true
     }
 
-    private func replaceDocument(_ newDocument: CircuitDocument, url: URL?) {
+    @discardableResult
+    public func startLab(_ lab: CircuitLab) -> Bool {
+        guard confirmDiscardIfNeeded(actionTitle: "starting a lab") else { return false }
+        var newDoc = lab.starterDocument
+        newDoc.notes = ([lab.description, "", "Objectives:"]
+            + lab.objectives.map { "• \($0.title)" }
+            + ["", "Hints:"]
+            + lab.hints.map { "• \($0)" }).joined(separator: "\n")
+        Self.applyFinish(settings.breadboardFinish, to: &newDoc)
+        replaceDocument(newDoc, url: nil)
+        if settings.zoomToFitOnLoad { scheduleZoomToFit() }
+        showToast("Started lab “\(lab.title)”. Objectives are in the inspector notes.")
+        return true
+    }
+
+    private func replaceDocument(_ newDocument: CircuitDocument, url: URL?, isSaved: Bool = true) {
         pendingUndoSnapshot = nil
+        pendingUndoKey = nil
         document = newDocument
+        savedDocument = isSaved ? newDocument : nil
         currentFileURL = url
-        hasUnsavedChanges = false
+        hasUnsavedChanges = !isSaved
         selection.clear()
         clearProbes()
         history.clear()
@@ -1067,37 +1093,80 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
-    public func newDocument() {
+    public func newFreeFormDocument() {
         guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
-        var blank = TemplateLibrary.makeBlankBreadboard()
+        replaceDocument(TemplateLibrary.makeBlankFreeForm(), url: nil)
+        scheduleZoomToFit()
+        showToast("New free-form circuit")
+    }
+
+    public func newBreadboardDocument() {
+        guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
+        var blank = CircuitDocument(breadboards: [
+            BreadboardInstance(kind: .half400, label: "BB1", position: GridPoint(x: 6, y: 4)),
+        ])
         Self.applyFinish(settings.breadboardFinish, to: &blank)
         replaceDocument(blank, url: nil)
         scheduleZoomToFit()
         showToast("New breadboard circuit")
     }
 
-    public func openDocument() {
+    public func importSPICENetlist() {
+        let panel = NSOpenPanel()
+        panel.title = "Import SPICE Netlist"
+        panel.allowedContentTypes = ["cir", "sp", "spice", "net"].compactMap { UTType(filenameExtension: $0) } + [.plainText]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            let result = SPICEImporter.importNetlist(text, title: url.deletingPathExtension().lastPathComponent)
+            guard !result.document.components.isEmpty else {
+                presentError(title: "Nothing to Import", message: result.warnings.prefix(12).joined(separator: "\n"))
+                return
+            }
+            guard confirmDiscardIfNeeded(actionTitle: "importing a netlist") else { return }
+            replaceDocument(result.document, url: nil, isSaved: false)
+            scheduleZoomToFit()
+            showToast("Imported \(url.lastPathComponent)")
+            if !result.warnings.isEmpty {
+                let extra = result.warnings.count - 12
+                presentError(
+                    title: "Imported with \(result.warnings.count) Warning\(result.warnings.count == 1 ? "" : "s")",
+                    message: result.warnings.prefix(12).joined(separator: "\n") + (extra > 0 ? "\n…and \(extra) more." : "")
+                )
+            }
+        } catch {
+            presentError(title: "Failed to Import Netlist", message: error.localizedDescription)
+        }
+    }
+
+    @discardableResult
+    public func openDocument() -> Bool {
         let panel = NSOpenPanel()
         panel.title = "Open Circuit Document"
         panel.allowedContentTypes = [.breadboard, .json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        openDocument(at: url)
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return openDocument(at: url)
     }
 
     /// Loads a circuit file, e.g. one opened from Finder.
-    public func openDocument(at url: URL) {
+    @discardableResult
+    public func openDocument(at url: URL) -> Bool {
         do {
             let data = try Data(contentsOf: url)
             let loaded = try CircuitDocument.decodeJSON(data)
-            guard confirmDiscardIfNeeded(actionTitle: "opening another circuit") else { return }
+            guard confirmDiscardIfNeeded(actionTitle: "opening another circuit") else { return false }
             replaceDocument(loaded, url: url)
+            RecentDocumentsStore.shared.note(url)
             scheduleZoomToFit()
             showToast("Opened \(url.lastPathComponent)")
+            return true
         } catch {
             presentError(title: "Failed to Open Circuit", message: error.localizedDescription)
+            return false
         }
     }
 
@@ -1124,7 +1193,9 @@ public final class StudioViewModel: ObservableObject {
             let data = try document.encodeJSON()
             try data.write(to: url, options: .atomic)
             currentFileURL = url
+            savedDocument = document
             hasUnsavedChanges = false
+            RecentDocumentsStore.shared.note(url)
             showToast("Saved \(url.lastPathComponent)")
         } catch {
             presentError(title: "Failed to Save Circuit", message: error.localizedDescription)
@@ -1132,7 +1203,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     private var exportsDark: Bool {
-        switch settings.theme {
+        switch settings.effectiveTheme {
         case .dark: return true
         case .light: return false
         case .system: return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -1295,6 +1366,9 @@ public final class StudioViewModel: ObservableObject {
                 self?.tool = newTool
             }
         )
+        callbacks.onCancelUndoGroup = { [weak self] in
+            self?.cancelUndoGroup()
+        }
         callbacks.onProbePlaced = { [weak self] isRed, endpoint in
             self?.placeProbe(isRed: isRed, at: endpoint)
         }

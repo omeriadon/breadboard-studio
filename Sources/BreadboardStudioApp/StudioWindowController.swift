@@ -22,8 +22,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let toastLabel = UI.label("", size: 12, weight: .semibold)
     private let toastIcon = UI.image("bolt.circle.fill", size: 13)
 
-    private let libraryGlass: NSGlassEffectView
-    private let inspectorGlass: NSGlassEffectView
+    private let toolbarHaze = ToolbarHazeView()
+    private let playbackPill: SimulationPlaybackPillView
+    private var playbackTop: NSLayoutConstraint!
+    private var isPlaybackShown = false
+    private let libraryGlass: SidebarContainerView
+    private let inspectorGlass: SidebarContainerView
     private let statusGlass: NSGlassEffectView
     private let drawerGlass: NSGlassEffectView
     private let meterGlass: NSGlassEffectView
@@ -36,9 +40,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var modelObserver: Coalescer?
     private var liveObserver: Coalescer?
     private var lastProbes: MultimeterProbes?
-    private var lastTheme: ThemeChoice?
+    private var lastAppearance: String?
 
     private let inset: CGFloat = 10
+    private let sidebarInset: CGFloat = 6
+    private let toolbarHazeHeight: CGFloat = 76
 
     private enum SheetKind { case templates, createIC, engineering }
 
@@ -50,8 +56,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         statusBar = StatusBarPanelView(viewModel: viewModel)
         drawer = OscilloscopeDrawerPanelView(viewModel: viewModel)
         meter = MultimeterHUDPanelView(viewModel: viewModel)
-        libraryGlass = StudioTheme.glass(library)
-        inspectorGlass = StudioTheme.glass(inspector)
+        libraryGlass = SidebarContainerView(library)
+        inspectorGlass = SidebarContainerView(inspector)
+        playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         statusGlass = StudioTheme.glass(statusBar, radius: StudioTheme.cardRadius)
         drawerGlass = StudioTheme.glass(drawer)
         meterGlass = StudioTheme.glass(meter)
@@ -121,11 +128,20 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         )
         inspector.prefersCompactControlSizeMetrics = true
 
-        for view in [canvas, statusGlass, drawerGlass, meterGlass, toastGlass,
+        for view in [canvas, toolbarHaze, statusGlass, drawerGlass, meterGlass, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
         }
+        playbackPill.translatesAutoresizingMaskIntoConstraints = false
+        playbackPill.isHidden = true
+        playbackPill.alphaValue = 0
+        root.addSubview(playbackPill)
+        playbackTop = playbackPill.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: -20)
+        NSLayoutConstraint.activate([
+            playbackTop,
+            playbackPill.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+        ])
         root.onLayout = { [weak self] in self?.layoutPanels() }
     }
 
@@ -136,21 +152,24 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let top = root.safeAreaInsets.top + inset
         let leftWidth = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) : 0
         let rightWidth = viewModel.showRightSidebar ? CGFloat(settings.rightSidebarWidth) : 0
-        let height = max(0, bounds.height - top - inset)
+        let edge = sidebarInset
+        let sidebarTop = root.safeAreaInsets.top + edge
+        let height = max(0, bounds.height - sidebarTop - edge)
 
         canvas.frame = bounds
-        canvas.leftSidebarInset = leftWidth > 0 ? leftWidth + 16 : 0
-        canvas.rightSidebarInset = rightWidth > 0 ? rightWidth + 16 : 0
+        canvas.leftSidebarInset = leftWidth > 0 ? leftWidth + 10 : 0
+        canvas.rightSidebarInset = rightWidth > 0 ? rightWidth + 10 : 0
 
         canvas.bottomPanelInset = viewModel.showOscilloscopeDrawer ? 213 : 0
 
-        libraryGlass.frame = NSRect(x: inset, y: top, width: leftWidth, height: height)
-        inspectorGlass.frame = NSRect(x: bounds.width - inset - rightWidth, y: top, width: rightWidth, height: height)
-        leftHandle.frame = NSRect(x: libraryGlass.frame.maxX - 2, y: top, width: 10, height: height)
-        rightHandle.frame = NSRect(x: inspectorGlass.frame.minX - 8, y: top, width: 10, height: height)
+        toolbarHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: toolbarHazeHeight)
+        libraryGlass.frame = NSRect(x: edge, y: sidebarTop, width: leftWidth, height: height)
+        inspectorGlass.frame = NSRect(x: bounds.width - edge - rightWidth, y: sidebarTop, width: rightWidth, height: height)
+        leftHandle.frame = NSRect(x: libraryGlass.frame.maxX - 2, y: sidebarTop, width: 10, height: height)
+        rightHandle.frame = NSRect(x: inspectorGlass.frame.minX - 8, y: sidebarTop, width: 10, height: height)
 
-        let minX = leftWidth > 0 ? inset + leftWidth + inset : inset
-        let maxX = rightWidth > 0 ? bounds.width - inset - rightWidth - inset : bounds.width - inset
+        let minX = leftWidth > 0 ? edge + leftWidth + inset : inset
+        let maxX = rightWidth > 0 ? bounds.width - edge - rightWidth - inset : bounds.width - inset
         let width = max(0, maxX - minX)
 
         var bottom = bounds.height - inset
@@ -167,7 +186,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
         let toastSize = toastGlass.contentView?.fittingSize ?? .zero
         let toastWidth = min(toastSize.width, width)
-        toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: top, width: toastWidth, height: toastSize.height)
+        toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: isPlaybackShown ? top + playbackPill.fittingSize.height : top, width: toastWidth, height: toastSize.height)
         palette?.frame = bounds
 
         viewModel.canvasSize = bounds.size
@@ -180,9 +199,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Model → Views
 
     private func refresh() {
-        if lastTheme != settings.theme {
-            lastTheme = settings.theme
-            NSApp.appearance = settings.theme.appearance
+        let appearance = "\(settings.theme.rawValue)|\(settings.themePreset.rawValue)"
+        if lastAppearance != appearance {
+            lastAppearance = appearance
+            NSApp.appearance = settings.appearance
         }
         syncCanvas()
 
@@ -207,6 +227,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if viewModel.showOscilloscopeDrawer { drawer.update() }
         meter.update()
 
+        syncPlaybackPill()
         syncPalette()
         syncSheet()
         root.needsLayout = true
@@ -215,6 +236,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// Solver ticks only touch the views that show readings.
     private func refreshLive() {
         canvas.snapshot = viewModel.snapshot
+        if isPlaybackShown { playbackPill.update() }
         if viewModel.showRightSidebar { inspector.update() }
         statusBar.update()
         if viewModel.showOscilloscopeDrawer { drawer.update() }
@@ -234,6 +256,29 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
         if canvas.document != viewModel.document { canvas.document = viewModel.document }
         if canvas.selection != viewModel.selection { canvas.selection = viewModel.selection }
+    }
+
+    /// Slides and fades the floating playback controls in or out with Simulate mode.
+    private func syncPlaybackPill() {
+        let shown = viewModel.isSimulating
+        if shown { playbackPill.update() }
+        guard shown != isPlaybackShown else { return }
+        isPlaybackShown = shown
+        if shown {
+            playbackPill.isHidden = false
+            root.layoutSubtreeIfNeeded()
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            playbackTop.animator().constant = shown ? 6 : -20
+            playbackPill.animator().alphaValue = shown ? 1 : 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isPlaybackShown else { return }
+                self.playbackPill.isHidden = true
+            }
+        })
     }
 
     private func syncPalette() {

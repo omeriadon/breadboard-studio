@@ -2,14 +2,14 @@ import AppKit
 import CircuitCore
 import CircuitEngine
 
-/// DC sweeps, Bode plots and truth tables for the current circuit. The document is never changed.
+/// DC sweeps, Bode plots, FFT spectra and truth tables for the current circuit. The document is never changed.
 @MainActor
 final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private let viewModel: StudioViewModel
     private var observer: Coalescer?
     private var analyzedDocument: CircuitDocument?
 
-    private let tabs = NSSegmentedControl(labels: ["DC Sweep", "AC Bode Plot", "Truth Table"], trackingMode: .selectOne, target: nil, action: nil)
+    private let tabs = NSSegmentedControl(labels: ["DC Sweep", "AC Bode Plot", "Truth Table", "FFT Spectrum"], trackingMode: .selectOne, target: nil, action: nil)
     private var pages: [NSView] = []
 
     // DC sweep
@@ -30,6 +30,13 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
     private let densityField = NSTextField(string: "20")
     private let bodePlot = AnalyzerPlotView(placeholder: "Choose a source and a probe, then run the analysis.")
     private let bodeSummary = UI.label("", size: 11.5, weight: .medium, digits: true)
+
+    // Spectrum
+    private let fftProbePopUp = NSPopUpButton()
+    private let sampleRateField = NSTextField(string: "8192")
+    private let sampleCountPopUp = NSPopUpButton()
+    private let fftPlot = AnalyzerPlotView(placeholder: "Choose a probe, then run the FFT.")
+    private let fftSummary = UI.label("", size: 11.5, weight: .medium, digits: true)
 
     // Truth table
     private let inputList = CheckList()
@@ -85,7 +92,7 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         propertyPopUp.target = self
         propertyPopUp.action = #selector(propertyChanged)
 
-        pages = [buildSweepPage(), buildBodePage(), buildTruthPage()]
+        pages = [buildSweepPage(), buildBodePage(), buildTruthPage(), buildSpectrumPage()]
         let holder = NSView()
         for page in pages { UI.pin(page, to: holder) }
         holder.setContentHuggingPriority(.init(1), for: .vertical)
@@ -179,6 +186,16 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         return page(card, scroll, truthSummary)
     }
 
+    private func buildSpectrumPage() -> NSView {
+        sampleCountPopUp.addItems(withTitles: ["512", "1024", "2048", "4096"])
+        sampleCountPopUp.selectItem(withTitle: "4096")
+        let card = controlsCard([
+            [("Probe", fftProbePopUp), ("Samples", sampleCountPopUp)],
+            [("Sample Hz", sampleRateField)],
+        ], run: "Run FFT", action: #selector(runSpectrum))
+        return page(card, fftPlot, fftSummary)
+    }
+
     @objc private func tabChanged() {
         for (index, page) in pages.enumerated() {
             page.isHidden = index != tabs.selectedSegment
@@ -228,6 +245,8 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
             // Old results no longer describe the circuit.
             dcPlot.clear()
             bodePlot.clear()
+            fftPlot.clear()
+            fftSummary.stringValue = ""
             dcSummary.stringValue = ""
             bodeSummary.stringValue = ""
             showTruthTable(nil)
@@ -244,6 +263,8 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         fill(dcProbePopUp, parts, preferred: isReading)
         fill(sourcePopUp, parts.filter { Self.sourceModels.contains(modelID($0)) }) { self.modelID($0) == "function_generator" }
         fill(acProbePopUp, parts) { ["oscilloscope_probe", "voltmeter", "capacitor"].contains(self.modelID($0)) }
+
+        fill(fftProbePopUp, parts) { ["oscilloscope_probe", "voltmeter", "capacitor"].contains(self.modelID($0)) }
 
         let describe = { (part: ComponentInstance) in
             (part.id, "\(part.label) — \(document.descriptor(for: part.typeID)?.displayName ?? part.typeID)")
@@ -365,6 +386,46 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         let peak = result.points.map(\.gainDB).max() ?? 0
         let cutoff = result.cutoffHz.map { EngineeringFormatter.format($0, unit: "Hz") } ?? "none in this range"
         bodeSummary.stringValue = "Peak \(String(format: "%.2f", peak)) dB    Cutoff f_c \(cutoff)"
+    }
+
+    /// Runs a fresh transient simulation, so the live one is left undisturbed.
+    @objc private func runSpectrum() {
+        fftPlot.clear()
+        guard let probe = selectedID(fftProbePopUp) else {
+            fftSummary.stringValue = "Add a part to probe first."
+            return
+        }
+        guard let rate = number(sampleRateField), (10...1_000_000).contains(rate),
+              let count = sampleCountPopUp.titleOfSelectedItem.flatMap(Int.init) else {
+            fftSummary.stringValue = "Enter a sample rate from 10 Hz to 1 MHz."
+            return
+        }
+        let simulator = CircuitSimulator()
+        let document = viewModel.document
+        var history: [OscilloscopeSample] = []
+        history.reserveCapacity(count)
+        for _ in 0..<count {
+            let snapshot = simulator.step(document: document, dt: 1 / rate)
+            let volts = snapshot.componentTelemetry[probe]?.voltageDrop ?? 0
+            history.append(OscilloscopeSample(time: snapshot.time, values: [probe: volts]))
+        }
+        guard let result = SpectrumAnalyzer.analyze(history: history, probeID: probe, maximumSize: count) else {
+            fftSummary.stringValue = "Not enough samples for a spectrum."
+            return
+        }
+        fftPlot.show(
+            x: result.bins.map(\.frequencyHz),
+            traces: [.init(name: "Magnitude (dBV)", values: result.bins.map { max($0.magnitudeDB, -120) }, color: StudioTheme.accent)],
+            xTitle: "Frequency (Hz)",
+            marker: result.fundamentalHz > 0
+                ? (result.fundamentalHz, "f₀ = \(EngineeringFormatter.format(result.fundamentalHz, unit: "Hz"))")
+                : nil
+        )
+        fftSummary.stringValue = result.fundamentalHz > 0
+            ? "Fundamental \(EngineeringFormatter.format(result.fundamentalHz, unit: "Hz"))    "
+                + "Peak \(String(format: "%.1f", result.peakMagnitudeDB)) dBV    "
+                + "THD \(String(format: "%.2f", result.thdPercent))%"
+            : "The signal is flat: no fundamental to measure."
     }
 
     private func runTruthTable() {

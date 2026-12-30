@@ -1,21 +1,29 @@
 import AppKit
 import CircuitCore
 
-/// Two-column gallery of starter circuits.
+/// Starter circuits and guided labs.
 @MainActor
 final class TemplatesSheetController: StudioSheetController {
+    private var pages: [NSView] = []
+
     init(viewModel: StudioViewModel) {
-        super.init(size: NSSize(width: 660, height: 480))
+        super.init(size: NSSize(width: 660, height: 500))
 
         let close = ActionButton("Close") { [weak self] in self?.dismiss() }
         close.keyEquivalent = "\u{1b}"
         let titles = UI.stack([
-            UI.label("Starter Templates", size: 18, weight: .bold),
-            UI.label("Open a ready-to-run interactive breadboard or analog circuit immediately.", size: 12.5, color: .secondaryLabelColor),
+            UI.label("Starter Templates & Guided Labs", size: 18, weight: .bold),
+            UI.label("Open a ready-to-run circuit, or build one step by step.", size: 12.5, color: .secondaryLabelColor),
         ], .vertical, spacing: 3)
-        let header = UI.stack([titles, UI.spacer(), close], insets: NSEdgeInsets(top: 18, left: 20, bottom: 14, right: 20))
+        let header = UI.stack([titles, UI.spacer(), close], insets: NSEdgeInsets(top: 18, left: 20, bottom: 10, right: 20))
 
-        let cards = TemplateLibrary.all.map { template -> TemplateCardView in
+        let tabs = NSSegmentedControl(labels: ["Templates", "Guided Labs"], trackingMode: .selectOne,
+                                      target: self, action: #selector(tabChanged(_:)))
+        tabs.selectedSegment = 0
+        let tabRow = UI.stack([UI.spacer(), tabs, UI.spacer()], insets: NSEdgeInsets(top: 0, left: 20, bottom: 12, right: 20))
+        tabRow.distribution = .equalCentering
+
+        let cards = TemplateLibrary.all.map { template -> NSView in
             let card = TemplateCardView(template: template)
             card.onClick = { [weak self, weak viewModel] in
                 if viewModel?.loadTemplate(template) == true { self?.dismiss() }
@@ -23,21 +31,70 @@ final class TemplatesSheetController: StudioSheetController {
             return card
         }
         let rows = stride(from: 0, to: cards.count, by: 2).map { start -> NSView in
-            var pair: [NSView] = Array(cards[start..<min(start + 2, cards.count)])
+            var pair = Array(cards[start..<min(start + 2, cards.count)])
             if pair.count == 1 { pair.append(NSView()) }
             let row = UI.stack(pair, spacing: 14, alignment: .height)
             row.distribution = .fillEqually
             row.heightAnchor.constraint(equalToConstant: 156).isActive = true
             return row
         }
-        let grid = UI.column(rows, spacing: 14, insets: NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20))
-        let scroll = UI.scroll(grid)
-        scroll.setContentHuggingPriority(.init(1), for: .vertical)
-        scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
-        install(UI.column([header, UI.divider(), scroll], spacing: 0))
+        let labs = CircuitLabs.all.map { lab -> NSView in
+            labRow(lab) { [weak self, weak viewModel] in
+                if viewModel?.startLab(lab) == true { self?.dismiss() }
+            }
+        }
+
+        let holder = NSView()
+        holder.setContentHuggingPriority(.init(1), for: .vertical)
+        pages = [(rows, 14), (labs, 10)].map { views, spacing in
+            let scroll = UI.scroll(UI.column(views, spacing: CGFloat(spacing),
+                                             insets: NSEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)))
+            scroll.setContentHuggingPriority(.init(1), for: .vertical)
+            scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
+            UI.pin(scroll, to: holder)
+            return scroll
+        }
+        pages[1].isHidden = true
+        install(UI.column([header, tabRow, UI.divider(), holder], spacing: 0))
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    @objc private func tabChanged(_ sender: NSSegmentedControl) {
+        for (index, page) in pages.enumerated() {
+            page.isHidden = index != sender.selectedSegment
+        }
+    }
+
+    private func labRow(_ lab: CircuitLab, start: @escaping () -> Void) -> NSView {
+        let tint: NSColor
+        switch lab.difficulty {
+        case .beginner:     tint = .systemGreen
+        case .intermediate: tint = .systemOrange
+        case .advanced:     tint = .systemRed
+        }
+        let badge = BoxView(fill: tint.withAlphaComponent(0.16), radius: StudioTheme.controlRadius)
+        let badgeLabel = UI.label(lab.difficulty.rawValue, size: 10.5, weight: .semibold, color: tint)
+        UI.pin(badgeLabel, to: badge, insets: NSEdgeInsets(top: 2, left: 7, bottom: 2, right: 7))
+        badge.setContentHuggingPriority(.required, for: .horizontal)
+
+        let button = ActionButton("Start Lab", handler: start)
+        button.setAccessibilityLabel("Start Lab: \(lab.title)")
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let detail = UI.wrapping(lab.description, size: 11.5)
+        detail.maximumNumberOfLines = 2
+        let text = UI.column([
+            UI.stack([UI.label(lab.title, size: 13.5, weight: .semibold), badge, UI.spacer()]),
+            detail,
+        ], spacing: 4)
+        text.setContentHuggingPriority(.init(1), for: .horizontal)
+
+        let box = BoxView(fill: NSColor.labelColor.withAlphaComponent(0.04),
+                          stroke: NSColor.labelColor.withAlphaComponent(0.1), radius: StudioTheme.cardRadius)
+        UI.pin(UI.stack([text, button], spacing: 14), to: box,
+               insets: NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12))
+        return box
+    }
 }
 
 private final class TemplateCardView: HoverRowView {

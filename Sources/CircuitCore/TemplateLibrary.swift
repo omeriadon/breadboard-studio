@@ -55,6 +55,13 @@ public enum TemplateLibrary {
             build: { makeNPNTransistorSwitch() }
         ),
         CircuitTemplate(
+            id: "free_form_led",
+            title: "Free-Form LED & Switch",
+            subtitle: "Point-to-point 9V battery, switch, 330Ω resistor, and Red LED wired directly on the open grid — no breadboard required.",
+            category: "Free-Form",
+            build: { makeFreeFormLED() }
+        ),
+        CircuitTemplate(
             id: "blank_breadboard",
             title: "Blank Half-Size Breadboard",
             subtitle: "Clean 400-tie-point breadboard with a 5V DC supply ready for prototyping.",
@@ -256,6 +263,68 @@ public enum TemplateLibrary {
             notes: "Toggle SW1 to switch tiny base current (~0.8mA) and drive ~20mA through LED1.",
             components: [v1, gnd, sw, rb, q1, rc, led],
             wires: wires
+        )
+    }
+
+    public static func makeFreeFormLED() -> CircuitDocument {
+        let bat = ComponentInstance(
+            typeID: "battery_9v",
+            label: "BAT1",
+            position: GridPoint(x: 2, y: 6), // pos=(6,7), neg=(2,7)
+            properties: ["voltage": .double(9.0), "internalResistance": .double(0.5)]
+        )
+        let sw = ComponentInstance(
+            typeID: "switch_spst",
+            label: "SW1",
+            position: GridPoint(x: 8, y: 6), // a=(8,7), b=(11,7)
+            properties: ["closed": .bool(true)]
+        )
+        let res = ComponentInstance(
+            typeID: "resistor",
+            label: "R1",
+            position: GridPoint(x: 13, y: 6), // a=(13,7), b=(17,7)
+            properties: ["resistance": .double(330.0), "powerRating": .double(0.25)]
+        )
+        let led = ComponentInstance(
+            typeID: "led_red",
+            label: "LED1",
+            position: GridPoint(x: 19, y: 6), // anode=(19,7), cathode=(22,7)
+            properties: ["color": .string("Red"), "forwardVoltage": .double(2.0), "maxCurrent": .double(0.03)]
+        )
+        let gnd = ComponentInstance(
+            typeID: "ground",
+            label: "GND1",
+            position: GridPoint(x: 1, y: 11) // gnd=(2,11)
+        )
+
+        let wires: [Wire] = [
+            Wire(start: .componentPin(componentID: bat.id, pinID: "pos"), end: .componentPin(componentID: sw.id, pinID: "a"), color: .red, routingStyle: .orthogonal),
+            Wire(start: .componentPin(componentID: sw.id, pinID: "b"), end: .componentPin(componentID: res.id, pinID: "a"), color: .orange, routingStyle: .orthogonal),
+            Wire(start: .componentPin(componentID: res.id, pinID: "b"), end: .componentPin(componentID: led.id, pinID: "anode"), color: .yellow, routingStyle: .orthogonal),
+            Wire(
+                start: .componentPin(componentID: led.id, pinID: "cathode"),
+                end: .componentPin(componentID: gnd.id, pinID: "gnd"),
+                color: .black,
+                routingStyle: .orthogonal,
+                waypoints: [GridPoint(x: 24, y: 7), GridPoint(x: 24, y: 11)]
+            ),
+            Wire(start: .componentPin(componentID: gnd.id, pinID: "gnd"), end: .componentPin(componentID: bat.id, pinID: "neg"), color: .black, routingStyle: .orthogonal)
+        ]
+
+        return CircuitDocument(
+            title: "Free-Form LED & Switch",
+            notes: "Point-to-point circuit wired directly on the open grid — no breadboard required. Toggle SW1 to turn LED1 on or off.",
+            breadboards: [],
+            components: [bat, sw, res, led, gnd],
+            wires: wires
+        )
+    }
+
+    public static func makeBlankFreeForm() -> CircuitDocument {
+        CircuitDocument(
+            title: "Untitled Circuit",
+            notes: "Drag components from the left sidebar onto the open grid and wire them directly — no breadboard required.",
+            breadboards: []
         )
     }
 

@@ -585,6 +585,7 @@ final class InspectorPanelView: FlippedView {
     }
 }
 
+@MainActor
 private final class SegmentTarget: NSObject {
     private let handler: (Int) -> Void
 

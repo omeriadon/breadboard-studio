@@ -6,9 +6,6 @@ private extension NSToolbarItem.Identifier {
     static let library = Self("library")
     static let templates = Self("templates")
     static let mode = Self("mode")
-    static let pause = Self("pause")
-    static let step = Self("step")
-    static let reset = Self("reset")
     static let tool = Self("tool")
     static let wire = Self("wire")
     static let multimeter = Self("multimeter")
@@ -66,16 +63,18 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
-        toolbar.centeredItemIdentifiers = [.mode, .pause, .step, .reset, .tool]
+        toolbar.centeredItemIdentifiers = [.mode, .tool]
     }
 
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.library, .templates, .flexibleSpace,
-         .mode, .pause, .step, .reset, .space, .tool,
+        // The set never changes: playback controls float in their own pill. Spaces keep the
+        // sidebar toggles in capsules of their own.
+        [.library, .space, .templates, .flexibleSpace,
+         .mode, .space, .tool,
          .flexibleSpace,
-         .wire, .multimeter, .scope, .palette, .space, .zoom, .space, .settings, .inspector]
+         .wire, .multimeter, .scope, .palette, .space, .zoom, .space, .settings, .space, .inspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -93,18 +92,11 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             item = button(identifier, "Library", "sidebar.left", "Toggle Component Library (⌘1)", #selector(toggleLibrary))
             item.isNavigational = true
         case .templates:
-            item = button(identifier, "Templates", "sparkles.rectangle.stack", "Starter Templates (⇧⌘N)", #selector(showTemplates))
-            item.isNavigational = true
+            item = button(identifier, "Templates", "sparkles.rectangle.stack", "Starter Templates & Guided Labs (⌥⌘N)", #selector(showTemplates))
         case .mode:
             item = NSToolbarItem(itemIdentifier: identifier)
             item.label = "Mode"
             item.view = modeControl
-        case .pause:
-            item = button(identifier, "Pause", "pause.fill", "Pause Simulation (⇧⌘P)", #selector(togglePause))
-        case .step:
-            item = button(identifier, "Step", "forward.frame.fill", "Step Once (⌘])", #selector(step))
-        case .reset:
-            item = button(identifier, "Reset", "arrow.counterclockwise", "Reset Simulation (⇧⌘K)", #selector(reset))
         case .tool:
             item = NSToolbarItem(itemIdentifier: identifier)
             item.label = "Tool"
@@ -164,16 +156,6 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         let simulating = viewModel.isSimulating
         modeControl.selectedSegment = simulating ? 1 : 0
         modeControl.selectedSegmentBezelColor = simulating ? settings.accentColor : nil
-
-        for identifier in [NSToolbarItem.Identifier.pause, .step, .reset] {
-            items[identifier]?.isHidden = !simulating
-        }
-        if let pause = items[.pause] {
-            let title = viewModel.isPaused ? "Resume" : "Pause"
-            pause.label = title
-            pause.image = StudioTheme.symbol(viewModel.isPaused ? "play.fill" : "pause.fill", size: 14, description: title)
-            pause.toolTip = "\(title) Simulation (⇧⌘P)"
-        }
 
         toolControl.selectedSegment = CanvasTool.allCases.firstIndex(of: viewModel.tool) ?? 0
         let select = settings.autoWireOnNodeClick ? "Select + Node Wiring (V)" : "Select (V)"
@@ -240,9 +222,6 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         let index = toolControl.selectedSegment
         if CanvasTool.allCases.indices.contains(index) { viewModel.tool = CanvasTool.allCases[index] }
     }
-    @objc private func togglePause() { viewModel.togglePause() }
-    @objc private func step() { viewModel.stepOnce() }
-    @objc private func reset() { viewModel.resetSimulation() }
     @objc private func toggleMeter() { viewModel.setMultimeterVisible(!viewModel.showMultimeter) }
     @objc private func toggleScope() { viewModel.showOscilloscopeDrawer.toggle() }
     @objc private func togglePalette() { viewModel.toggleCommandPalette() }

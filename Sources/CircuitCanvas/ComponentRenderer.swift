@@ -2437,7 +2437,7 @@ public enum ComponentRenderer {
     /// Every font that has been used to draw text, kept alive for the life of the process.
     /// On macOS 27.4, letting these be deallocated and re-created between frames makes CoreText
     /// throw `NSInvalidArgumentException` (nil in `TAttributes::ApplyFont`), killing the app.
-    private static var retainedFonts: [String: NSFont] = [:]
+    private nonisolated(unsafe) static var retainedFonts: [String: NSFont] = [:]
     private static let retainedFontsLock = NSLock()
 
     static func cachedSystemFont(size: CGFloat, weight: NSFont.Weight) -> NSFont {

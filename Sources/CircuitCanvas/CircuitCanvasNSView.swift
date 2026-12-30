@@ -202,7 +202,7 @@ public final class CircuitCanvasNSView: NSView {
         registerForDraggedTypes([.string])
     }
 
-    deinit {
+    isolated deinit {
         animationTimer?.invalidate()
     }
 
@@ -278,7 +278,9 @@ public final class CircuitCanvasNSView: NSView {
             if animationTimer == nil {
                 lastTickTime = CACurrentMediaTime()
                 let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-                    self?.animationTick()
+                    MainActor.assumeIsolated {
+                        self?.animationTick()
+                    }
                 }
                 RunLoop.main.add(timer, forMode: .common)
                 animationTimer = timer
@@ -460,7 +462,8 @@ public final class CircuitCanvasNSView: NSView {
         let theme = CanvasTheme.current(
             for: effectiveAppearance,
             override: displayOptions.appearanceOverride,
-            accentHex: displayOptions.accentHex
+            accentHex: displayOptions.accentHex,
+            themePreset: displayOptions.themePreset
         )
         let simActive = isSimulationActive
         let effectiveSnapshot: SimulationSnapshot = simActive ? snapshot : .empty
@@ -2605,6 +2608,9 @@ public final class CircuitCanvasNSView: NSView {
                     document = restored
                 }
                 callbacks.onDocumentChange(restored, false)
+                if didRecordUndoForDrag {
+                    callbacks.onCancelUndoGroup?()
+                }
             } else if freeOffset != .zero {
                 let pitch = CGFloat(CircuitMetrics.gridPitch)
                 let dx = Int((freeOffset.x / pitch).rounded())

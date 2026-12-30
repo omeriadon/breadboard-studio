@@ -4,6 +4,7 @@ import CircuitEngine
 import Combine
 
 /// Imperative controller exposed to AppKit toolbars and menu items to drive zoom, fit, and placement operations.
+@MainActor
 public final class CanvasController: ObservableObject {
     public weak var canvasView: CircuitCanvasNSView?
 
@@ -19,7 +20,7 @@ public final class CanvasController: ObservableObject {
         }
         view.onZoomChange = { [weak self] zoom in
             let pct = Int((zoom * 100.0).rounded())
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
                 guard let self, self.zoomPercentage != pct else { return }
                 self.zoomPercentage = pct
             }

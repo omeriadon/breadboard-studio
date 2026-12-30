@@ -1,6 +1,14 @@
 {
-  "originHash" : "9dd263d1fcddd0b3dfecf848df17612fd298917e572bfe2b1f9b9dabd27b16c6",
+  "originHash" : "2de5b014772e8cb93e0bd7414c8eda933c40c183c6451605830699201c600249",
   "pins" : [
+    {
+      "identity" : "haze",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mrkai77/Haze",
+      "state" : {
+        "revision" : "103cc23fbe72fd7afba04b83d5b5cc791b54d7db"
+      }
+    },
     {
       "identity" : "sf-giant",
       "kind" : "remoteSourceControl",

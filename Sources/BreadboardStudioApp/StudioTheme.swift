@@ -31,8 +31,8 @@ enum StudioTheme {
     static func wireColor(_ color: WireColor) -> NSColor {
         let theme = CanvasTheme.current(
             for: NSApp.effectiveAppearance,
-            override: StudioSettings.shared.theme.canvasOverride,
-            accentHex: StudioSettings.shared.accent.rawValue
+            override: StudioSettings.shared.canvasOverride,
+            accentHex: StudioSettings.shared.accentHex
         )
         return NSColor(cgColor: theme.color(for: color)) ?? accent
     }
