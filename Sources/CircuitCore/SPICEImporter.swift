@@ -402,6 +402,17 @@ private struct SPICEParser {
         node == "0" || node.lowercased() == "gnd"
     }
 
+    /// A node name worth keeping: it has a letter or a sign, and is not ground or an automatic `N001`.
+    private static func isNetName(_ node: String) -> Bool {
+        guard node != "0" else {
+            return false
+        }
+        guard node.contains(where: { $0.isLetter || $0 == "+" || $0 == "-" }) else {
+            return false
+        }
+        return node.range(of: #"^n\d+$"#, options: [.regularExpression, .caseInsensitive]) == nil
+    }
+
     /// Places parts on a grid wide enough that no two pins touch, then chains each net together.
     func build() -> SPICEImportResult {
         var parts = self.parts
@@ -420,6 +431,10 @@ private struct SPICEParser {
         var labels: Set<String> = []
         var netOrder: [String] = []
         var nets: [String: [PinEndpoint]] = [:]
+        /// The spelling and pin positions of each node, for turning named nodes back into net labels.
+        var spellings: [String: String] = [:]
+        var positions: [String: [GridPoint]] = [:]
+        let catalog = ComponentCatalog.shared
 
         for (index, part) in parts.enumerated() {
             var label = part.label
@@ -443,6 +458,12 @@ private struct SPICEParser {
                     netOrder.append(node)
                 }
                 nets[node, default: []].append(.componentPin(componentID: component.id, pinID: pin.id))
+                if spellings[node] == nil {
+                    spellings[node] = pin.node
+                }
+                if let definition = catalog.descriptor(for: component.typeID)?.pins.first(where: { $0.id == pin.id }) {
+                    positions[node, default: []].append(component.worldPosition(for: definition))
+                }
             }
         }
 
@@ -454,7 +475,18 @@ private struct SPICEParser {
             }
         }
 
-        let document = CircuitDocument(title: title, components: components, wires: wires)
+        var netLabels: [NetLabel] = []
+        for node in netOrder where Self.isNetName(node) {
+            guard let name = spellings[node] else {
+                continue
+            }
+            // Two labels, where the net has two pins, so the name does not look like a typo.
+            for position in (positions[node] ?? []).prefix(2) {
+                netLabels.append(NetLabel(name: name, position: position))
+            }
+        }
+
+        let document = CircuitDocument(title: title, components: components, wires: wires, netLabels: netLabels)
         return SPICEImportResult(document: document, warnings: warnings)
     }
 }

@@ -135,6 +135,7 @@ public enum CircuitLinter {
         checkFlyback(netlist, rails: rails, group: group, add: add)
         found += duplicateDesignators(document)
         found += danglingJunctions(document, catalog: catalog)
+        found += netLabelProblems(document, netlist: netlist)
 
         return found
     }
@@ -355,6 +356,10 @@ public enum CircuitLinter {
             }
         }
 
+        for label in document.netLabels {
+            occupied.insert(label.position)
+        }
+
         var found: [SimulationDiagnostic] = []
         for wire in document.wires {
             for (end, other) in [(wire.start, wire.end), (wire.end, wire.start)] {
@@ -370,6 +375,49 @@ public enum CircuitLinter {
                 }
                 let source = owner.flatMap { document.component(id: $0)?.label }.map { " from \($0)" } ?? ""
                 found.append(.make(.warning, "A wire\(source) ends unconnected at (\(point.x), \(point.y)).", owner))
+            }
+        }
+        return found
+    }
+
+    // MARK: - Net labels
+
+    /// Warns about names that look mistyped: used once, differing only in spelling, or touching nothing.
+    private static func netLabelProblems(_ document: CircuitDocument, netlist: Netlist) -> [SimulationDiagnostic] {
+        let named = document.netLabels.filter { $0.netName != nil && !$0.isGround }
+        let byName = Dictionary(grouping: named) { $0.normalizedName }
+        var found: [SimulationDiagnostic] = []
+        for name in byName.keys.sorted() {
+            if byName[name]?.count == 1 {
+                found.append(.make(.warning, "Net label “\(name)” is used only once, so it connects to no other label."))
+            }
+        }
+
+        // Names that differ only in case, spaces or underscores are probably meant to be one.
+        let similar = Dictionary(grouping: byName.keys) { name in
+            name.lowercased().filter { !$0.isWhitespace && $0 != "_" }
+        }
+        for key in similar.keys.sorted() {
+            let spellings = (similar[key] ?? []).sorted()
+            if spellings.count > 1 {
+                let list = spellings.map { "“\($0)”" }.joined(separator: " and ")
+                found.append(.make(.warning, "Net labels \(list) are separate nets. Check for a typo."))
+            }
+        }
+
+        var pinNets: Set<Int> = []
+        for (key, net) in netlist.netOfKey {
+            if case .pin = key {
+                pinNets.insert(net)
+            }
+        }
+        for label in named {
+            let key = NodeKey.point(scope: NetlistBuilder.rootScope, label.position)
+            if let net = netlist.netOfKey[.netName(label.normalizedName)] ?? netlist.netOfKey[key], !pinNets.contains(net) {
+                let warning = SimulationDiagnostic.make(.warning, "Net label “\(label.normalizedName)” is not on any pin.")
+                if !found.contains(warning) {
+                    found.append(warning)
+                }
             }
         }
         return found

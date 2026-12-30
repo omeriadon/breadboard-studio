@@ -53,6 +53,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var pcbTraces: [PCBTrace] = []
     public var pcbVias: [PCBVia] = []
     public var labels: [CanvasLabel]
+    public var netLabels: [NetLabel] = []
 
     public init(
         schemaVersion: Int = CircuitDocument.currentSchemaVersion,
@@ -65,7 +66,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbBoards: [PCBBoardInstance] = [],
         pcbTraces: [PCBTrace] = [],
         pcbVias: [PCBVia] = [],
-        labels: [CanvasLabel] = []
+        labels: [CanvasLabel] = [],
+        netLabels: [NetLabel] = []
     ) {
         self.schemaVersion = schemaVersion
         self.title = title
@@ -78,14 +80,15 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         self.pcbTraces = pcbTraces
         self.pcbVias = pcbVias
         self.labels = labels
+        self.netLabels = netLabels
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
-        case pcbBoards, pcbTraces, pcbVias
+        case pcbBoards, pcbTraces, pcbVias, netLabels
     }
 
-    /// Files saved before labels or PCB layout existed lack those keys; they decode as empty.
+    /// Files saved before labels, net labels or PCB layout existed lack those keys; they decode as empty.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
@@ -99,6 +102,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbBoards = try values.decodeIfPresent([PCBBoardInstance].self, forKey: .pcbBoards) ?? []
         pcbTraces = try values.decodeIfPresent([PCBTrace].self, forKey: .pcbTraces) ?? []
         pcbVias = try values.decodeIfPresent([PCBVia].self, forKey: .pcbVias) ?? []
+        netLabels = try values.decodeIfPresent([NetLabel].self, forKey: .netLabels) ?? []
     }
 
     public func encodeJSON() throws -> Data {

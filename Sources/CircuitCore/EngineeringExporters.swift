@@ -21,6 +21,7 @@ struct NetBuilder {
         case pin(UUID, String)
         case strip(UUID, String)
         case point(GridPoint)
+        case netName(String)
     }
 
     private var parent: [Node: Node] = [:]
@@ -93,6 +94,20 @@ struct NetBuilder {
                 }
             }
         }
+        // Net labels join their position to every other label of the same name.
+        for label in document.netLabels {
+            guard let name = label.netName else {
+                continue
+            }
+            points.insert(label.position)
+            connect(.point(label.position), .netName(name))
+        }
+        // A ground label and a ground symbol are the same net.
+        if document.netLabels.contains(where: \.isGround) {
+            for component in document.components where component.typeID == "ground" {
+                connect(.pin(component.id, "gnd"), .netName(NetLabel.groundName))
+            }
+        }
         for point in points {
             for board in document.breadboards {
                 if let hole = board.hole(atWorldPoint: point) {
@@ -117,6 +132,8 @@ private struct SPICEWriter {
     let document: CircuitDocument
     var nets: NetBuilder
     var names: [NetBuilder.Node: String] = [:]
+    /// Lower-cased node names taken by net labels.
+    var usedNames: Set<String> = ["0", "gnd"]
     var netCount = 0
     var elementNames: Set<String> = []
     var elements: [String] = []
@@ -140,12 +157,41 @@ private struct SPICEWriter {
         var grounds = document.components
             .filter { $0.typeID == "ground" }
             .map { NetBuilder.Node.pin($0.id, "gnd") }
+        if document.netLabels.contains(where: \.isGround) {
+            grounds.append(.netName(NetLabel.groundName))
+        }
         if grounds.isEmpty, let fallback = parts.lazy.compactMap(Self.referencePin).first {
             grounds = [fallback]
         }
         for ground in grounds {
             names[nets.find(ground)] = "0"
         }
+        assignLabelledNets()
+    }
+
+    /// Nets carrying a label keep its name. SPICE ignores case, so clashing names get a suffix.
+    private mutating func assignLabelledNets() {
+        for name in document.netLabels.compactMap(\.netName).sorted() {
+            let root = nets.find(.netName(name))
+            guard names[root] == nil else {
+                continue
+            }
+            let base = Self.nodeName(name)
+            var candidate = base
+            var suffix = 2
+            while usedNames.contains(candidate.lowercased()) {
+                candidate = "\(base)_\(suffix)"
+                suffix += 1
+            }
+            usedNames.insert(candidate.lowercased())
+            names[root] = candidate
+        }
+    }
+
+    /// Spaces and the characters SPICE treats as syntax become underscores.
+    private static func nodeName(_ name: String) -> String {
+        let reserved: Set<Character> = ["(", ")", ",", "=", ";", "*", "$", "{", "}", "'", "\""]
+        return String(name.map { $0.isWhitespace || reserved.contains($0) ? "_" : $0 })
     }
 
     /// The pin the simulator would pick as 0 V for this part, if it can supply one.
@@ -170,8 +216,12 @@ private struct SPICEWriter {
     }
 
     private mutating func newNet() -> String {
-        netCount += 1
-        return String(format: "N%03d", netCount)
+        var name: String
+        repeat {
+            netCount += 1
+            name = String(format: "N%03d", netCount)
+        } while usedNames.contains(name.lowercased())
+        return name
     }
 
     /// SPICE picks the element type from the first letter and ignores case.
