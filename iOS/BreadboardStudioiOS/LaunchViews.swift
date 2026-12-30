@@ -439,13 +439,14 @@ final class LaunchHeroLockupView: UIView {
 // MARK: - App Icon with Adaptive Luminous Glow
 
 /// Displays the Breadboard Studio app icon in a continuous squircle with a soft adaptive `#007AFF` halo.
-/// Uses the bundled AppIcon when available, with a pixel-faithful retina vector renderer matching `AppIcon.icon`.
+/// Renders the pixel-faithful retina vector icon matching `AppIcon.icon` directly, avoiding
+/// `UIImage(named: "AppIcon")` which throws `NSInternalInconsistencyException ('Need an imageRef')`
+/// on iOS 26+/27+ when `AppIcon.icon` is compiled as an Icon Composer layered asset.
 private final class LaunchAppIconView: UIView {
     private let haloLayer = CAGradientLayer()
     private let shadowContainer = UIView()
     private let squircleContainer = UIView()
-    private let imageView = UIImageView()
-    private let vectorFallbackView = BreadboardVectorIconView()
+    private let vectorIconView = BreadboardVectorIconView()
     private let innerRimLayer = CAShapeLayer()
     private let topSheenLayer = CAGradientLayer()
 
@@ -472,27 +473,14 @@ private final class LaunchAppIconView: UIView {
         squircleContainer.clipsToBounds = true
         shadowContainer.addSubview(squircleContainer)
 
-        if let appIcon = Self.loadBundledAppIcon() {
-            imageView.image = appIcon
-            imageView.contentMode = .scaleAspectFill
-            imageView.translatesAutoresizingMaskIntoConstraints = false
-            squircleContainer.addSubview(imageView)
-            NSLayoutConstraint.activate([
-                imageView.topAnchor.constraint(equalTo: squircleContainer.topAnchor),
-                imageView.bottomAnchor.constraint(equalTo: squircleContainer.bottomAnchor),
-                imageView.leadingAnchor.constraint(equalTo: squircleContainer.leadingAnchor),
-                imageView.trailingAnchor.constraint(equalTo: squircleContainer.trailingAnchor)
-            ])
-        } else {
-            vectorFallbackView.translatesAutoresizingMaskIntoConstraints = false
-            squircleContainer.addSubview(vectorFallbackView)
-            NSLayoutConstraint.activate([
-                vectorFallbackView.topAnchor.constraint(equalTo: squircleContainer.topAnchor),
-                vectorFallbackView.bottomAnchor.constraint(equalTo: squircleContainer.bottomAnchor),
-                vectorFallbackView.leadingAnchor.constraint(equalTo: squircleContainer.leadingAnchor),
-                vectorFallbackView.trailingAnchor.constraint(equalTo: squircleContainer.trailingAnchor)
-            ])
-        }
+        vectorIconView.translatesAutoresizingMaskIntoConstraints = false
+        squircleContainer.addSubview(vectorIconView)
+        NSLayoutConstraint.activate([
+            vectorIconView.topAnchor.constraint(equalTo: squircleContainer.topAnchor),
+            vectorIconView.bottomAnchor.constraint(equalTo: squircleContainer.bottomAnchor),
+            vectorIconView.leadingAnchor.constraint(equalTo: squircleContainer.leadingAnchor),
+            vectorIconView.trailingAnchor.constraint(equalTo: squircleContainer.trailingAnchor)
+        ])
 
         // Subtle glass specular top sheen & crisp hairline rim
         topSheenLayer.colors = [
@@ -569,24 +557,9 @@ private final class LaunchAppIconView: UIView {
         }
         haloLayer.locations = [0.0, 0.48, 1.0]
     }
-
-    private static func loadBundledAppIcon() -> UIImage? {
-        if let direct = UIImage(named: "AppIcon"), direct.size.width >= 60 {
-            return direct
-        }
-        if let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any],
-           let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
-           let files = primary["CFBundleIconFiles"] as? [String],
-           let last = files.last,
-           let img = UIImage(named: last),
-           img.size.width >= 60 {
-            return img
-        }
-        return nil
-    }
 }
 
-/// High-resolution vector fallback faithful to `AppIcon.icon` (`#007AFF` → `#1D4397` gradient,
+/// High-resolution vector renderer faithful to `AppIcon.icon` (`#007AFF` → `#1D4397` gradient,
 /// subtle blueprint grid, and the signature `circuit-glyph.svg` waveform + terminal pads).
 private final class BreadboardVectorIconView: UIView {
     private let bgGradient = CAGradientLayer()
