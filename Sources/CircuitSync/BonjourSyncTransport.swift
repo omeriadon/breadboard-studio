@@ -16,6 +16,8 @@ public final class BonjourSyncTransport: SyncTransport {
         var assembler = SyncFrameAssembler()
         /// Set for connections this side dialled.
         var dialled: UUID?
+        /// Dialled because of `connect(to:)`, whatever the identifiers' order.
+        var explicit = false
         var isReady = false
     }
 
@@ -23,7 +25,12 @@ public final class BonjourSyncTransport: SyncTransport {
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var links: [SyncConnectionID: Link] = [:]
+    /// Devices on the same document.
     private var endpoints: [UUID: NWEndpoint] = [:]
+    /// Every compatible device.
+    private var nearby: [UUID: (endpoint: NWEndpoint, advertisement: SyncAdvertisement)] = [:]
+    private var wanted: Set<UUID> = []
+    private var results: Set<NWBrowser.Result> = []
     private var backoffs: [UUID: ReconnectBackoff] = [:]
     private var pendingRedials: [UUID: Task<Void, Never>] = [:]
     private var restartBackoff = ReconnectBackoff(initial: 0.5, maximum: 30)
@@ -54,13 +61,9 @@ public final class BonjourSyncTransport: SyncTransport {
 
     private func startServices(_ advertisement: SyncAdvertisement) throws {
         let listener = try NWListener(using: parameters)
-        listener.service = NWListener.Service(
-            name: advertisement.instanceID.uuidString,
-            type: Self.serviceType,
-            txtRecord: NWTXTRecord(advertisement.txtRecord).data
-        )
+        listener.service = Self.service(for: advertisement)
         listener.newConnectionHandler = { [weak self] connection in
-            MainActor.assumeIsolated { self?.adopt(connection, dialled: nil) }
+            MainActor.assumeIsolated { _ = self?.adopt(connection, dialled: nil) }
         }
         listener.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
@@ -83,6 +86,37 @@ public final class BonjourSyncTransport: SyncTransport {
         self.browser = browser
         listener.start(queue: .main)
         browser.start(queue: .main)
+    }
+
+    private static func service(for advertisement: SyncAdvertisement) -> NWListener.Service {
+        NWListener.Service(
+            name: advertisement.instanceID.uuidString,
+            type: serviceType,
+            txtRecord: NWTXTRecord(advertisement.txtRecord).data
+        )
+    }
+
+    public func update(advertising advertisement: SyncAdvertisement) {
+        guard self.advertisement != nil else { return }
+        self.advertisement = advertisement
+        listener?.service = Self.service(for: advertisement)
+        update(results)
+    }
+
+    public func connect(to peer: UUID) -> SyncConnectionID? {
+        wanted.insert(peer)
+        backoffs[peer] = nil
+        guard let endpoint = nearby[peer]?.endpoint else { return nil }
+        return adopt(NWConnection(to: endpoint, using: parameters), dialled: peer, explicit: true)
+    }
+
+    public func abandon(_ peer: UUID) {
+        wanted.remove(peer)
+        pendingRedials.removeValue(forKey: peer)?.cancel()
+        for (id, link) in links where link.explicit && link.dialled == peer {
+            links[id] = nil
+            link.connection.cancel()
+        }
     }
 
     private func servicesFailed(_ error: NWError) {
@@ -114,38 +148,49 @@ public final class BonjourSyncTransport: SyncTransport {
         links = [:]
         open.forEach { $0.cancel() }
         endpoints = [:]
+        nearby = [:]
+        wanted = []
+        results = []
         backoffs = [:]
     }
 
     private func update(_ results: Set<NWBrowser.Result>) {
         guard let advertisement else { return }
+        self.results = results
         var found: [UUID: NWEndpoint] = [:]
+        var visible: [UUID: (endpoint: NWEndpoint, advertisement: SyncAdvertisement)] = [:]
         for result in results {
             guard case .bonjour(let txt) = result.metadata,
-                  txt["docHash"] == advertisement.documentHash,
-                  txt["proto"] == String(advertisement.protocolVersion),
-                  let peer = txt["peer"].flatMap(UUID.init(uuidString:)),
-                  peer != advertisement.instanceID else { continue }
-            found[peer] = result.endpoint
+                  let other = SyncAdvertisement(txtRecord: txt.dictionary),
+                  other.protocolVersion == advertisement.protocolVersion,
+                  other.instanceID != advertisement.instanceID else { continue }
+            visible[other.instanceID] = (result.endpoint, other)
+            if other.documentHash == advertisement.documentHash { found[other.instanceID] = result.endpoint }
         }
         let new = found.keys.filter { endpoints[$0] == nil }
+        let returned = wanted.filter { visible[$0] != nil && nearby[$0] == nil }
+        let changed = visible.mapValues(\.advertisement) != nearby.mapValues(\.advertisement)
         endpoints = found
+        nearby = visible
+        if changed { onEvent?(.nearbyChanged(visible.values.map(\.advertisement))) }
         for peer in new {
             onEvent?(.peerDiscovered(instanceID: peer))
             dial(peer)
         }
+        returned.forEach(dial)
     }
 
     /// Only the side with the smaller identifier dials, so a pair shares one connection.
     private func dial(_ peer: UUID) {
-        guard let advertisement, let endpoint = endpoints[peer],
-              advertisement.instanceID.uuidString < peer.uuidString,
-              !links.values.contains(where: { $0.dialled == peer }) else { return }
-        adopt(NWConnection(to: endpoint, using: parameters), dialled: peer)
+        guard let advertisement, !links.values.contains(where: { $0.dialled == peer }) else { return }
+        let explicit = wanted.contains(peer)
+        guard let endpoint = explicit ? nearby[peer]?.endpoint : endpoints[peer],
+              explicit || advertisement.instanceID.uuidString < peer.uuidString else { return }
+        adopt(NWConnection(to: endpoint, using: parameters), dialled: peer, explicit: explicit)
     }
 
     private func scheduleRedial(_ peer: UUID) {
-        guard endpoints[peer] != nil, pendingRedials[peer] == nil else { return }
+        guard endpoints[peer] != nil || wanted.contains(peer), pendingRedials[peer] == nil else { return }
         var backoff = backoffs[peer] ?? ReconnectBackoff()
         let delay = backoff.nextDelay()
         backoffs[peer] = backoff
@@ -157,13 +202,15 @@ public final class BonjourSyncTransport: SyncTransport {
         }
     }
 
-    private func adopt(_ connection: NWConnection, dialled: UUID?) {
+    @discardableResult
+    private func adopt(_ connection: NWConnection, dialled: UUID?, explicit: Bool = false) -> SyncConnectionID {
         let id = SyncConnectionID()
-        links[id] = Link(connection: connection, dialled: dialled)
+        links[id] = Link(connection: connection, dialled: dialled, explicit: explicit)
         connection.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated { self?.connectionChanged(id, to: state) }
         }
         connection.start(queue: .main)
+        return id
     }
 
     private func connectionChanged(_ id: SyncConnectionID, to state: NWConnection.State) {
@@ -175,7 +222,7 @@ public final class BonjourSyncTransport: SyncTransport {
             onEvent?(.connected(id))
             receive(id)
         case .failed, .cancelled, .waiting:
-            drop(id, notify: link.isReady)
+            drop(id, notify: link.isReady || link.explicit)
         default:
             break
         }

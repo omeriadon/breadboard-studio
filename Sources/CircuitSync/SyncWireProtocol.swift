@@ -18,6 +18,10 @@ public enum SyncError: Error, Equatable, Sendable {
     case missingFrames
     case divergedState
     case transport(String)
+    /// The host refused the join request. Nothing of its document was sent.
+    case joinDenied(String)
+    case joinTimedOut
+    case invalidPublicKey
 }
 
 public enum SyncMessageType: UInt8, CaseIterable, Sendable {
@@ -31,9 +35,12 @@ public enum SyncMessageType: UInt8, CaseIterable, Sendable {
     case fullState = 8
     case heartbeat = 9
     case error = 10
+    case joinRequest = 11
+    case joinAccepted = 12
+    case joinDenied = 13
 
     /// Everything after the handshake is encrypted with the connection's session key.
-    public var isSealed: Bool { rawValue >= SyncMessageType.delta.rawValue }
+    public var isSealed: Bool { (Self.delta.rawValue...Self.error.rawValue).contains(rawValue) }
 }
 
 /// One framed message:
@@ -149,6 +156,23 @@ struct AuthRejectMessage: Codable {
     enum Reason: String, Codable { case authentication, wrongDocument }
     var reason: Reason
 }
+
+/// A guest asking to edit the host's document. Sent in the clear: it holds only the guest's
+/// name and ephemeral public key.
+struct JoinRequestMessage: Codable {
+    var peerID: UUID
+    var peerName: String
+    var publicKey: Data
+}
+
+struct JoinAcceptedMessage: Codable {
+    var peerID: UUID
+    var peerName: String
+    var publicKey: Data
+    var documentID: UUID
+}
+
+struct JoinDeniedMessage: Codable { var reason: String }
 
 struct StateMessage: Codable {
     var records: [SyncRecord]
