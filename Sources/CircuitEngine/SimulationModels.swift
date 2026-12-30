@@ -132,6 +132,10 @@ public struct SimulationSnapshot: Sendable {
     public var wireCurrents: [UUID: Double] = [:]
     /// Instantaneous `V × I` in watts absorbed by each component. A source delivering power is negative.
     public var componentPowers: [UUID: Double] = [:]
+    /// Temperature in °C of each component whose self-heating is modelled.
+    public var componentTemperaturesC: [UUID: Double] = [:]
+    /// Health of each component whose self-heating is modelled.
+    public var componentFailureStates: [UUID: ComponentFailureState] = [:]
 
     public init(
         time: Double = 0,
@@ -143,7 +147,9 @@ public struct SimulationSnapshot: Sendable {
         totalPowerWatts: Double = 0,
         isConverged: Bool = true,
         wireCurrents: [UUID: Double] = [:],
-        componentPowers: [UUID: Double] = [:]
+        componentPowers: [UUID: Double] = [:],
+        componentTemperaturesC: [UUID: Double] = [:],
+        componentFailureStates: [UUID: ComponentFailureState] = [:]
     ) {
         self.time = time
         self.nodeVoltages = nodeVoltages
@@ -155,6 +161,8 @@ public struct SimulationSnapshot: Sendable {
         self.isConverged = isConverged
         self.wireCurrents = wireCurrents
         self.componentPowers = componentPowers
+        self.componentTemperaturesC = componentTemperaturesC
+        self.componentFailureStates = componentFailureStates
     }
 
     public static let empty = SimulationSnapshot()

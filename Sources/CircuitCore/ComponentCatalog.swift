@@ -322,7 +322,8 @@ public struct BuiltInPassivesPack: ComponentPack {
                 ],
                 properties: [
                     PropertySpec(key: "maxCurrent", label: "Trip Current", defaultValue: .double(0.5), control: .numeric(min: 0.01, max: 20.0, step: 0.05, unit: "A")),
-                    PropertySpec(key: "blown", label: "Blown", defaultValue: .bool(false), control: .toggle)
+                    PropertySpec(key: "blown", label: "Blown", defaultValue: .bool(false), control: .toggle),
+                    PropertySpec(key: "meltingI2t", label: "Melting I²t (0 = auto)", defaultValue: .double(0), control: .numeric(min: 0, max: 1000, step: 0.001, unit: "A²s"))
                 ],
                 symbolKind: .fuse,
                 simulationModelID: "fuse",

@@ -91,7 +91,7 @@ struct LinearRegulatorModel: ComponentSimulationModel {
         c.state["target"] = wanted
         c.state["load"] = load
 
-        guard isSourcing else {
+        guard isSourcing && c.state["tsd"] != 1 else {
             c.resistor("out", "gnd", openResistance)
             return
         }
@@ -102,7 +102,7 @@ struct LinearRegulatorModel: ComponentSimulationModel {
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
         let vin = c.voltage("in", "gnd")
         let vout = c.voltage("out", "gnd")
-        let load = c.state["load"] ?? 0
+        let load = c.state["tsd"] == 1 ? 0 : c.state["load"] ?? 0
         var t = ComponentTelemetry(voltageDrop: vout, current: load)
         // Heat in the pass transistor: (Vin - Vout) × Iout.
         t.power = max(vin - vout, 0) * load

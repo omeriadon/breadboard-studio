@@ -16,11 +16,19 @@ public struct SimulationOptions: Sendable, Equatable {
     public var isAdaptive: Bool
     /// Upper bound on substeps per call to `step`, so a very fast signal cannot stall the caller.
     public var maximumSubsteps: Int
+    /// Air temperature around the parts, in °C.
+    public var ambientTemperatureC: Double
 
-    public init(integration: IntegrationMethod = .trapezoidal, isAdaptive: Bool = true, maximumSubsteps: Int = 2_000) {
+    public init(
+        integration: IntegrationMethod = .trapezoidal,
+        isAdaptive: Bool = true,
+        maximumSubsteps: Int = 2_000,
+        ambientTemperatureC: Double = 25
+    ) {
         self.integration = integration
         self.isAdaptive = isAdaptive
         self.maximumSubsteps = maximumSubsteps
+        self.ambientTemperatureC = ambientTemperatureC
     }
 }
 

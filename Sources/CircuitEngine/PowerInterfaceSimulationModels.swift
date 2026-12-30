@@ -62,6 +62,11 @@ struct AdjustableRegulatorModel: ComponentSimulationModel {
     }
 
     func stamp(_ c: inout StampContext) {
+        guard c.state["tsd"] != 1 else {
+            c.resistor("in", "out", openResistance)
+            c.state["region"] = Region.off
+            return
+        }
         let previous = c.state["region"] ?? Region.off
         var region = previous
         if region != Region.off && current(c, region: region) < -1e-6 {
