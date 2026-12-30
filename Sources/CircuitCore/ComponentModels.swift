@@ -283,6 +283,10 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
     public var flippedHorizontal: Bool = false
     /// Mirrors the pins top to bottom within the area they cover, before rotation.
     public var flippedVertical: Bool = false
+    /// Where the part sits in the schematic view; `nil` follows `position`.
+    public var schematicPosition: GridPoint?
+    /// The part's turn in the schematic view; `nil` follows `rotation`.
+    public var schematicRotation: Rotation?
 
     public init(
         id: UUID = UUID(),
@@ -293,7 +297,9 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         properties: [String: PropertyValue] = [:],
         labelOffset: GridPoint? = nil,
         flippedHorizontal: Bool = false,
-        flippedVertical: Bool = false
+        flippedVertical: Bool = false,
+        schematicPosition: GridPoint? = nil,
+        schematicRotation: Rotation? = nil
     ) {
         self.id = id
         self.typeID = typeID
@@ -304,11 +310,13 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         self.labelOffset = labelOffset
         self.flippedHorizontal = flippedHorizontal
         self.flippedVertical = flippedVertical
+        self.schematicPosition = schematicPosition
+        self.schematicRotation = schematicRotation
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, typeID, label, position, rotation, properties, labelOffset
-        case flippedHorizontal, flippedVertical
+        case flippedHorizontal, flippedVertical, schematicPosition, schematicRotation
     }
 
     /// Files saved before mirroring existed lack the flip keys; they decode as not flipped.
@@ -323,6 +331,8 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         labelOffset = try values.decodeIfPresent(GridPoint.self, forKey: .labelOffset)
         flippedHorizontal = try values.decodeIfPresent(Bool.self, forKey: .flippedHorizontal) ?? false
         flippedVertical = try values.decodeIfPresent(Bool.self, forKey: .flippedVertical) ?? false
+        schematicPosition = try values.decodeIfPresent(GridPoint.self, forKey: .schematicPosition)
+        schematicRotation = try values.decodeIfPresent(Rotation.self, forKey: .schematicRotation)
     }
 
     /// Mirrors the part as seen on screen. The flip flags apply before rotation,
@@ -413,6 +423,8 @@ public struct Wire: Hashable, Codable, Sendable, Identifiable {
     public var routingStyle: WireRoutingStyle
     public var waypoints: [GridPoint]
     public var label: String
+    /// Bend points used by the schematic view when a connected part is placed separately there.
+    public var schematicWaypoints: [GridPoint]?
 
     public init(
         id: UUID = UUID(),

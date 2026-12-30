@@ -11,12 +11,50 @@ private final class DocumentTab {
     let id = UUID()
     let viewModel: StudioViewModel
     let canvas = CircuitCanvasNSView(frame: .zero)
-    var lastProbes: MultimeterProbes?
+    var lastProbes: [ObjectIdentifier: MultimeterProbes] = [:]
+    var lastFocused: NSView?
+    // Made when first shown.
+    private(set) var secondaryCanvas: CircuitCanvasNSView?
+    private(set) var pcbCanvas: PCBCanvasNSView?
+    private(set) var secondaryPCBCanvas: PCBCanvasNSView?
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
         viewModel.canvasController.attach(canvas)
         canvas.callbacks = viewModel.makeCanvasCallbacks()
+        canvas.onBecomeFocused = { [weak self, weak canvas] in self?.lastFocused = canvas }
+        viewModel.canvasController.onBeginPlacement = { [weak viewModel] in viewModel?.leavePCBViewToPlaceParts() }
+        viewModel.focusedViewMode = { [weak self] in self?.focusedMode ?? .breadboard }
+    }
+
+    /// The view in the pane last clicked into.
+    private var focusedMode: CanvasViewMode {
+        let secondary = lastFocused != nil && (lastFocused === secondaryCanvas || lastFocused === secondaryPCBCanvas)
+        return secondary && viewModel.isSplitView ? viewModel.secondaryViewMode : viewModel.viewMode
+    }
+
+    func circuitCanvas(secondary: Bool) -> CircuitCanvasNSView {
+        guard secondary else { return canvas }
+        if let secondaryCanvas { return secondaryCanvas }
+        let view = CircuitCanvasNSView(frame: .zero)
+        view.callbacks = viewModel.makeCanvasCallbacks { [weak viewModel] in viewModel?.secondaryViewMode ?? .breadboard }
+        view.onBecomeFocused = { [weak self, weak view] in self?.lastFocused = view }
+        secondaryCanvas = view
+        return view
+    }
+
+    func boardCanvas(secondary: Bool) -> PCBCanvasNSView {
+        if let existing = secondary ? secondaryPCBCanvas : pcbCanvas { return existing }
+        let view = PCBCanvasNSView(frame: .zero)
+        view.callbacks = viewModel.makePCBCanvasCallbacks()
+        view.onBecomeFocused = { [weak self, weak view] in self?.lastFocused = view }
+        if secondary {
+            secondaryPCBCanvas = view
+        } else {
+            pcbCanvas = view
+            view.onZoomChange = { [weak viewModel] in viewModel?.canvasController.pcbZoomDidChange($0) }
+        }
+        return view
     }
 
     var title: String { viewModel.documentDisplayName }
@@ -29,13 +67,21 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var tab: DocumentTab
     private var viewModel: StudioViewModel { tab.viewModel }
     private var canvas: CircuitCanvasNSView { tab.canvas }
+    /// What the main pane shows: a circuit canvas or the board.
+    private var primaryContent: NSView { primaryPane.content ?? tab.canvas }
     /// The front tab's document, for the menu bar and the MCP bridge.
     var activeViewModel: StudioViewModel { tab.viewModel }
     private var settings: StudioSettings { viewModel.settings }
     private let showSettings: () -> Void
     private var isWindowOccluded = false
+    /// The main pane's share of the room between the sidebars.
+    private var splitFraction: CGFloat = 0.5
+    private var shownArrangement: String?
 
     private let root = StudioRootView()
+    private let canvasSplit = CanvasSplitView()
+    private let primaryPane = CanvasPaneView(isSecondary: false)
+    private let secondaryPane = CanvasPaneView(isSecondary: true)
     private let tabBar = DocumentTabBarView(frame: .zero)
     private let toolbarController: StudioToolbarController
     private let toolRail: ToolRailView
@@ -147,6 +193,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window.setFrameAutosaveName("StudioWindow")
         window.initialFirstResponder = canvas
 
+        wirePanes()
         wireSidebars()
         connect(viewModel)
         startLiveSync(for: first)
@@ -182,7 +229,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         )
         if #available(macOS 26.0, *) { inspector.prefersCompactControlSizeMetrics = true }
 
-        for view in [canvas, toolbarHaze, tabGlass, statusGlass, drawerGlass, meterGlass, tuningPill, toolRail, issuePill, toastGlass,
+        primaryPane.content = canvas
+        canvasSplit.addArrangedSubview(primaryPane)
+
+        for view in [canvasSplit, toolbarHaze, tabGlass, statusGlass, drawerGlass, meterGlass, tuningPill, toolRail, issuePill, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
@@ -195,7 +245,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         issuePill.onSelect = { [weak self] id in
             guard let self else { return }
             select(CanvasSelection(componentIDs: [id]))
-            canvas.selection = viewModel.selection
+            syncCanvas()
             viewModel.canvasController.reveal(componentID: id)
         }
         root.onLayout = { [weak self] in self?.layoutPanels() }
@@ -264,8 +314,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             quitObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
                 .sink { [weak self] _ in MainActor.assumeIsolated { self?.liveSync.stopAll() } }
         }
-        liveSync.attach(tab.viewModel) { [weak canvas = tab.canvas] document in
-            canvas?.document = document
+        liveSync.attach(tab.viewModel) { [weak canvas = tab.canvas, weak viewModel = tab.viewModel] document in
+            canvas?.document = document.projected(for: viewModel?.circuitViewMode ?? .breadboard)
         }
     }
 
@@ -292,7 +342,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         } else if let controller = cheatSheet {
             cheatSheet = nil
             controller.view.removeFromSuperview()
-            window?.makeFirstResponder(canvas)
+            window?.makeFirstResponder(primaryContent)
         }
     }
 
@@ -308,7 +358,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             viewModel: viewModel,
             relativeTo: anchorRect,
             of: root,
-            restoreResponder: window?.firstResponder ?? canvas
+            restoreResponder: window?.firstResponder ?? primaryContent
         )
     }
 
@@ -388,14 +438,13 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         clearSelectedNet()
 
         old.canvas.cancelGrab()
-        new.canvas.frame = old.canvas.frame
-        root.replaceSubview(old.canvas, with: new.canvas)
-        window?.initialFirstResponder = new.canvas
+        old.secondaryCanvas?.cancelGrab()
         rebindPanels()
         observeActiveTab()
         refresh()
         refreshLive()
-        window?.makeFirstResponder(new.canvas)
+        window?.initialFirstResponder = primaryContent
+        window?.makeFirstResponder(primaryContent)
     }
 
     private func rebindPanels() {
@@ -501,7 +550,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             viewModel.selection.clear()
             selectedNet = net
-            canvas.highlightedNet = electricalNets().first { $0.id == net }
+            viewModel.probedNetID = net
+            let found = electricalNets().first { $0.id == net }
+            canvas.highlightedNet = found
+            tab.secondaryCanvas?.highlightedNet = found
         }
         self.outline = outline
         return outline
@@ -536,7 +588,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private func clearSelectedNet() {
         selectedNet = nil
+        if viewModel.probedNetID != nil { viewModel.probedNetID = nil }
         canvas.highlightedNet = nil
+        tab.secondaryCanvas?.highlightedNet = nil
         outline?.setSelectedNet(nil)
     }
 
@@ -594,11 +648,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let sidebarTop = root.safeAreaInsets.top + edge
         let height = max(0, bounds.height - sidebarTop - edge)
 
-        canvas.frame = bounds
-        canvas.leftSidebarInset = leftWidth > 0 ? leftWidth + 10 : 0
-        canvas.rightSidebarInset = rightWidth > 0 ? rightWidth + 10 : 0
-
-        canvas.bottomPanelInset = drawerInset
+        layoutCanvases(leftInset: leftWidth > 0 ? leftWidth + 10 : 0, rightInset: rightWidth > 0 ? rightWidth + 10 : 0)
 
         toolbarHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: root.safeAreaInsets.top)
         libraryGlass.frame = NSRect(x: edge, y: sidebarTop, width: leftWidth, height: height)
@@ -641,7 +691,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if viewModel.showMultimeter {
             railY = max(top, min(railY, meterGlass.frame.minY - 8 - rail.height))
         }
-        toolRail.frame = NSRect(origin: NSPoint(x: canvas.leftSidebarInset + 10, y: railY), size: rail)
+        toolRail.frame = NSRect(origin: NSPoint(x: (leftWidth > 0 ? leftWidth + 10 : 0) + 10, y: railY), size: rail)
 
         let toastSize = toastGlass.contentView?.fittingSize ?? .zero
         let toastWidth = min(toastSize.width, width)
@@ -666,9 +716,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             issuePill.frame = NSRect(x: maxX - pillWidth, y: pillY, width: pillWidth, height: IssuePillView.height)
         }
 
-        viewModel.canvasSize = bounds.size
+        let paneSize = primaryPane.frame.size
+        viewModel.canvasSize = paneSize
         viewModel.unobstructedCanvasSize = CGSize(
-            width: bounds.width - leftWidth - rightWidth - inset * 4,
+            width: paneSize.width - leftWidth - (viewModel.isSplitView ? 0 : rightWidth) - inset * 4,
             height: bounds.height - top - drawerInset - 60
         )
     }
@@ -730,6 +781,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// Solver ticks only touch the views that show readings.
     private func refreshLive() {
         canvas.snapshot = viewModel.snapshot
+        tab.secondaryCanvas?.snapshot = viewModel.snapshot
         if issuePill.update(viewModel.snapshot.diagnostics) { root.needsLayout = true }
         if isOutlineVisible, viewModel.isSimulating { updateOutlineRows() }
         if isPlaybackShown { playbackPill.update() }
@@ -738,21 +790,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         statusBar.update()
         if viewModel.showOscilloscopeDrawer { drawer?.update() }
         if viewModel.showMultimeter { meter?.update() }
-    }
-
-    private func syncCanvas() {
-        if canvas.tool != viewModel.tool { canvas.tool = viewModel.tool }
-        var options = viewModel.displayOptions
-        options.isSimulating = viewModel.isSimulating
-        if canvas.displayOptions != options { canvas.displayOptions = options }
-        if canvas.isSimulating != viewModel.isSimulating { canvas.isSimulating = viewModel.isSimulating }
-        let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
-        if tab.lastProbes != probes {
-            tab.lastProbes = probes
-            canvas.multimeterProbes = probes
-        }
-        if canvas.document != viewModel.document { canvas.document = viewModel.document }
-        if canvas.selection != viewModel.selection { canvas.selection = viewModel.selection }
     }
 
     /// Slides and fades the floating playback controls in or out with Simulate mode.
@@ -879,6 +916,143 @@ extension StudioWindowController: NSMenuItemValidation {
             return viewModel.hasClipboard
         default:
             return true
+        }
+    }
+}
+
+// MARK: - Canvas Panes
+
+extension StudioWindowController {
+    private func wirePanes() {
+        canvasSplit.onUserDrag = { [weak self] proposed in
+            guard let self else { return proposed }
+            let span = unobstructedSpan()
+            guard span.width > 0 else { return proposed }
+            splitFraction = min(0.8, max(0.2, (proposed - span.minX) / span.width))
+            root.needsLayout = true
+            return (span.minX + span.width * splitFraction).rounded()
+        }
+        secondaryPane.onPickMode = { [weak self] mode in self?.activeViewModel.setSecondaryViewMode(mode) }
+        secondaryPane.onClose = { [weak self] in self?.activeViewModel.toggleSplitView() }
+        for pane in [primaryPane, secondaryPane] {
+            pane.pcbBar.onPickLayer = { [weak self] layer in self?.activeViewModel.pcbRouteLayer = layer }
+            pane.pcbBar.onSync = { [weak self] in
+                guard let self else { return }
+                PCBSyncSheetController.present(viewModel: activeViewModel)
+            }
+            pane.pcbBar.onPreview = { [weak self] in
+                guard let self else { return }
+                PCB3DPreviewWindowController.present(viewModel: activeViewModel)
+            }
+        }
+    }
+
+    /// The part of the window between the sidebars.
+    private func unobstructedSpan() -> (minX: CGFloat, width: CGFloat) {
+        let left = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) + 10 : 0
+        let right = viewModel.showRightSidebar ? CGFloat(settings.rightSidebarWidth) + 10 : 0
+        return (left, max(0, root.bounds.width - left - right))
+    }
+
+    private func layoutCanvases(leftInset: CGFloat, rightInset: CGFloat) {
+        let split = viewModel.isSplitView
+        // Clear of the playback and issue pills, which float at the same height.
+        let pills = isPlaybackShown || !issuePill.isHidden
+        let top = root.safeAreaInsets.top + tabBarExtent + 6 + (split && pills ? 40 : 0)
+        canvasSplit.frame = root.bounds
+
+        primaryPane.setInsets(left: leftInset, right: split ? 0 : rightInset, top: top, bottom: drawerInset)
+        secondaryPane.setInsets(left: 0, right: rightInset, top: top, bottom: drawerInset)
+        if split {
+            let span = unobstructedSpan()
+            canvasSplit.place(divider: (span.minX + span.width * splitFraction).rounded())
+        } else {
+            primaryPane.frame = canvasSplit.bounds
+        }
+        primaryPane.layoutContent()
+        if split { secondaryPane.layoutContent() }
+    }
+
+    private func syncCanvas() {
+        let isSplit = viewModel.isSplitView
+        if isSplit, secondaryPane.superview == nil {
+            secondaryPane.frame = NSRect(x: root.bounds.midX, y: 0, width: root.bounds.midX, height: root.bounds.height)
+            canvasSplit.addArrangedSubview(secondaryPane)
+        } else if !isSplit, secondaryPane.superview != nil {
+            secondaryPane.content = nil
+            secondaryPane.removeFromSuperview()
+            canvasSplit.adjustSubviews()
+        }
+        let highlight = viewModel.crossProbeHighlight()
+        sync(primaryPane, mode: viewModel.viewMode, highlight: highlight)
+        if isSplit { sync(secondaryPane, mode: viewModel.secondaryViewMode, highlight: highlight) }
+        viewModel.canvasController.pcbView = viewModel.viewMode == .pcb ? tab.pcbCanvas : nil
+        refitPanesIfRearranged()
+    }
+
+    /// Refits when a pane appears, goes, or changes drawing, once it has its new size.
+    private func refitPanesIfRearranged() {
+        let arrangement = "\(tab.id)|\(viewModel.isSplitView)|\(viewModel.isSplitView ? viewModel.secondaryViewMode.rawValue : "")"
+        let previous = shownArrangement
+        shownArrangement = arrangement
+        // Switching tabs keeps each canvas where it was left.
+        guard let previous, previous != arrangement, previous.hasPrefix("\(tab.id)|") else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            root.layoutSubtreeIfNeeded()
+            for pane in viewModel.isSplitView ? [primaryPane, secondaryPane] : [primaryPane] {
+                (pane.content as? CircuitCanvasNSView)?.zoomToFitVisibleArea()
+                (pane.content as? PCBCanvasNSView)?.zoomToFit()
+            }
+        }
+    }
+
+    private func sync(_ pane: CanvasPaneView, mode: CanvasViewMode, highlight: CrossProbeHighlight?) {
+        let shown = pane.content
+        let content: NSView
+        if mode == .pcb {
+            let board = tab.boardCanvas(secondary: pane.isSecondary)
+            content = board
+            pane.content = board
+            var options = viewModel.displayOptions
+            options.isSimulating = false
+            if board.theme != options { board.theme = options }
+            if board.tool != viewModel.tool { board.tool = viewModel.tool }
+            if board.activeLayer != viewModel.pcbRouteLayer { board.activeLayer = viewModel.pcbRouteLayer }
+            board.document = viewModel.document
+            board.selectedComponentIDs = viewModel.selection.componentIDs
+            board.selectedTraceIDs = viewModel.pcbTraceSelection
+            board.selectedViaIDs = viewModel.pcbViaSelection
+            board.crossProbe = highlight
+            pane.pcbBar.update(
+                layer: viewModel.pcbRouteLayer,
+                openConnections: board.airwires.count,
+                completion: board.completionPercentage
+            )
+        } else {
+            let circuit = tab.circuitCanvas(secondary: pane.isSecondary)
+            content = circuit
+            pane.content = circuit
+            if circuit.tool != viewModel.tool { circuit.tool = viewModel.tool }
+            var options = viewModel.displayOptions
+            options.isSimulating = viewModel.isSimulating
+            options.renderStyle = mode == .schematic ? .schematic : .physical
+            if circuit.displayOptions != options { circuit.displayOptions = options }
+            if circuit.isSimulating != viewModel.isSimulating { circuit.isSimulating = viewModel.isSimulating }
+            let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
+            if tab.lastProbes[ObjectIdentifier(circuit)] != probes {
+                tab.lastProbes[ObjectIdentifier(circuit)] = probes
+                circuit.multimeterProbes = probes
+            }
+            let document = viewModel.document.projected(for: mode)
+            if circuit.document != document { circuit.document = document }
+            if circuit.selection != viewModel.selection { circuit.selection = viewModel.selection }
+            circuit.crossProbe = highlight
+        }
+        pane.setMode(mode)
+        // Swapping a pane's view takes the keyboard with it.
+        if let shown, shown !== content, window?.firstResponder === window {
+            window?.makeFirstResponder(content)
         }
     }
 }

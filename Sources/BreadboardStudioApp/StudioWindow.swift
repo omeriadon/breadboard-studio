@@ -10,7 +10,7 @@ class StudioWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control])
         if !isForwardingKey, event.type == .keyDown, flags.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "r",
-           let responder = firstResponder, responder is CircuitCanvasNSView || responder is NSTextView {
+           let responder = firstResponder, responder is CircuitCanvasNSView || responder is PCBCanvasNSView || responder is NSTextView {
             isForwardingKey = true
             defer { isForwardingKey = false }
             responder.keyDown(with: event)

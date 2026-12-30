@@ -118,6 +118,19 @@ public final class CircuitCanvasNSView: NSView {
         didSet { if highlightedNet != oldValue { needsDisplay = true } }
     }
 
+    /// In split view, what the pick in either pane relates to; everything else draws dimmed.
+    public var crossProbe: CrossProbeHighlight? {
+        didSet { if crossProbe != oldValue { needsDisplay = true } }
+    }
+
+    /// Told when this canvas takes the keyboard, so commands can follow the pane in use.
+    public var onBecomeFocused: (() -> Void)?
+
+    public override func becomeFirstResponder() -> Bool {
+        onBecomeFocused?()
+        return true
+    }
+
     public var leftSidebarInset: CGFloat = 0
     public var rightSidebarInset: CGFloat = 0
     /// Height covered by bottom panels (the oscilloscope drawer); the mini-map sits above it.
@@ -568,6 +581,20 @@ public final class CircuitCanvasNSView: NSView {
         panOffset = targetPan
     }
 
+    /// Fits the circuit into the part of the view the floating panels leave clear.
+    public func zoomToFitVisibleArea() {
+        let area = CGRect(
+            x: leftSidebarInset,
+            y: 0,
+            width: bounds.width - leftSidebarInset - rightSidebarInset,
+            height: bounds.height - bottomPanelInset
+        )
+        let content = CircuitExporter.contentBounds(for: document).insetBy(dx: -56, dy: -56)
+        guard area.width > 40, area.height > 40, content.width > 0, content.height > 0 else { return }
+        zoom = max(minZoom, min(1.5, min(area.width / content.width, area.height / content.height)))
+        panOffset = CGPoint(x: area.midX - content.midX * zoom, y: area.midY - content.midY * zoom)
+    }
+
     // MARK: - Interactive Placement Controls
 
     public func beginInteractivePlacement(typeID: String) {
@@ -772,6 +799,8 @@ public final class CircuitCanvasNSView: NSView {
             let wTel = simActive ? effectiveSnapshot.wireTelemetry[wire.id] : nil
             let voltageCol = showVoltage ? wTel.map { theme.voltageColor(for: $0.voltage) } : nil
 
+            let dimWire = crossProbe.map { !$0.wireIDs.contains(wire.id) } ?? false
+            drawDimmed(dimWire, in: Self.bounds(of: canvasPts), ctx: ctx) {
             ComponentRenderer.drawWire(
                 points: canvasPts,
                 style: wire.routingStyle,
@@ -782,7 +811,8 @@ public final class CircuitCanvasNSView: NSView {
                 isSelected: effectiveSelection.wireIDs.contains(wire.id),
                 isHovered: hoveredWireID == wire.id,
                 isNetHighlighted: (displayOptions.highlightConnectedNet && hoveredNetWires.contains(wire.id))
-                    || highlightedNet?.wireIDs.contains(wire.id) == true,
+                    || highlightedNet?.wireIDs.contains(wire.id) == true
+                    || crossProbe?.wireIDs.contains(wire.id) == true,
                 animationPhase: animationPhase,
                 wireThickness: wireWidth,
                 currentDotSpeed: displayOptions.currentDotSpeed,
@@ -791,18 +821,27 @@ public final class CircuitCanvasNSView: NSView {
                 theme: theme,
                 in: ctx
             )
+            }
         }
 
         // 2b. Crisp solder junction dots where 3+ wire endpoints meet
-        ComponentRenderer.drawSolderJunctionDots(
-            for: looseDocument,
-            nodeVoltages: effectiveSnapshot.nodeVoltages,
-            showVoltageColors: showVoltage,
-            wireThickness: wireWidth,
-            isSimulating: simActive,
-            theme: theme,
-            in: ctx
-        )
+        for dimmed in crossProbe == nil ? [false] : [true, false] {
+            var dotDocument = looseDocument
+            if let crossProbe {
+                dotDocument.wires.removeAll { crossProbe.wireIDs.contains($0.id) == dimmed }
+            }
+            drawDimmed(dimmed, in: nil, ctx: ctx) {
+                ComponentRenderer.drawSolderJunctionDots(
+                    for: dotDocument,
+                    nodeVoltages: effectiveSnapshot.nodeVoltages,
+                    showVoltageColors: showVoltage,
+                    wireThickness: wireWidth,
+                    isSimulating: simActive,
+                    theme: theme,
+                    in: ctx
+                )
+            }
+        }
 
         drawCollapsedBuses(in: ctx, theme: theme, document: wireDocument, selection: effectiveSelection, wireWidth: wireWidth)
 
@@ -816,6 +855,11 @@ public final class CircuitCanvasNSView: NSView {
                 ctx.saveGState()
                 ctx.translateBy(x: compOffset.x, y: compOffset.y)
             }
+            let dimPart = crossProbe.map { !$0.componentIDs.contains(comp.id) } ?? false
+            let dimBounds = dimPart
+                ? ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc).insetBy(dx: -60, dy: -40)
+                : nil
+            drawDimmed(dimPart, in: dimBounds, ctx: ctx) {
             ComponentRenderer.drawComponent(
                 comp,
                 descriptor: desc,
@@ -836,6 +880,7 @@ public final class CircuitCanvasNSView: NSView {
                 renderStyle: renderStyle,
                 overload: simActive ? overload(of: comp, descriptor: desc) : nil
             )
+            }
             if compOffset != .zero {
                 ctx.restoreGState()
             }
@@ -843,6 +888,15 @@ public final class CircuitCanvasNSView: NSView {
 
         // 3b. Standalone canvas labels
         let equations = equationContext()
+        let litPoints: Set<GridPoint> = crossProbe.map { probe in
+            var points = Set(probe.pins.compactMap {
+                document.worldPosition(for: .componentPin(componentID: $0.componentID, pinID: $0.pinID))
+            })
+            for wire in document.wires where probe.wireIDs.contains(wire.id) {
+                points.formUnion([wire.start, wire.end].compactMap { document.worldPosition(for: $0) })
+            }
+            return points
+        } ?? []
         for label in document.labels {
             let isFreeMoving = freeDragOffset != .zero && movingLabelIDs.contains(label.id)
             ctx.saveGState()
@@ -851,6 +905,9 @@ public final class CircuitCanvasNSView: NSView {
             }
             if isDragOverSidebar && movingLabelIDs.contains(label.id) {
                 ctx.setAlpha(0.55)
+            }
+            if crossProbe != nil {
+                ctx.setAlpha(CGFloat(CrossProbeHighlight.dimmedAlpha))
             }
             if let equations, let expression = EquationEvaluator.expression(inLabel: label.text) {
                 ComponentRenderer.drawEquationCard(
@@ -887,6 +944,9 @@ public final class CircuitCanvasNSView: NSView {
             }
             if isMoving && isDragOverSidebar {
                 ctx.setAlpha(0.55)
+            }
+            if crossProbe != nil && !litPoints.contains(label.position) {
+                ctx.setAlpha(CGFloat(CrossProbeHighlight.dimmedAlpha))
             }
             ComponentRenderer.drawNetLabel(
                 label,
@@ -1031,6 +1091,31 @@ public final class CircuitCanvasNSView: NSView {
                   let content = hoverContent() {
             drawTooltipPill(content, in: ctx, theme: theme)
         }
+    }
+
+    /// Draws `body` faded as one image, so overlapping strokes inside it do not show through.
+    private func drawDimmed(_ dimmed: Bool, in rect: CGRect?, ctx: CGContext, _ body: () -> Void) {
+        guard dimmed else {
+            body()
+            return
+        }
+        ctx.saveGState()
+        ctx.setAlpha(CGFloat(CrossProbeHighlight.dimmedAlpha))
+        if let rect {
+            ctx.beginTransparencyLayer(in: rect, auxiliaryInfo: nil)
+        } else {
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        body()
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
+    }
+
+    private static func bounds(of points: [CGPoint]) -> CGRect? {
+        guard let first = points.first else { return nil }
+        return points.dropFirst()
+            .reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+            .insetBy(dx: -40, dy: -40)
     }
 
     private func drawCrosshair(in ctx: CGContext, theme: CanvasTheme) {
@@ -2491,7 +2576,7 @@ public final class CircuitCanvasNSView: NSView {
             ctx.strokePath()
         }
 
-        for board in document.pcbBoards {
+        for board in document.pcbBoards where PCBRenderer.showsOnCircuitCanvas(document) {
             ctx.setFillColor(PCBRenderer.maskColor(board.solderMask))
             ctx.fill(tf.worldRectToMap(PCBRenderer.rect(of: board)))
         }
@@ -5478,6 +5563,7 @@ public final class CircuitCanvasNSView: NSView {
             copy.id = UUID()
             copy.label = newLabel
             copy.position = GridPoint(x: comp.position.x + 2, y: comp.position.y + 2)
+            copy.schematicPosition = nil
             updated.components.append(copy)
             newSelected.insert(copy.id)
         }

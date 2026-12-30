@@ -548,6 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("PCB Sync, DRC & Gerber Export…") { [unowned self] in
                 PCBSyncSheetController.present(viewModel: viewModel)
             },
+            studio("3D PCB Preview…") { [unowned self] in PCB3DPreviewWindowController.present(viewModel: viewModel) },
             .separator(),
             submenu("Wire Routing Style", routing),
             submenu("Wire Color", colors),
@@ -620,7 +621,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
         }
 
-        return submenu("View", [
+        let views = CanvasViewMode.allCases.enumerated().map { index, mode in
+            studio("\(mode.displayName) View", "\(index + 1)", [.command, .control],
+                   checked: { [unowned self] in viewModel.viewMode == mode }) { [unowned self] in
+                viewModel.setViewMode(mode)
+            }
+        }
+
+        return submenu("View", views + [
+            studio("Side-by-Side Split View", "s", [.command, .option], checked: { [unowned self] in viewModel.isSplitView }) {
+                [unowned self] in viewModel.toggleSplitView()
+            },
+            studio("3D PCB Preview…") { [unowned self] in PCB3DPreviewWindowController.present(viewModel: viewModel) },
+            .separator(),
             studio("Toggle Library", "1") { [unowned self] in viewModel.showLeftSidebar.toggle() },
             studio("Toggle Inspector", "2") { [unowned self] in viewModel.showRightSidebar.toggle() },
             studio("Toggle Oscilloscope", "3") { [unowned self] in viewModel.showOscilloscopeDrawer.toggle() },

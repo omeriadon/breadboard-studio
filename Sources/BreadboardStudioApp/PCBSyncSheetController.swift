@@ -55,6 +55,10 @@ final class PCBSyncSheetController: StudioSheetController {
             self?.chooseFolder()
         }
         export.bezelColor = StudioTheme.accent
+        let preview = ActionButton("3D Preview", symbol: "cube") { [weak self] in
+            guard let self else { return }
+            PCB3DPreviewWindowController.present(viewModel: viewModel)
+        }
         let done = ActionButton("Done") { [weak self] in self?.dismiss() }
         done.keyEquivalent = "\r"
 
@@ -74,7 +78,7 @@ final class PCBSyncSheetController: StudioSheetController {
             drcHeader,
             drcScroll,
             UI.divider(),
-            UI.stack([export, exportStatus, UI.spacer(), done]),
+            UI.stack([export, preview, exportStatus, UI.spacer(), done]),
         ], spacing: 10, insets: NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)))
     }
 
