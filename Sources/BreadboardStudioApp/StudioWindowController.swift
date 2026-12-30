@@ -19,10 +19,7 @@ private final class DocumentTab {
         canvas.callbacks = viewModel.makeCanvasCallbacks()
     }
 
-    var title: String {
-        if let url = viewModel.currentFileURL { return url.deletingPathExtension().lastPathComponent }
-        return viewModel.document.title.isEmpty ? "Untitled" : viewModel.document.title
-    }
+    var title: String { viewModel.documentDisplayName }
 }
 
 /// Owns the studio window: the document tabs, the full-bleed canvas, the floating panels and the sheets.
@@ -47,10 +44,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var library: ComponentLibraryPanelView
     private var inspector: InspectorPanelView
     private var statusBar: StatusBarPanelView
-    private var drawer: OscilloscopeDrawerPanelView
-    private var meter: MultimeterHUDPanelView
-    private let outline = OutlineNetsPanelView(frame: .zero)
-    private let aiPanel = AIPanelView()
+    // Made when first shown.
+    private var drawer: OscilloscopeDrawerPanelView?
+    private var meter: MultimeterHUDPanelView?
+    private var outline: OutlineNetsPanelView?
     private var netCache: (document: CircuitDocument, nets: [ElectricalNet])?
     private var selectedNet: Int?
     private let toastLabel = UI.label("", size: 12, weight: .semibold)
@@ -73,6 +70,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private var palette: CommandPalettePanelView?
     private let inlineValuePopover = InlineValuePopoverController()
+    private var documentPopover: DocumentPopoverController?
     private var sheet: (kind: SheetKind, controller: StudioSheetController)?
     private var modelObserver: Coalescer?
     private var liveObserver: Coalescer?
@@ -94,22 +92,20 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         library = ComponentLibraryPanelView(viewModel: viewModel)
         inspector = InspectorPanelView(viewModel: viewModel)
         statusBar = StatusBarPanelView(viewModel: viewModel)
-        drawer = OscilloscopeDrawerPanelView(viewModel: viewModel)
-        meter = MultimeterHUDPanelView(viewModel: viewModel)
         libraryGlass = SidebarContainerView([
             ("square.grid.2x2", "Component Library", library),
-            ("list.bullet.indent", "Outline & Nets", outline),
+            ("list.bullet.indent", "Outline & Nets", nil),
         ])
         inspectorGlass = SidebarContainerView([
             ("slider.horizontal.3", "Properties", inspector),
-            ("sparkles", "AI Assistant", aiPanel),
+            ("sparkles", "AI Assistant", nil),
         ])
         tabGlass = StudioTheme.glass(tabBar, radius: 10, interactive: false)
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         tuningPill = LiveTuningPillView(viewModel: viewModel)
         statusGlass = StudioTheme.glass(statusBar, radius: StudioTheme.cardRadius)
-        drawerGlass = StudioTheme.glass(drawer)
-        meterGlass = StudioTheme.glass(meter)
+        drawerGlass = StudioTheme.glass(FlippedView())
+        meterGlass = StudioTheme.glass(FlippedView())
 
         let toast = UI.stack([toastIcon, toastLabel], spacing: 7, insets: NSEdgeInsets(top: 7, left: 12, bottom: 7, right: 12))
         toastGlass = StudioTheme.glass(toast, radius: StudioTheme.cardRadius, interactive: false)
@@ -130,6 +126,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.toolbar = toolbarController.toolbar
+        toolbarController.onShowDocumentPopover = { [weak self] in self?.showDocumentPopover() }
 
         buildViewHierarchy()
         window.contentView = root
@@ -245,7 +242,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// Opens a file in its own tab, reusing a lone blank one or a tab already showing it.
     @discardableResult
     func open(_ url: URL) -> Bool {
-        if let existing = tabs.first(where: { $0.viewModel.currentFileURL?.standardizedFileURL == url.standardizedFileURL }) {
+        // Synced first, so a file renamed in Finder is still recognised as already open.
+        if let existing = tabs.first(where: { $0.viewModel.syncFileLocation()?.standardizedFileURL == url.standardizedFileURL }) {
             activate(existing)
             return true
         }
@@ -271,6 +269,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         syncSheet()
         syncPalette()
         inlineValuePopover.dismiss()
+        documentPopover?.close()
         old.canvas.cancelInteractivePlacement()
         old.canvas.multimeterProbes.placementMode = .none
         old.viewModel.isWindowOccluded = true
@@ -302,13 +301,17 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         inspector = InspectorPanelView(viewModel: viewModel)
         if #available(macOS 26.0, *) { inspector.prefersCompactControlSizeMetrics = true }
         statusBar = StatusBarPanelView(viewModel: viewModel)
-        drawer = OscilloscopeDrawerPanelView(viewModel: viewModel)
-        meter = MultimeterHUDPanelView(viewModel: viewModel)
+        // Hidden while emptied, so the outgoing meter drops its event monitor and the next
+        // one is unhidden (and installs its own) on the following refresh.
+        drawerGlass.isHidden = true
+        meterGlass.isHidden = true
+        drawer = nil
+        meter = nil
         libraryGlass.setPage(library, at: 0)
         inspectorGlass.setPage(inspector, at: 0)
         statusGlass.contentView = statusBar
-        drawerGlass.contentView = drawer
-        meterGlass.contentView = meter
+        drawerGlass.contentView = FlippedView()
+        meterGlass.contentView = FlippedView()
         playbackPill.removeFromSuperview()
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         installPlaybackPill()
@@ -380,6 +383,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         libraryGlass.onSelectPage = { [weak self] _ in self?.refresh() }
         inspectorGlass.onSelectPage = { [weak self] _ in self?.refresh() }
 
+        libraryGlass.makePage = { [weak self] _ in self?.makeOutline() ?? NSView() }
+        inspectorGlass.makePage = { [weak self] _ in self?.makeAIPanel() ?? NSView() }
+    }
+
+    private func makeOutline() -> OutlineNetsPanelView {
+        let outline = OutlineNetsPanelView(frame: .zero)
         outline.onSelectComponent = { [weak self] id in self?.select(CanvasSelection(componentIDs: [id])) }
         outline.onSelectBreadboard = { [weak self] id in self?.select(CanvasSelection(breadboardIDs: [id])) }
         outline.onSelectLabel = { [weak self] id in self?.select(CanvasSelection(labelIDs: [id])) }
@@ -389,9 +398,30 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             selectedNet = net
             canvas.highlightedNet = electricalNets().first { $0.id == net }
         }
+        self.outline = outline
+        return outline
+    }
 
-        aiPanel.circuitContextProvider = { [weak self] in self?.viewModel.aiCircuitContext() ?? "" }
-        aiPanel.onOpenSettings = { [weak self] in self?.showSettings() }
+    private func makeAIPanel() -> AIPanelView {
+        AIPanelView(
+            circuitContextProvider: { [weak self] in self?.viewModel.aiCircuitContext() ?? "" },
+            onOpenSettings: { [weak self] in self?.showSettings() }
+        )
+    }
+
+    /// Makes the drawer and meter the first time they are asked for. Call while their glass is
+    /// still hidden, so unhiding it reaches them.
+    private func makeShownPanels() {
+        if viewModel.showOscilloscopeDrawer, drawer == nil {
+            let view = OscilloscopeDrawerPanelView(viewModel: viewModel)
+            drawer = view
+            drawerGlass.contentView = view
+        }
+        if viewModel.showMultimeter, meter == nil {
+            let view = MultimeterHUDPanelView(viewModel: viewModel)
+            meter = view
+            meterGlass.contentView = view
+        }
     }
 
     private func select(_ selection: CanvasSelection) {
@@ -402,7 +432,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func clearSelectedNet() {
         selectedNet = nil
         canvas.highlightedNet = nil
-        outline.setSelectedNet(nil)
+        outline?.setSelectedNet(nil)
     }
 
     private var isOutlineVisible: Bool {
@@ -429,12 +459,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             let selection = viewModel.selection
             let ids = Array(selection.componentIDs) + Array(selection.breadboardIDs) + Array(selection.labelIDs)
                 + Array(selection.netLabelIDs)
-            outline.setSelection(id: ids.count == 1 ? ids.first : nil)
+            outline?.setSelection(id: ids.count == 1 ? ids.first : nil)
         }
     }
 
     private func updateOutlineRows() {
-        outline.update(document: viewModel.document, nets: electricalNets().map {
+        outline?.update(document: viewModel.document, nets: electricalNets().map {
             OutlineNetEntry(
                 id: $0.id, name: $0.name, pinCount: $0.pinCount,
                 voltage: $0.voltage.map { String(format: "%.2f V", $0) }
@@ -493,7 +523,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             tuningPill.frame = NSRect(x: pillX, y: pillY, width: pillWidth, height: LiveTuningPillView.height)
         }
         if viewModel.showMultimeter {
-            let size = meter.fittingSize
+            let size = meter?.fittingSize ?? .zero
             let meterHeight = min(size.height, max(0, bottom - top))
             meterGlass.frame = NSRect(x: minX, y: bottom - meterHeight, width: 290, height: meterHeight)
         }
@@ -544,12 +574,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         tabBar.isHidden = !showsTabBar
         window?.title = viewModel.document.title.isEmpty ? "Breadboard Studio" : viewModel.document.title
         window?.subtitle = viewModel.currentFileURL?.lastPathComponent ?? ""
+        // Drives the native proxy icon and path menu.
+        if window?.representedURL != viewModel.currentFileURL { window?.representedURL = viewModel.currentFileURL }
         window?.isDocumentEdited = viewModel.hasUnsavedChanges
 
         libraryGlass.isHidden = !viewModel.showLeftSidebar
         leftHandle.isHidden = !viewModel.showLeftSidebar
         inspectorGlass.isHidden = !viewModel.showRightSidebar
         rightHandle.isHidden = !viewModel.showRightSidebar
+        makeShownPanels()
         drawerGlass.isHidden = !viewModel.showOscilloscopeDrawer
         meterGlass.isHidden = !viewModel.showMultimeter
         toastGlass.isHidden = viewModel.statusToast == nil
@@ -562,8 +595,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         syncOutline()
         if viewModel.showRightSidebar { inspector.update() }
         statusBar.update()
-        if viewModel.showOscilloscopeDrawer { drawer.update() }
-        meter.update()
+        if viewModel.showOscilloscopeDrawer { drawer?.update() }
+        meter?.update()
 
         syncPlaybackPill()
         tuningPill.isHidden = !tuningPill.update()
@@ -580,8 +613,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if !tuningPill.isHidden { tuningPill.update() }
         if viewModel.showRightSidebar { inspector.update() }
         statusBar.update()
-        if viewModel.showOscilloscopeDrawer { drawer.update() }
-        if viewModel.showMultimeter { meter.update() }
+        if viewModel.showOscilloscopeDrawer { drawer?.update() }
+        if viewModel.showMultimeter { meter?.update() }
     }
 
     private func syncCanvas() {
@@ -678,7 +711,21 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         controller.present(on: window)
     }
 
+    // MARK: - Document
+
+    func showDocumentPopover() {
+        guard let item = toolbarController.documentItem else { return }
+        documentPopover?.close()
+        let popover = DocumentPopoverController(viewModel: viewModel)
+        documentPopover = popover
+        popover.show(relativeTo: item)
+    }
+
     // MARK: - Window
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        viewModel.syncFileLocation()
+    }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard let window else { return }

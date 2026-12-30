@@ -4,6 +4,7 @@ import CircuitCore
 
 private extension NSToolbarItem.Identifier {
     static let library = Self("library")
+    static let documentMenu = Self("documentMenu")
     static let addBoard = Self("addBoard")
     static let renderStyle = Self("renderStyle")
     static let simulate = Self("simulate")
@@ -26,6 +27,10 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 
     private let boardMenu = NSMenu()
     private let zoomMenu = NSMenu()
+
+    var onShowDocumentPopover: (() -> Void)?
+    /// Anchors the rename and move popover.
+    var documentItem: NSToolbarItem? { items[.documentMenu] }
 
     private var settings: StudioSettings { viewModel.settings }
 
@@ -53,7 +58,8 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The set never changes: playback controls float in their own pill. Anything that can turn
         // prominent sits between spaces, so AppKit never merges it into a neighbour's glass capsule.
-        [.library, .space,
+        // The document chevron is the first item after the title, which follows the navigational ones.
+        [.library, .documentMenu, .space,
          .addBoard, .renderStyle,
          .flexibleSpace, .simulate, .flexibleSpace,
          .multimeter, .space, .scope, .space, .analyzer, .space,
@@ -74,6 +80,10 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         case .library:
             item = button(identifier, "Library", "sidebar.left", "Toggle Component Library (⌘1)", #selector(toggleLibrary))
             item.isNavigational = true
+        case .documentMenu:
+            item = button(identifier, "Document", "chevron.down", "Rename or Move Document", #selector(showDocumentPopover))
+            item.image = StudioTheme.symbol("chevron.down", size: StudioMetrics.compactIconSize, description: "Rename or Move Document")
+            item.isBordered = false
         case .addBoard:
             let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
             menuItem.label = "Add Breadboard"
@@ -201,6 +211,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 
     // MARK: - Actions
 
+    @objc private func showDocumentPopover() { onShowDocumentPopover?() }
     @objc private func toggleLibrary() { viewModel.showLeftSidebar.toggle() }
     @objc private func toggleInspector() { viewModel.showRightSidebar.toggle() }
     @objc private func toggleSimulation() { viewModel.setSimulating(!viewModel.isSimulating) }

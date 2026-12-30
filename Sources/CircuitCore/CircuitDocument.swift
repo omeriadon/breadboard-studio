@@ -262,6 +262,12 @@ public final class CircuitHistory {
         return next
     }
 
+    /// Keeps undo and redo from bringing back a previous name.
+    public func retitle(_ title: String) {
+        for index in undoStack.indices { undoStack[index].title = title }
+        for index in redoStack.indices { redoStack[index].title = title }
+    }
+
     public func clear() {
         undoStack.removeAll()
         redoStack.removeAll()

@@ -1,17 +1,20 @@
 import AppKit
 
 /// A floating sidebar whose corners stay concentric with the window's, with a compact
-/// icon tab strip over its pages. Hidden pages stay alive.
+/// icon tab strip over its pages. A page without a view is made when first selected; once
+/// made, hidden pages stay alive.
 final class SidebarContainerView: NSView {
     private let glass: any GlassSurface
     private let strip: SidebarTabStrip
-    private var pages: [NSView]
+    private var pages: [NSView?]
     private var holders: [NSView] = []
     var onSelectPage: ((Int) -> Void)?
+    /// Supplies a page that was left `nil`.
+    var makePage: ((Int) -> NSView)?
 
     var selectedPage: Int { strip.selectedIndex }
 
-    init(_ pages: [(symbol: String, title: String, view: NSView)]) {
+    init(_ pages: [(symbol: String, title: String, view: NSView?)]) {
         self.pages = pages.map(\.view)
         strip = SidebarTabStrip(pages.map { ($0.symbol, $0.title) })
         let content = FlippedView()
@@ -47,7 +50,7 @@ final class SidebarContainerView: NSView {
                 holder.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             ])
             holders.append(holder)
-            UI.pin(page, to: holder)
+            if let page { UI.pin(page, to: holder) }
         }
 
         glass.autoresizingMask = [.width, .height]
@@ -59,12 +62,15 @@ final class SidebarContainerView: NSView {
 
     /// Replaces a page's view, e.g. when another document comes to the front.
     func setPage(_ view: NSView, at index: Int) {
-        pages[index].removeFromSuperview()
+        pages[index]?.removeFromSuperview()
         pages[index] = view
         UI.pin(view, to: holders[index])
     }
 
     private func showPage(_ selected: Int) {
+        if pages[selected] == nil, let view = makePage?(selected) {
+            setPage(view, at: selected)
+        }
         for (index, holder) in holders.enumerated() {
             holder.isHidden = index != selected
         }

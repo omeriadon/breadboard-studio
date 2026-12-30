@@ -67,7 +67,13 @@ public final class StudioViewModel: ObservableObject {
         didSet { updateSimulationTimer() }
     }
     @Published public var simulationSpeed: Double = 1.0
-    @Published public var currentFileURL: URL?
+    @Published public var currentFileURL: URL? {
+        // Reassigned on every open, save, rename and move, so the tracker is always current.
+        didSet { fileTracker = currentFileURL.map { DocumentFileTracker(url: $0) } }
+    }
+    private(set) var fileTracker: DocumentFileTracker?
+    /// An unsaved circuit that was given a name is no longer a disposable blank.
+    var isRenamed = false
     @Published public var hasUnsavedChanges: Bool = false
     // Not published: these change on every mouse move and only the status bar shows them.
     public var hoveredStatus: String? {
@@ -913,13 +919,15 @@ public final class StudioViewModel: ObservableObject {
     public var canRevert: Bool { currentFileURL != nil && hasUnsavedChanges }
 
     public func revertToSaved() {
-        guard canRevert, let url = currentFileURL else { return }
+        guard canRevert, syncFileLocation() != nil else { return }
         let alert = NSAlert()
         alert.messageText = "Revert to the saved version of “\(document.title)”?"
         alert.informativeText = "Your unsaved changes will be lost."
         alert.addButton(withTitle: "Revert").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
+        // Looked up after the alert, in case the file moved while it was up.
+        guard let url = syncFileLocation() else { return }
         do {
             replaceDocument(try CircuitDocument.decodeJSON(Data(contentsOf: url)), url: url)
             showToast("Reverted to saved")
@@ -1382,6 +1390,7 @@ public final class StudioViewModel: ObservableObject {
         document = newDocument
         savedDocument = isSaved ? newDocument : nil
         currentFileURL = url
+        isRenamed = false
         hasUnsavedChanges = !isSaved
         selection.clear()
         clearProbes()
@@ -1422,12 +1431,21 @@ public final class StudioViewModel: ObservableObject {
 
     // MARK: - Native File I/O & Export
 
+    /// Renames the circuit everywhere it is remembered, without making it look edited.
+    func retitle(_ title: String) {
+        guard document.title != title else { return }
+        savedDocument?.title = title
+        pendingUndoSnapshot?.title = title
+        history.retitle(title)
+        document.title = title
+    }
+
     /// `false` after "Don't Save", when the edits are being thrown away.
     var matchesSavedFile: Bool { document == savedDocument }
 
     /// A blank circuit nobody has touched, which an opened file may replace.
     var isUntouched: Bool {
-        currentFileURL == nil && !hasUnsavedChanges && !history.canUndo
+        currentFileURL == nil && !isRenamed && !hasUnsavedChanges && !history.canUndo
             && document.components.isEmpty && document.breadboards.isEmpty
             && document.wires.isEmpty && document.labels.isEmpty && document.netLabels.isEmpty
     }
@@ -1533,7 +1551,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func saveDocument() {
-        if let url = currentFileURL {
+        if let url = syncFileLocation() {
             writeDocument(to: url)
         } else {
             saveDocumentAs()
@@ -1541,6 +1559,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func saveDocumentAs() {
+        syncFileLocation()
         let panel = NSSavePanel()
         panel.title = "Save Circuit Document"
         panel.allowedContentTypes = [.breadboard]
@@ -1550,7 +1569,7 @@ public final class StudioViewModel: ObservableObject {
         writeDocument(to: url)
     }
 
-    private func writeDocument(to url: URL) {
+    func writeDocument(to url: URL) {
         do {
             let started = CFAbsoluteTimeGetCurrent()
             let data = try document.encodeJSON()
@@ -1673,13 +1692,13 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
-    private func sanitizedFilename(_ raw: String) -> String {
+    func sanitizedFilename(_ raw: String) -> String {
         let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|")
         let cleaned = raw.components(separatedBy: invalid).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return cleaned.isEmpty ? "Circuit" : cleaned
     }
 
-    private func presentError(title: String, message: String) {
+    func presentError(title: String, message: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = title

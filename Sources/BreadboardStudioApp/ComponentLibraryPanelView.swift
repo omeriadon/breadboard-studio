@@ -14,14 +14,40 @@ private enum LibraryItem {
     }
 }
 
+private extension LibraryItem {
+    @MainActor
+    func place(in viewModel: StudioViewModel) {
+        switch self {
+        case .breadboard(let kind):
+            viewModel.addBreadboard(kind: kind)
+        case .component(let descriptor):
+            viewModel.addComponent(typeID: descriptor.typeID)
+        }
+    }
+}
+
+/// One table row of the library.
+private enum RowItem {
+    case spacer(CGFloat)
+    case sectionHeader(id: String, title: String, count: Int, expanded: Bool, divided: Bool)
+    case item(LibraryItem)
+    case customBoardButton
+    case note(String)
+
+    var placeable: LibraryItem? {
+        if case .item(let item) = self { item } else { nil }
+    }
+}
+
 /// The floating component library: search, collapsible categories, click or drag to place.
 @MainActor
-final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
+final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let viewModel: StudioViewModel
     private let search = NSSearchField()
     private let countLabel = UI.label("", size: 10, weight: .semibold, color: .secondaryLabelColor, mono: true)
     private let headerIcon = UI.image("cpu", size: 13, color: .labelColor)
-    private let list = UI.stack([], .vertical, spacing: 1, insets: NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8))
+    private let table = LibraryTableView()
+    private var rows: [RowItem] = []
     private var templatesButton: ActionButton!
     private var collapsed: Set<String> = []
     private var builtKey = ""
@@ -52,7 +78,28 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         let footer = UI.column([templatesButton],
                                insets: NSEdgeInsets(top: StudioMetrics.spaceMD, left: StudioMetrics.panelHorizontal,
                                                     bottom: StudioMetrics.panelVertical, right: StudioMetrics.panelHorizontal))
-        let scroll = UI.scroll(list)
+        let column = NSTableColumn(identifier: .init("library"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.style = .plain
+        table.backgroundColor = .clear
+        table.selectionHighlightStyle = .none
+        table.intercellSpacing = .zero
+        table.usesAutomaticRowHeights = false
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.refusesFirstResponder = true
+        table.dataSource = self
+        table.delegate = self
+        table.onWidthChange = { [weak self] in self?.noteWrappedRowHeights() }
+        table.setAccessibilityLabel("Component list")
+
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
 
         UI.pin(UI.column([top, UI.divider(), scroll, UI.divider(), footer], spacing: 0), to: self)
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
@@ -70,8 +117,8 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         // Return places the first match.
         guard selector == #selector(NSResponder.insertNewline(_:)), !query.isEmpty,
-              let first = list.arrangedSubviews.lazy.compactMap({ $0 as? LibraryRowView }).first else { return false }
-        first.place()
+              let first = rows.lazy.compactMap(\.placeable).first else { return false }
+        first.place(in: viewModel)
         return true
     }
 
@@ -95,7 +142,7 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
     }
 
     private func rebuild(custom: [ComponentDescriptor]) {
-        list.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        rows = []
         let query = query
 
         func matches(_ fields: [String]) -> Bool {
@@ -130,14 +177,7 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         }
         section("breadboards", "Breadboards", boards.map { .breadboard($0) })
         if !boards.isEmpty, !query.isEmpty || !collapsed.contains("breadboards") {
-            let custom = ActionButton("Custom Breadboard…", symbol: "plus") { [weak viewModel] in
-                viewModel?.showCustomBreadboardSheet = true
-            }
-            custom.controlSize = .small
-            custom.bezelColor = nil
-            custom.contentTintColor = .labelColor
-            let holder = UI.column([custom], insets: NSEdgeInsets(top: StudioMetrics.spaceXS, left: StudioMetrics.spaceXS, bottom: StudioMetrics.spaceXS, right: StudioMetrics.spaceXS))
-            add(holder)
+            rows.append(.customBoardButton)
         }
 
         for category in categories {
@@ -151,14 +191,14 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         section("custom_ics", "Custom ICs", ics.map { .component($0) },
                 emptyNote: query.isEmpty ? "Select parts and choose “Package as Custom IC…” to build reusable chips." : nil)
 
-        if list.arrangedSubviews.isEmpty {
-            add(UI.wrapping("No parts match “\(search.stringValue)”.", size: 11))
+        if rows.isEmpty {
+            rows.append(.note("No parts match “\(search.stringValue)”."))
         }
-    }
 
-    private func add(_ view: NSView) {
-        list.addArrangedSubview(view)
-        UI.fill(view, in: list)
+        // The list's 8pt padding; every row already ends in the 1pt row gap.
+        rows.insert(.spacer(Self.listInset), at: 0)
+        rows.append(.spacer(Self.listInset - Self.rowGap))
+        table.reloadData()
     }
 
     private func section(
@@ -170,21 +210,190 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         guard !items.isEmpty || emptyNote != nil else { return }
         // Searching always shows the matches.
         let expanded = !query.isEmpty || !collapsed.contains(id)
-        let divided = !list.arrangedSubviews.isEmpty
-        add(SectionHeaderView(title: title, count: items.count, expanded: expanded, divided: divided) { [weak self] in
-            guard let self else { return }
-            if collapsed.remove(id) == nil { collapsed.insert(id) }
-            update()
-        })
+        rows.append(.sectionHeader(id: id, title: title, count: items.count, expanded: expanded, divided: !rows.isEmpty))
         guard expanded else { return }
         if items.isEmpty, let emptyNote {
-            add(UI.wrapping(emptyNote, size: 11))
+            rows.append(.note(emptyNote))
         }
-        for item in items {
-            add(LibraryRowView(item: item, viewModel: viewModel) { [weak self] in
+        rows.append(contentsOf: items.map { .item($0) })
+    }
+
+    private func toggleSection(_ id: String) {
+        if collapsed.remove(id) == nil { collapsed.insert(id) }
+        update()
+    }
+
+    // MARK: - Table
+
+    private static let listInset: CGFloat = 8
+    private static let rowGap: CGFloat = 1
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        let height: CGFloat
+        switch rows[row] {
+        case .spacer(let space):
+            return space
+        case .sectionHeader(_, _, _, _, let divided):
+            height = SectionHeaderView.height(divided: divided)
+        case .item:
+            height = LibraryRowView.height
+        case .customBoardButton:
+            height = ButtonCell.height
+        case .note(let text):
+            height = NoteCell.height(of: text, width: tableView.bounds.width - Self.listInset * 2)
+        }
+        return height + Self.rowGap
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        switch rows[row] {
+        case .spacer:
+            return nil
+        case .sectionHeader(let id, let title, let count, let expanded, let divided):
+            let cell = reusedCell("header") { LibraryCell(content: SectionHeaderView()) }
+            cell.content.configure(title: title, count: count, expanded: expanded, divided: divided) { [weak self] in
+                self?.toggleSection(id)
+            }
+            return cell
+        case .item(let item):
+            let cell = reusedCell("item") { LibraryCell(content: LibraryRowView()) }
+            cell.content.configure(item: item, viewModel: viewModel) { [weak self] in
                 self?.update()
-            })
+            }
+            return cell
+        case .customBoardButton:
+            return reusedCell("customBoard") { [weak viewModel] in
+                ButtonCell { viewModel?.showCustomBreadboardSheet = true }
+            }
+        case .note(let text):
+            let cell = reusedCell("note") { NoteCell() }
+            cell.text = text
+            return cell
         }
+    }
+
+    private func reusedCell<Cell: NSTableCellView>(_ identifier: String, make: () -> Cell) -> Cell {
+        let id = NSUserInterfaceItemIdentifier(identifier)
+        if let cell = table.makeView(withIdentifier: id, owner: nil) as? Cell { return cell }
+        let cell = make()
+        cell.identifier = id
+        return cell
+    }
+
+    /// Notes wrap, so their height follows the sidebar's width.
+    private func noteWrappedRowHeights() {
+        let wrapped = IndexSet(rows.indices.filter { if case .note = rows[$0] { true } else { false } })
+        if !wrapped.isEmpty { table.noteHeightOfRows(withIndexesChanged: wrapped) }
+    }
+}
+
+// MARK: - Cells
+
+private final class LibraryTableView: NSTableView {
+    var onWidthChange: (() -> Void)?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        if changed {
+            sizeLastColumnToFit()
+            onWidthChange?()
+        }
+    }
+
+    /// Lets clicks and drags reach the row views and their buttons directly.
+    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool { true }
+}
+
+/// A cell that lays its subviews out by hand, inside the list's side padding and above the row gap.
+private class PaddedCell: NSTableCellView {
+    override var isFlipped: Bool { true }
+
+    var contentBounds: NSRect {
+        NSRect(x: 8, y: 0, width: max(0, bounds.width - 16), height: max(0, bounds.height - 1))
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+}
+
+private final class LibraryCell<Content: NSView>: PaddedCell {
+    let content: Content
+
+    init(content: Content) {
+        self.content = content
+        super.init(frame: .zero)
+        addSubview(content)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layout() {
+        super.layout()
+        content.frame = contentBounds
+    }
+}
+
+private final class ButtonCell: PaddedCell {
+    private let button: ActionButton
+
+    private static func makeButton(_ handler: @escaping () -> Void) -> ActionButton {
+        let button = ActionButton("Custom Breadboard…", symbol: "plus", handler: handler)
+        button.controlSize = .small
+        button.bezelColor = nil
+        button.contentTintColor = .labelColor
+        return button
+    }
+
+    static let height: CGFloat = makeButton {}.intrinsicContentSize.height + StudioMetrics.spaceXS * 2
+
+    init(handler: @escaping () -> Void) {
+        button = Self.makeButton(handler)
+        super.init(frame: .zero)
+        addSubview(button)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layout() {
+        super.layout()
+        button.frame = button.frame(forAlignmentRect: contentBounds.insetBy(dx: StudioMetrics.spaceXS, dy: StudioMetrics.spaceXS))
+    }
+}
+
+private final class NoteCell: PaddedCell {
+    private let label = UI.wrapping("", size: 11)
+    private static let measure = UI.wrapping("", size: 11)
+
+    var text = "" {
+        didSet {
+            label.stringValue = text
+            needsLayout = true
+        }
+    }
+
+    static func height(of text: String, width: CGFloat) -> CGFloat {
+        measure.stringValue = text
+        let bounds = NSRect(x: 0, y: 0, width: max(40, width + 4), height: .greatestFiniteMagnitude)
+        return ceil(measure.cell?.cellSize(forBounds: bounds).height ?? 0)
+    }
+
+    init() {
+        super.init(frame: .zero)
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layout() {
+        super.layout()
+        label.frame = label.frame(forAlignmentRect: contentBounds)
     }
 }
 
@@ -236,41 +445,78 @@ class HoverRowView: FlippedView {
 }
 
 private final class SectionHeaderView: HoverRowView {
-    init(title: String, count: Int, expanded: Bool, divided: Bool, toggle: @escaping () -> Void) {
+    private let divider = UI.divider()
+    private let chevron = NSImageView()
+    private let titleLabel = SectionHeaderView.makeTitle()
+    private let countLabel = SectionHeaderView.makeCount()
+    private var isDivided = false
+
+    private static func makeTitle() -> NSTextField {
+        UI.label("", size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor)
+    }
+
+    private static func makeCount() -> NSTextField {
+        UI.label("", size: StudioMetrics.captionSize, color: .tertiaryLabelColor, mono: true)
+    }
+
+    private static let lineHeight = max(makeTitle().intrinsicContentSize.height, makeCount().intrinsicContentSize.height)
+
+    /// 4pt above the text (or 7 + hairline + 7 when divided) and 5pt below.
+    static func height(divided: Bool) -> CGFloat {
+        (divided ? 15 : 4) + lineHeight + 5
+    }
+
+    init() {
         super.init(frame: .zero)
-        onClick = toggle
-        let chevron = UI.image(expanded ? "chevron.down" : "chevron.right", size: 8, weight: .bold)
-        chevron.widthAnchor.constraint(equalToConstant: 10).isActive = true
-        let row = UI.stack([
-            chevron,
-            UI.label(title, size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor),
-            UI.spacer(),
-            UI.label("\(count)", size: StudioMetrics.captionSize, color: .tertiaryLabelColor, mono: true),
-        ], spacing: StudioMetrics.spaceSM)
-        let content = divided
-            ? UI.column([UI.divider(), row], spacing: 7, insets: NSEdgeInsets(top: 7, left: 0, bottom: 0, right: 0))
-            : row
-        UI.pin(content, to: self, insets: NSEdgeInsets(top: divided ? 0 : 4, left: 4, bottom: 5, right: 6))
-        setAccessibilityLabel("\(title), \(count) items, \(expanded ? "expanded" : "collapsed")")
+        chevron.contentTintColor = .secondaryLabelColor
+        for view in [divider, chevron, titleLabel, countLabel] as [NSView] {
+            addSubview(view)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func configure(title: String, count: Int, expanded: Bool, divided: Bool, toggle: @escaping () -> Void) {
+        onClick = toggle
+        isHovered = false
+        isDivided = divided
+        divider.isHidden = !divided
+        chevron.image = StudioTheme.symbol(expanded ? "chevron.down" : "chevron.right", size: 8, weight: .bold)
+        titleLabel.stringValue = title
+        countLabel.stringValue = "\(count)"
+        setAccessibilityLabel("\(title), \(count) items, \(expanded ? "expanded" : "collapsed")")
+        needsLayout = true
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let y: CGFloat = isDivided ? 15 : 4
+        let line = Self.lineHeight
+        divider.frame = divider.frame(forAlignmentRect: NSRect(x: 4, y: 7, width: max(0, bounds.width - 10), height: 1))
+        let chevronHeight = chevron.intrinsicContentSize.height
+        chevron.frame = chevron.frame(forAlignmentRect: NSRect(x: 4, y: y + ((line - chevronHeight) / 2).rounded(), width: 10, height: chevronHeight))
+        let countSize = countLabel.intrinsicContentSize
+        let countX = bounds.width - 6 - countSize.width
+        countLabel.frame = countLabel.frame(forAlignmentRect: NSRect(x: countX, y: y + ((line - countSize.height) / 2).rounded(), width: countSize.width, height: countSize.height))
+        let titleHeight = titleLabel.intrinsicContentSize.height
+        titleLabel.frame = titleLabel.frame(forAlignmentRect: NSRect(x: 20, y: y + ((line - titleHeight) / 2).rounded(), width: max(0, countX - 26), height: titleHeight))
+    }
 }
 
 /// The schematic symbol tile, redrawn when the appearance flips.
 private final class SchematicThumbnailView: NSImageView {
-    private let subject: SchematicThumbnailRenderer.Subject
+    var subject: SchematicThumbnailRenderer.Subject? {
+        didSet { refresh() }
+    }
 
-    init(subject: SchematicThumbnailRenderer.Subject) {
-        self.subject = subject
+    init() {
         super.init(frame: .zero)
         imageScaling = .scaleNone
-        translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: SchematicThumbnailRenderer.size.width),
-            heightAnchor.constraint(equalToConstant: SchematicThumbnailRenderer.size.height),
-        ])
-        refresh()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -280,7 +526,14 @@ private final class SchematicThumbnailView: NSImageView {
         refresh()
     }
 
+    /// A recycled row may have sat off-window while the appearance changed.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refresh()
+    }
+
     private func refresh() {
+        guard let subject else { return }
         let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         image = SchematicThumbnailRenderer.image(for: subject, isDark: isDark)
     }
@@ -289,10 +542,17 @@ private final class SchematicThumbnailView: NSImageView {
 /// A part or board. A click places it immediately; a drag hands it to the canvas, which
 /// draws its own to-scale preview.
 private final class LibraryRowView: HoverRowView, NSDraggingSource {
-    private let item: LibraryItem
+    /// The thumbnail plus 4pt above and below.
+    static let height = SchematicThumbnailRenderer.size.height + 8
+
+    private var item: LibraryItem?
     private weak var viewModel: StudioViewModel?
+    private var onFavoritesChanged: (() -> Void)?
+    private let thumbnail = SchematicThumbnailView()
+    private let titleLabel = UI.label("", size: 12, weight: .bold)
+    private let subtitleLabel = UI.label("", size: 10.5, color: .secondaryLabelColor)
     private let plus = UI.image("plus.circle.fill", size: 12)
-    private var starButton: ActionButton?
+    private let star = ActionButton("", symbol: nil) {}
     private var isFavorite = false
     private var downPoint: NSPoint?
     private var dragging = false
@@ -304,73 +564,99 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
         }
     }
 
-    init(item: LibraryItem, viewModel: StudioViewModel, onFavoritesChanged: (() -> Void)? = nil) {
-        self.item = item
-        self.viewModel = viewModel
+    init() {
         super.init(frame: .zero)
-
-        let title: String, subtitle: String, help: String
-        let subject: SchematicThumbnailRenderer.Subject
-        let componentTypeID: String?
-        switch item {
-        case .breadboard(let kind):
-            title = kind.shortName
-            subtitle = "\(kind.spec.holes.count) tie-points · \(kind.spec.columns) columns"
-            subject = .breadboard(kind)
-            help = kind.displayName
-            componentTypeID = nil
-        case .component(let descriptor):
-            title = descriptor.displayName
-            subtitle = Self.hint(for: descriptor)
-            subject = .component(typeID: descriptor.typeID, kind: descriptor.symbolKind)
-            help = "\(descriptor.displayName) — \(descriptor.summary)"
-            componentTypeID = descriptor.typeID
-        }
-
-        let titleLabel = UI.label(title, size: 12, weight: .bold)
-        let subtitleLabel = UI.label(subtitle, size: 10.5, color: .secondaryLabelColor)
-        for label in [titleLabel, subtitleLabel] {
-            label.lineBreakMode = .byTruncatingTail
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        let text = UI.stack([titleLabel, subtitleLabel], .vertical, spacing: 1)
-        text.setContentHuggingPriority(.init(1), for: .horizontal)
-        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
         plus.contentTintColor = .secondaryLabelColor
         plus.alphaValue = 0
-        let thumbnail = SchematicThumbnailView(subject: subject)
-
-        var rowViews: [NSView] = [thumbnail, text]
-        if let typeID = componentTypeID {
-            isFavorite = viewModel.isFavoriteComponent(typeID)
-            let star = ActionButton("", symbol: nil) { [weak self, weak viewModel] in
-                guard let self, let viewModel else { return }
-                self.isFavorite = viewModel.toggleFavoriteComponent(typeID)
-                self.updateStarAppearance()
-                onFavoritesChanged?()
-            }
-            star.isBordered = false
-            star.imagePosition = .imageOnly
-            star.setButtonType(.momentaryChange)
-            star.translatesAutoresizingMaskIntoConstraints = false
-            star.widthAnchor.constraint(equalToConstant: 18).isActive = true
-            star.heightAnchor.constraint(equalToConstant: 18).isActive = true
-            starButton = star
-            updateStarAppearance()
-            rowViews.append(star)
+        star.isBordered = false
+        star.imagePosition = .imageOnly
+        star.setButtonType(.momentaryChange)
+        star.handler = { [weak self] in self?.toggleFavorite() }
+        for view in [thumbnail, titleLabel, subtitleLabel, star, plus] as [NSView] {
+            addSubview(view)
         }
-        rowViews.append(plus)
-
-        UI.pin(UI.stack(rowViews, spacing: 6), to: self, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 6))
-
-        toolTip = "\(help)\nClick or drag onto the canvas."
-        setAccessibilityLabel("Add \(title)")
         onClick = { [weak self] in self?.place() }
     }
 
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func configure(item: LibraryItem, viewModel: StudioViewModel, onFavoritesChanged: @escaping () -> Void) {
+        self.item = item
+        self.viewModel = viewModel
+        self.onFavoritesChanged = onFavoritesChanged
+        downPoint = nil
+        dragging = false
+
+        let title: String, subtitle: String, help: String
+        switch item {
+        case .breadboard(let kind):
+            title = kind.shortName
+            subtitle = Self.hint(for: kind)
+            thumbnail.subject = .breadboard(kind)
+            help = kind.displayName
+        case .component(let descriptor):
+            title = descriptor.displayName
+            subtitle = Self.hint(for: descriptor)
+            thumbnail.subject = .component(typeID: descriptor.typeID, kind: descriptor.symbolKind)
+            help = "\(descriptor.displayName) — \(descriptor.summary)"
+        }
+        titleLabel.stringValue = title
+        subtitleLabel.stringValue = subtitle
+
+        if case .component(let descriptor) = item {
+            isFavorite = viewModel.isFavoriteComponent(descriptor.typeID)
+            star.isHidden = false
+        } else {
+            isFavorite = false
+            star.isHidden = true
+        }
+        // Also resets the plus and the star.
+        isHovered = false
+
+        toolTip = "\(help)\nClick or drag onto the canvas."
+        setAccessibilityLabel("Add \(title)")
+        needsLayout = true
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let size = SchematicThumbnailRenderer.size
+        thumbnail.frame = NSRect(x: 4, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+
+        var trailing = bounds.width - 6
+        let plusSize = plus.intrinsicContentSize
+        trailing -= plusSize.width
+        plus.frame = plus.frame(forAlignmentRect: NSRect(x: trailing, y: ((bounds.height - plusSize.height) / 2).rounded(), width: plusSize.width, height: plusSize.height))
+        trailing -= 6
+        if !star.isHidden {
+            trailing -= 18
+            star.frame = star.frame(forAlignmentRect: NSRect(x: trailing, y: ((bounds.height - 18) / 2).rounded(), width: 18, height: 18))
+            trailing -= 6
+        }
+
+        let x = 4 + size.width + 6
+        let width = max(0, trailing - x)
+        let titleHeight = titleLabel.intrinsicContentSize.height
+        let subtitleHeight = subtitleLabel.intrinsicContentSize.height
+        let top = (bounds.height - titleHeight - 1 - subtitleHeight) / 2
+        titleLabel.frame = titleLabel.frame(forAlignmentRect: NSRect(x: x, y: top, width: width, height: titleHeight))
+        subtitleLabel.frame = subtitleLabel.frame(forAlignmentRect: NSRect(x: x, y: top + titleHeight + 1, width: width, height: subtitleHeight))
+    }
+
+    private func toggleFavorite() {
+        guard case .component(let descriptor) = item, let viewModel else { return }
+        isFavorite = viewModel.toggleFavoriteComponent(descriptor.typeID)
+        updateStarAppearance()
+        onFavoritesChanged?()
+    }
+
     private func updateStarAppearance() {
-        guard let star = starButton else { return }
+        guard !star.isHidden else { return }
         let symbolName = isFavorite ? "star.fill" : "star"
         let label = isFavorite ? "Remove from Favorites" : "Add to Favorites"
         star.image = StudioTheme.symbol(symbolName, size: 11, weight: .medium, description: label)
@@ -380,7 +666,14 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
         star.setAccessibilityLabel(label)
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    private static var boardHints: [BreadboardKind: String] = [:]
+
+    private static func hint(for kind: BreadboardKind) -> String {
+        if let cached = boardHints[kind] { return cached }
+        let hint = "\(kind.spec.holes.count) tie-points · \(kind.spec.columns) columns"
+        boardHints[kind] = hint
+        return hint
+    }
 
     /// The default value where a part has one that identifies it, else the first clause of its summary.
     private static func hint(for descriptor: ComponentDescriptor) -> String {
@@ -397,13 +690,9 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
         return summary.trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
-    func place() {
-        switch item {
-        case .breadboard(let kind):
-            viewModel?.addBreadboard(kind: kind)
-        case .component(let descriptor):
-            viewModel?.addComponent(typeID: descriptor.typeID)
-        }
+    private func place() {
+        guard let viewModel else { return }
+        item?.place(in: viewModel)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -416,7 +705,7 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard !dragging, let downPoint,
+        guard !dragging, let downPoint, let item,
               hypot(event.locationInWindow.x - downPoint.x, event.locationInWindow.y - downPoint.y) > 4 else { return }
         dragging = true
         let pasteboard = NSPasteboardItem()
