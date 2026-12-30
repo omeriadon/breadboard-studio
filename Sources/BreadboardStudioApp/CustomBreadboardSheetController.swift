@@ -1,4 +1,5 @@
 import AppKit
+import CircuitCanvas
 import CircuitCore
 
 /// Builds a breadboard to a chosen size.
@@ -14,6 +15,7 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
     private var finish: String
     private let count = UI.label("", size: 12, weight: .semibold, digits: true)
     private var create: ActionButton!
+    private let preview = BreadboardPreviewView()
 
     private static let columnRange = 5...100
 
@@ -21,7 +23,7 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
         self.viewModel = viewModel
         name = NSTextField(string: viewModel.document.nextBreadboardLabel())
         finish = viewModel.settings.breadboardFinish
-        super.init(size: NSSize(width: 420, height: 390))
+        super.init(size: NSSize(width: 520, height: 550))
         build()
         validate()
         window?.initialFirstResponder = columns
@@ -48,7 +50,11 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
         }
         let finishes = ChoicePopUp(StudioSettings.finishes, selected: finish, title: { $0 }) { [weak self] in
             self?.finish = $0
+            self?.validate()
         }
+        preview.translatesAutoresizingMaskIntoConstraints = false
+        preview.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        preview.widthAnchor.constraint(equalToConstant: 480).isActive = true
 
         let form = NSGridView(views: [
             [UI.label("Label", size: 12, weight: .medium), name],
@@ -68,7 +74,7 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
 
         install(UI.column([
             UI.label("Custom Size Breadboard", size: 16, weight: .bold),
-            UI.divider(), form, count, UI.divider(),
+            UI.divider(), preview, form, count, UI.divider(),
             UI.stack([UI.spacer(), cancel, create]),
         ], spacing: 14, insets: NSEdgeInsets(top: 18, left: 20, bottom: 16, right: 20)))
     }
@@ -100,11 +106,14 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
 
     private func validate() {
         guard let chosenColumns else {
+            // Keep showing the last valid board while the field is being retyped.
             count.stringValue = "Enter between 5 and 100 columns."
             create.isEnabled = false
             return
         }
-        let points = topRails || bottomRails || strips ? board(columns: chosenColumns).spec.holes.count : 0
+        let candidate = topRails || bottomRails || strips ? board(columns: chosenColumns) : nil
+        preview.board = candidate
+        let points = candidate?.spec.holes.count ?? 0
         count.stringValue = points > 0 ? "\(points) tie-points" : "Choose at least one rail or strip."
         create.isEnabled = points > 0
     }
@@ -113,5 +122,61 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
         guard let chosenColumns else { return }
         viewModel.addBreadboard(board(columns: chosenColumns))
         dismiss()
+    }
+}
+
+/// Live picture of the board being configured, drawn by the canvas renderer and scaled to fit.
+private final class BreadboardPreviewView: NSView {
+    var board: BreadboardInstance? {
+        didSet {
+            needsDisplay = true
+            setAccessibilityValue(board.map { "\($0.spec.columns) columns, \($0.colorTheme)" } ?? "Empty")
+        }
+    }
+
+    override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel("Breadboard preview")
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let board, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let settings = StudioSettings.shared
+        let theme = CanvasTheme.current(
+            for: effectiveAppearance,
+            override: settings.canvasOverride,
+            accentHex: settings.accentHex,
+            themePreset: settings.themePreset
+        )
+        let size = board.spec.gridSize
+        let width = CGFloat(size.width) * ComponentRenderer.pitch
+        let height = CGFloat(size.height) * ComponentRenderer.pitch
+        // Room for the board's drop shadow.
+        let area = bounds.insetBy(dx: 8, dy: 8)
+        let scale = min(area.width / width, area.height / height, 1)
+
+        ctx.saveGState()
+        ctx.translateBy(x: area.midX - width * scale / 2, y: area.midY - height * scale / 2)
+        ctx.scaleBy(x: scale, y: scale)
+        ComponentRenderer.drawBreadboard(
+            board,
+            in: ctx,
+            theme: theme,
+            isSelected: false,
+            isSimulating: false,
+            renderStyle: settings.renderStyle
+        )
+        ctx.restoreGState()
     }
 }

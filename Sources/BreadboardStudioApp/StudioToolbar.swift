@@ -143,7 +143,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             simulate.label = title
             simulate.image = StudioTheme.symbol(simulating ? "pencil" : "play.fill", size: 14, description: title)
             simulate.toolTip = simulating ? "Back to Edit (⌘P)" : "Simulate (⌘P)"
-            highlight(.simulate, true)
+            highlight(.simulate, true, symbol: simulating ? "pencil" : "play.fill")
         }
         if let render = items[.renderStyle] {
             let style = settings.renderStyle
@@ -154,15 +154,21 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             render.toolTip = "Render Style: \(style.displayName) (click to switch)"
         }
 
-        highlight(.multimeter, viewModel.showMultimeter)
-        highlight(.scope, viewModel.showOscilloscopeDrawer)
+        highlight(.multimeter, viewModel.showMultimeter, symbol: StudioTheme.multimeterSymbol)
+        highlight(.scope, viewModel.showOscilloscopeDrawer, symbol: StudioTheme.oscilloscopeSymbol)
         (items[.zoom] as? NSMenuToolbarItem)?.title = "\(viewModel.canvasController.zoomPercentage)%"
     }
 
-    private func highlight(_ identifier: NSToolbarItem.Identifier, _ on: Bool) {
+    private func highlight(_ identifier: NSToolbarItem.Identifier, _ on: Bool, symbol: String) {
         guard let item = items[identifier] else { return }
-        item.style = on ? .prominent : .plain
-        item.backgroundTintColor = on ? settings.accentColor : nil
+        if #available(macOS 26.0, *) {
+            item.style = on ? .prominent : .plain
+            item.backgroundTintColor = on ? settings.accentColor : nil
+        } else {
+            // No prominent toolbar items before macOS 26, so the glyph itself takes the accent.
+            let image = StudioTheme.symbol(symbol, size: 14, description: item.label)
+            item.image = on ? image.tinted(settings.accentColor) : image
+        }
     }
 
     // MARK: - Menus
@@ -274,7 +280,7 @@ final class ToolRailView: NSView {
             button.contentTintColor = active ? .white : .labelColor
             button.setAccessibilityValue(active ? "Selected" : "")
             switch tool {
-            case .select: button.toolTip = settings.autoWireOnNodeClick ? "Select / Auto-Wire (V)" : "Select (V)"
+            case .select: button.toolTip = "Select (V)"
             case .wire: button.toolTip = "Wire Only (W)"
             case .pan: button.toolTip = "Pan (H)"
             }
@@ -284,5 +290,19 @@ final class ToolRailView: NSView {
     @objc private func pickTool(_ sender: NSButton) {
         viewModel.tool = buttons[sender.tag].tool
         update()
+    }
+}
+
+private extension NSImage {
+    /// A non-template copy of a template image, filled with `color`.
+    func tinted(_ color: NSColor) -> NSImage {
+        let image = NSImage(size: size, flipped: false) { [self] rect in
+            draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        image.accessibilityDescription = accessibilityDescription
+        return image
     }
 }

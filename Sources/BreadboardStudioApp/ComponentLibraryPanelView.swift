@@ -20,8 +20,8 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
     private let viewModel: StudioViewModel
     private let search = NSSearchField()
     private let countLabel = UI.label("", size: 10, weight: .semibold, color: .secondaryLabelColor, mono: true)
-    private let headerIcon = UI.image("cpu.fill", size: 13)
-    private let list = UI.stack([], .vertical, spacing: 2, insets: NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8))
+    private let headerIcon = UI.image("cpu", size: 13, color: .labelColor)
+    private let list = UI.stack([], .vertical, spacing: 1, insets: NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8))
     private var templatesButton: ActionButton!
     private var collapsed: Set<String> = []
     private var builtKey = ""
@@ -73,7 +73,6 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
 
     func update() {
         let custom = viewModel.document.subcircuits.map { $0.makeDescriptor() }
-        headerIcon.contentTintColor = StudioTheme.accent
         templatesButton.bezelColor = StudioTheme.accent
         countLabel.stringValue = "\(ComponentCatalog.shared.allDescriptors.count + custom.count)"
 
@@ -95,14 +94,13 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
         let boards = BreadboardKind.allCases.filter {
             $0 != .custom && matches([$0.displayName, $0.shortName, "breadboard", "protoboard"])
         }
-        section("breadboards", "Breadboards", StudioTheme.breadboardSymbol,
-                StudioTheme.categoryTint(.breadboards), boards.map { .breadboard($0) })
+        section("breadboards", "Breadboards", boards.map { .breadboard($0) })
         if !boards.isEmpty, !query.isEmpty || !collapsed.contains("breadboards") {
             let custom = ActionButton("Custom Breadboard…", symbol: "plus") { [weak viewModel] in
                 viewModel?.showCustomBreadboardSheet = true
             }
             custom.bezelColor = nil
-            custom.contentTintColor = StudioTheme.accent
+            custom.contentTintColor = .labelColor
             add(custom)
         }
 
@@ -110,13 +108,11 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
             let items = ComponentCatalog.shared.descriptors(in: category).filter {
                 matches([$0.displayName, $0.typeID, $0.summary, category.rawValue])
             }
-            section(category.rawValue, category.rawValue, StudioTheme.categorySymbol(category),
-                    StudioTheme.categoryTint(category), items.map { .component($0) })
+            section(category.rawValue, category.rawValue, items.map { .component($0) })
         }
 
         let ics = custom.filter { matches([$0.displayName, $0.summary, "custom"]) }
-        section("custom_ics", "Custom ICs", StudioTheme.categorySymbol(.customICs),
-                StudioTheme.categoryTint(.customICs), ics.map { .component($0) },
+        section("custom_ics", "Custom ICs", ics.map { .component($0) },
                 emptyNote: query.isEmpty ? "Select parts and choose “Package as Custom IC…” to build reusable chips." : nil)
 
         if list.arrangedSubviews.isEmpty {
@@ -132,15 +128,14 @@ final class ComponentLibraryPanelView: FlippedView, NSSearchFieldDelegate {
     private func section(
         _ id: String,
         _ title: String,
-        _ symbol: String,
-        _ tint: NSColor,
         _ items: [LibraryItem],
         emptyNote: String? = nil
     ) {
         guard !items.isEmpty || emptyNote != nil else { return }
         // Searching always shows the matches.
         let expanded = !query.isEmpty || !collapsed.contains(id)
-        add(SectionHeaderView(title: title, symbol: symbol, tint: tint, count: items.count, expanded: expanded) { [weak self] in
+        let divided = !list.arrangedSubviews.isEmpty
+        add(SectionHeaderView(title: title, count: items.count, expanded: expanded, divided: divided) { [weak self] in
             guard let self else { return }
             if collapsed.remove(id) == nil { collapsed.insert(id) }
             update()
@@ -203,24 +198,54 @@ class HoverRowView: FlippedView {
 }
 
 private final class SectionHeaderView: HoverRowView {
-    init(title: String, symbol: String, tint: NSColor, count: Int, expanded: Bool, toggle: @escaping () -> Void) {
+    init(title: String, count: Int, expanded: Bool, divided: Bool, toggle: @escaping () -> Void) {
         super.init(frame: .zero)
         onClick = toggle
         let chevron = UI.image(expanded ? "chevron.down" : "chevron.right", size: 8, weight: .bold)
         chevron.widthAnchor.constraint(equalToConstant: 10).isActive = true
-        let icon = UI.image(symbol, size: 11, color: tint, weight: .semibold)
-        icon.widthAnchor.constraint(equalToConstant: 16).isActive = true
         let row = UI.stack([
-            chevron, icon,
-            UI.label(title.uppercased(), size: 10.5, weight: .semibold, color: .secondaryLabelColor),
+            chevron,
+            UI.label(title, size: 11, weight: .semibold, color: .secondaryLabelColor),
             UI.spacer(),
             UI.label("\(count)", size: 10, color: .tertiaryLabelColor, mono: true),
         ], spacing: 6)
-        UI.pin(row, to: self, insets: NSEdgeInsets(top: 6, left: 6, bottom: 4, right: 6))
+        let content = divided
+            ? UI.column([UI.divider(), row], spacing: 7, insets: NSEdgeInsets(top: 7, left: 0, bottom: 0, right: 0))
+            : row
+        UI.pin(content, to: self, insets: NSEdgeInsets(top: divided ? 0 : 4, left: 4, bottom: 5, right: 6))
         setAccessibilityLabel("\(title), \(count) items, \(expanded ? "expanded" : "collapsed")")
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+}
+
+/// The schematic symbol tile, redrawn when the appearance flips.
+private final class SchematicThumbnailView: NSImageView {
+    private let subject: SchematicThumbnailRenderer.Subject
+
+    init(subject: SchematicThumbnailRenderer.Subject) {
+        self.subject = subject
+        super.init(frame: .zero)
+        imageScaling = .scaleNone
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: SchematicThumbnailRenderer.size.width),
+            heightAnchor.constraint(equalToConstant: SchematicThumbnailRenderer.size.height),
+        ])
+        refresh()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refresh()
+    }
+
+    private func refresh() {
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        image = SchematicThumbnailRenderer.image(for: subject, isDark: isDark)
+    }
 }
 
 /// A part or board. A click places it immediately; a drag hands it to the canvas, which
@@ -241,43 +266,35 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
         self.viewModel = viewModel
         super.init(frame: .zero)
 
-        let title: String, subtitle: String, symbol: String, tint: NSColor, help: String
+        let title: String, subtitle: String, help: String
+        let subject: SchematicThumbnailRenderer.Subject
         switch item {
         case .breadboard(let kind):
             title = kind.shortName
-            subtitle = "\(kind.spec.holes.count) tie-points • \(kind.spec.columns) cols"
-            symbol = StudioTheme.breadboardSymbol
-            tint = StudioTheme.categoryTint(.breadboards)
+            subtitle = "\(kind.spec.holes.count) tie-points · \(kind.spec.columns) columns"
+            subject = .breadboard(kind)
             help = kind.displayName
         case .component(let descriptor):
             title = descriptor.displayName
-            subtitle = descriptor.summary
-            symbol = StudioTheme.symbolName(for: descriptor.symbolKind)
-            tint = StudioTheme.tint(for: descriptor)
+            subtitle = Self.hint(for: descriptor)
+            subject = .component(typeID: descriptor.typeID, kind: descriptor.symbolKind)
             help = "\(descriptor.displayName) — \(descriptor.summary)"
         }
 
-        let badge = BoxView(fill: tint.withAlphaComponent(0.16))
-        let icon = UI.image(symbol, size: 12, color: tint, weight: .semibold)
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        badge.addSubview(icon)
-        badge.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            badge.widthAnchor.constraint(equalToConstant: 28),
-            badge.heightAnchor.constraint(equalToConstant: 28),
-            icon.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
-            icon.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
-        ])
-
-        let text = UI.stack([
-            UI.label(title, size: 12, weight: .medium),
-            UI.label(subtitle, size: 10, color: .secondaryLabelColor),
-        ], .vertical, spacing: 1)
+        let titleLabel = UI.label(title, size: 12, weight: .bold)
+        let subtitleLabel = UI.label(subtitle, size: 10.5, color: .secondaryLabelColor)
+        for label in [titleLabel, subtitleLabel] {
+            label.lineBreakMode = .byTruncatingTail
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        let text = UI.stack([titleLabel, subtitleLabel], .vertical, spacing: 1)
         text.setContentHuggingPriority(.init(1), for: .horizontal)
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        plus.contentTintColor = StudioTheme.accent
+        plus.contentTintColor = .secondaryLabelColor
         plus.alphaValue = 0
-        UI.pin(UI.stack([badge, text, plus], spacing: 9), to: self, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
+        let thumbnail = SchematicThumbnailView(subject: subject)
+        UI.pin(UI.stack([thumbnail, text, plus], spacing: 9), to: self, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 6))
 
         toolTip = "\(help)\nClick or drag onto the canvas."
         setAccessibilityLabel("Add \(title)")
@@ -285,6 +302,21 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The default value where a part has one that identifies it, else the first clause of its summary.
+    private static func hint(for descriptor: ComponentDescriptor) -> String {
+        let valueKeys = ["resistance": "Ω", "capacitance": "F", "inductance": "H", "voltage": "V"]
+        for property in descriptor.properties {
+            if let unit = valueKeys[property.key], let value = property.defaultValue.doubleValue {
+                return EngineeringFormatter.format(value, unit: unit)
+            }
+        }
+        var summary = descriptor.summary
+        for separator in [". ", ": ", "; ", ", ", " (", " with "] {
+            if let range = summary.range(of: separator) { summary = String(summary[..<range.lowerBound]) }
+        }
+        return summary.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    }
 
     func place() {
         switch item {

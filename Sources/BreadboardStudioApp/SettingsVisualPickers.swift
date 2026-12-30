@@ -273,6 +273,9 @@ struct WireThumbnail: View {
     let color: WireColor
     let thickness: Double
 
+    /// Exaggerates the 1.5–4.5 pt stroke range (to 1–8 pt) so each step shows at thumbnail size.
+    private var previewWidth: CGFloat { max(1, 1 + (thickness - 1.5) * 7 / 3) }
+
     var body: some View {
         Canvas { context, size in
             context.background(size, Color(cgColor: theme.canvasBackground))
@@ -297,11 +300,11 @@ struct WireThumbnail: View {
             let wire = Color(cgColor: theme.color(for: color))
             context.stroke(
                 path, with: .color(wire),
-                style: StrokeStyle(lineWidth: thickness, lineCap: .round, lineJoin: .round)
+                style: StrokeStyle(lineWidth: previewWidth, lineCap: .round, lineJoin: .round)
             )
             for pin in [start, end] {
-                context.dot(pin, radius: 4.5, Color(cgColor: theme.textPrimary))
-                context.dot(pin, radius: 2.5, wire)
+                context.dot(pin, radius: max(4.5, previewWidth / 2 + 2), Color(cgColor: theme.textPrimary))
+                context.dot(pin, radius: max(2.5, previewWidth / 2), wire)
             }
         }
     }

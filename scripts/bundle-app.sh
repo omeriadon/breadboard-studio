@@ -39,7 +39,7 @@ rm -f "$ICON_PLIST"
     --app-icon BreadboardStudio \
     --accent-color AccentColor \
     --platform macosx \
-    --minimum-deployment-target 27.0 \
+    --minimum-deployment-target 14.0 \
     --output-partial-info-plist "$ICON_PLIST" \
     --errors --warnings \
     "$ROOT/Assets/BreadboardStudio.icon" \
@@ -82,7 +82,7 @@ cat > "$PLIST" <<'PLIST'
     <key>CFBundleShortVersionString</key><string>1.0.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>LSMinimumSystemVersion</key><string>27.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAccentColorName</key><string>AccentColor</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -143,7 +143,7 @@ make_appex() {
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
-    <key>LSMinimumSystemVersion</key><string>27.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionPointIdentifier</key><string>$2</string>

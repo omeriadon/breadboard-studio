@@ -1037,32 +1037,20 @@ public enum ComponentRenderer {
             drawDiode(rect: rect, isZener: true, in: ctx, theme: theme)
 
         case .led:
-            drawDiode(rect: rect, isZener: false, in: ctx, theme: theme)
             let brightness = isSimulating ? max(0, min(1, telemetry?.brightness ?? 0)) : 0
-            let arrowCol = (isSimulating && brightness > 0.05) ? ledCGColor(for: component.stringProperty("color", default: "Red")) : stroke
-            ctx.setStrokeColor(arrowCol)
-            ctx.setFillColor(arrowCol)
-            ctx.setLineWidth(1.5)
-            // Two outward photon arrows
-            let a1Start = CGPoint(x: cx - 2, y: cy - 15)
-            let a1End = CGPoint(x: cx + 7, y: cy - 25)
-            let a2Start = CGPoint(x: cx + 7, y: cy - 12)
-            let a2End = CGPoint(x: cx + 16, y: cy - 22)
-            ctx.move(to: a1Start); ctx.addLine(to: a1End)
-            ctx.move(to: a2Start); ctx.addLine(to: a2End)
-            ctx.strokePath()
-            drawArrowHead(tip: a1End, from: a1Start, size: 5.0, in: ctx)
-            drawArrowHead(tip: a2End, from: a2Start, size: 5.0, in: ctx)
-            if isSimulating && brightness > 0.05 {
-                let rgb = theme.rgbTuple(for: arrowCol)
-                ctx.setFillColor(CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: CGFloat(brightness) * 0.28))
-                ctx.fillEllipse(in: CGRect(x: cx - 22, y: cy - 22, width: 44, height: 44))
-            }
+            drawSchematicLED(colorName: component.stringProperty("color", default: "Red"), level: ledGlowLevel(brightness), rect: rect, in: ctx, theme: theme)
 
         case .rgbLed:
             let body = rect.insetBy(dx: 8, dy: 8)
+            let glow = rgbGlow(isSimulating ? telemetry?.rgbBrightness : nil)
+            let center = CGPoint(x: body.midX, y: body.midY)
+            drawLEDHalo(at: center, innerRadius: 8, outerRadius: 44 + glow.level * 22, color: glow.color, level: glow.level, in: ctx, theme: theme)
             ctx.setFillColor(theme.componentBodyFill)
             ctx.fill(body)
+            if glow.level > 0 {
+                ctx.setFillColor(glow.color.copy(alpha: 0.35 + glow.level * 0.6) ?? glow.color)
+                ctx.fill(body)
+            }
             ctx.setStrokeColor(stroke)
             ctx.setLineWidth(1.6)
             ctx.stroke(body)
@@ -1072,7 +1060,10 @@ public enum ComponentRenderer {
                 ctx.addLine(to: CGPoint(x: px, y: body.maxY))
             }
             ctx.strokePath()
-            drawText("RGB", at: CGPoint(x: body.midX, y: body.midY), font: cachedMonospacedFont(size: 8.5, weight: .bold), color: stroke, in: ctx)
+            drawLEDHotSpot(at: center, radius: 14, level: glow.level, in: ctx)
+            // Lit fills are saturated or white-hot, so dark ink keeps the lettering legible.
+            let ink = glow.level > 0 ? CGColor(red: 0.05, green: 0.05, blue: 0.07, alpha: 1) : stroke
+            drawText("RGB", at: center, font: cachedMonospacedFont(size: 8.5, weight: .bold), color: ink, in: ctx)
 
         case .sevenSegment:
             let body = rect.insetBy(dx: 8, dy: 8)
@@ -1081,7 +1072,19 @@ public enum ComponentRenderer {
             ctx.setStrokeColor(stroke)
             ctx.setLineWidth(1.6)
             ctx.stroke(body)
-            drawText("7-SEG", at: CGPoint(x: body.midX, y: body.midY), font: cachedMonospacedFont(size: 8.5, weight: .bold), color: stroke, in: ctx)
+            let levels = isSimulating ? (telemetry?.segmentBrightness ?? [:]) : [:]
+            if levels.values.contains(where: { ledGlowLevel($0) > 0 }) {
+                drawSegmentDigit(
+                    colorName: component.stringProperty("color", default: "Red"),
+                    levels: levels,
+                    center: CGPoint(x: body.midX, y: body.midY),
+                    width: 30, halfHeight: 28, thickness: 5,
+                    offColor: theme.componentBodyStroke.copy(alpha: 0.22) ?? theme.componentBodyStroke,
+                    in: ctx, theme: theme
+                )
+            } else {
+                drawText("7-SEG", at: CGPoint(x: body.midX, y: body.midY), font: cachedMonospacedFont(size: 8.5, weight: .bold), color: stroke, in: ctx)
+            }
 
         case .switchSPST:
             let x1: CGFloat = 20
@@ -1784,46 +1787,120 @@ public enum ComponentRenderer {
         }
     }
 
+    // MARK: LED light
+
+    /// Maps linear current brightness (1.0 = 20 mA) to perceived light output, so a
+    /// 1–2 mA LED is visibly dim and 10 mA already reads as fully on. Zero means off.
+    private static func ledGlowLevel(_ brightness: Double) -> CGFloat {
+        guard brightness > 0.02 else { return 0 }
+        return CGFloat(pow(min(brightness, 1), 0.45))
+    }
+
+    /// A white halo vanishes on a light canvas, and pale yellow nearly does, so use deeper tints there.
+    private static func ledHaloColor(for name: String, theme: CanvasTheme) -> CGColor {
+        if !theme.isDark {
+            switch name.lowercased() {
+            case "white":  return CGColor(red: 0.45, green: 0.66, blue: 1.00, alpha: 1)
+            case "yellow": return CGColor(red: 1.00, green: 0.72, blue: 0.00, alpha: 1)
+            default: break
+            }
+        }
+        return ledCGColor(for: name)
+    }
+
+    /// Mixed colour and glow level of an RGB LED.
+    private static func rgbGlow(_ rgb: (r: Double, g: Double, b: Double)?) -> (color: CGColor, level: CGFloat) {
+        let r = max(0, rgb?.r ?? 0), g = max(0, rgb?.g ?? 0), b = max(0, rgb?.b ?? 0)
+        let peak = max(r, g, b)
+        let level = ledGlowLevel(peak)
+        guard level > 0 else { return (CGColor(red: 0.85, green: 0.88, blue: 0.92, alpha: 1), 0) }
+        return (CGColor(red: CGFloat(r / peak), green: CGFloat(g / peak), blue: CGFloat(b / peak), alpha: 1), level)
+    }
+
+    /// Soft multi-stop radial halo around a lit emitter.
+    private static func drawLEDHalo(at center: CGPoint, innerRadius: CGFloat, outerRadius: CGFloat, color: CGColor, level: CGFloat, in ctx: CGContext, theme: CanvasTheme) {
+        guard level > 0 else { return }
+        let rgb = theme.rgbTuple(for: color)
+        let stops: [(location: CGFloat, alpha: CGFloat)] = [(0, 0.95), (0.25, 0.70), (0.50, 0.36), (0.75, 0.13), (1, 0)]
+        let colors = stops.map { CGColor(srgbRed: rgb.r, green: rgb.g, blue: rgb.b, alpha: $0.alpha * level) } as CFArray
+        guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: stops.map(\.location)) else { return }
+        ctx.saveGState()
+        // Additive-style light on dark canvases; screen would wash out to nothing on white.
+        if theme.isDark { ctx.setBlendMode(.screen) }
+        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: innerRadius, endCenter: center, endRadius: outerRadius, options: [.drawsBeforeStartLocation])
+        ctx.restoreGState()
+    }
+
+    /// White-hot centre of a lit die.
+    private static func drawLEDHotSpot(at center: CGPoint, radius: CGFloat, level: CGFloat, in ctx: CGContext) {
+        guard level > 0 else { return }
+        let colors = [
+            CGColor(srgbRed: 1, green: 1, blue: 1, alpha: level),
+            CGColor(srgbRed: 1, green: 1, blue: 1, alpha: level * 0.75),
+            CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0)
+        ] as CFArray
+        guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.35, 1]) else { return }
+        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius * (0.55 + level * 0.45), options: [])
+    }
+
+    private static func drawSchematicLED(colorName: String, level: CGFloat, rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {
+        let cy = pitch
+        let cx = rect.midX
+        let lit = level > 0
+        let color = ledCGColor(for: colorName)
+        let halo = ledHaloColor(for: colorName, theme: theme)
+        drawLEDHalo(at: CGPoint(x: cx, y: cy), innerRadius: 6, outerRadius: 30 + level * 26, color: halo, level: level, in: ctx, theme: theme)
+
+        drawDiode(rect: rect, isZener: false, in: ctx, theme: theme)
+
+        if lit {
+            ctx.move(to: CGPoint(x: cx - 12, y: cy - 11))
+            ctx.addLine(to: CGPoint(x: cx - 12, y: cy + 11))
+            ctx.addLine(to: CGPoint(x: cx + 10, y: cy))
+            ctx.closePath()
+            ctx.setFillColor(color.copy(alpha: 0.45 + level * 0.55) ?? color)
+            ctx.setStrokeColor(theme.textPrimary)
+            ctx.setLineWidth(2.0)
+            ctx.drawPath(using: .fillStroke)
+            drawLEDHotSpot(at: CGPoint(x: cx - 5, y: cy), radius: 8, level: level, in: ctx)
+        }
+
+        // Two outward photon arrows
+        let rayColor = lit ? halo : theme.textPrimary
+        ctx.setStrokeColor(rayColor)
+        ctx.setFillColor(rayColor)
+        ctx.setLineWidth(lit ? 1.5 + level : 1.5)
+        for start in [CGPoint(x: cx - 2, y: cy - 15), CGPoint(x: cx + 7, y: cy - 12)] {
+            let reach = 9 + level * 4
+            let end = CGPoint(x: start.x + reach, y: start.y - reach - 1)
+            ctx.move(to: start)
+            ctx.addLine(to: end)
+            ctx.strokePath()
+            drawArrowHead(tip: end, from: start, size: 5.0 + level * 1.5, in: ctx)
+        }
+    }
+
     private static func drawLED(_ c: ComponentInstance, rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme, animationPhase: Double, isSimulating: Bool) {
         let cy = pitch
         let cx = rect.midX
+        let center = CGPoint(x: cx, y: cy)
         drawLeadsHorizontal(y: cy, from: 0, to: rect.width, bodyStart: cx - 16, bodyEnd: cx + 16, in: ctx, theme: theme)
 
-        let baseColor = ledCGColor(for: c.stringProperty("color", default: "Red"))
-        let brightness = isSimulating ? max(0, min(1, telemetry?.brightness ?? 0)) : 0
-
-        // Luminous radial glow scaled by brightness (only while simulating)
-        if isSimulating && brightness > 0.03 {
-            let glowR: CGFloat = 22 + CGFloat(brightness) * 26
-            let space = CGColorSpaceCreateDeviceRGB()
-            let comps = theme.rgbTuple(for: baseColor)
-            let colors = [
-                CGColor(red: comps.r, green: comps.g, blue: comps.b, alpha: CGFloat(brightness) * 0.72),
-                CGColor(red: comps.r, green: comps.g, blue: comps.b, alpha: CGFloat(brightness) * 0.22),
-                CGColor(red: comps.r, green: comps.g, blue: comps.b, alpha: 0.0)
-            ] as CFArray
-            if let grad = CGGradient(colorsSpace: space, colors: colors, locations: [0, 0.45, 1]) {
-                ctx.drawRadialGradient(grad, startCenter: CGPoint(x: cx, y: cy), startRadius: 2, endCenter: CGPoint(x: cx, y: cy), endRadius: glowR, options: [])
-            }
-        }
+        let colorName = c.stringProperty("color", default: "Red")
+        let baseColor = ledCGColor(for: colorName)
+        let level = ledGlowLevel(isSimulating ? (telemetry?.brightness ?? 0) : 0)
+        drawLEDHalo(at: center, innerRadius: 12, outerRadius: 30 + level * 34, color: ledHaloColor(for: colorName, theme: theme), level: level, in: ctx, theme: theme)
 
         // Dome housing with flat cathode side
         let domeR: CGFloat = 15
         let domeRect = CGRect(x: cx - domeR, y: cy - domeR, width: domeR * 2, height: domeR * 2)
         let rgb = theme.rgbTuple(for: baseColor)
-        let fillAlpha = 0.28 + brightness * 0.72
-        ctx.setFillColor(CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: CGFloat(fillAlpha)))
+        ctx.setFillColor(CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: level > 0 ? 0.55 + level * 0.45 : 0.28))
         ctx.fillEllipse(in: domeRect)
         ctx.setStrokeColor(CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.95))
         ctx.setLineWidth(1.8)
         ctx.strokeEllipse(in: domeRect)
-
-        // Bright white hot core when lit
-        if isSimulating && brightness > 0.25 {
-            let coreR = 5 + CGFloat(brightness) * 5
-            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: CGFloat(brightness) * 0.75))
-            ctx.fillEllipse(in: CGRect(x: cx - coreR / 2, y: cy - coreR / 2, width: coreR, height: coreR))
-        }
+        drawLEDHotSpot(at: center, radius: domeR - 2, level: level, in: ctx)
 
         // Flat cathode notch bar on right
         ctx.setStrokeColor(theme.textPrimary)
@@ -1833,7 +1910,7 @@ public enum ComponentRenderer {
         ctx.strokePath()
 
         // Specular lens glint
-        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.55))
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.55 + level * 0.35))
         ctx.fillEllipse(in: CGRect(x: cx - 8, y: cy - 9, width: 7, height: 5))
     }
 
@@ -1852,32 +1929,21 @@ public enum ComponentRenderer {
         ctx.strokePath()
 
         let rgb = isSimulating ? (telemetry?.rgbBrightness ?? (r: 0, g: 0, b: 0)) : (r: 0, g: 0, b: 0)
-        let r = CGFloat(max(0, min(1, rgb.r)))
-        let g = CGFloat(max(0, min(1, rgb.g)))
-        let b = CGFloat(max(0, min(1, rgb.b)))
-        let intensity = max(r, g, b)
-
-        let mixR = intensity > 0.01 ? r / max(intensity, 0.01) : 0.85
-        let mixG = intensity > 0.01 ? g / max(intensity, 0.01) : 0.88
-        let mixB = intensity > 0.01 ? b / max(intensity, 0.01) : 0.92
-
-        if isSimulating && intensity > 0.04 {
-            let space = CGColorSpaceCreateDeviceRGB()
-            let colors = [
-                CGColor(red: mixR, green: mixG, blue: mixB, alpha: intensity * 0.72),
-                CGColor(red: mixR, green: mixG, blue: mixB, alpha: 0.0)
-            ] as CFArray
-            if let grad = CGGradient(colorsSpace: space, colors: colors, locations: [0, 1]) {
-                ctx.drawRadialGradient(grad, startCenter: CGPoint(x: cx, y: cy), startRadius: 4, endCenter: CGPoint(x: cx, y: cy), endRadius: 38, options: [])
-            }
-        }
+        let glow = rgbGlow(rgb)
+        let center = CGPoint(x: cx, y: cy)
+        drawLEDHalo(at: center, innerRadius: 18, outerRadius: 40 + glow.level * 34, color: glow.color, level: glow.level, in: ctx, theme: theme)
 
         let dome = CGRect(x: cx - 22, y: cy - 22, width: 44, height: 44)
-        ctx.setFillColor(CGColor(red: mixR, green: mixG, blue: mixB, alpha: 0.25 + intensity * 0.75))
+        ctx.setFillColor(glow.color.copy(alpha: glow.level > 0 ? 0.55 + glow.level * 0.45 : 0.25) ?? glow.color)
         ctx.fillEllipse(in: dome)
         ctx.setStrokeColor(theme.componentBodyStroke)
         ctx.setLineWidth(1.8)
         ctx.strokeEllipse(in: dome)
+        drawLEDHotSpot(at: center, radius: 18, level: glow.level, in: ctx)
+
+        let r = ledGlowLevel(rgb.r)
+        let g = ledGlowLevel(rgb.g)
+        let b = ledGlowLevel(rgb.b)
 
         // Tiny R / G / B internal dots
         let dots: [(CGFloat, CGColor)] = [
@@ -1908,26 +1974,29 @@ public enum ComponentRenderer {
         ctx.setLineWidth(1.5)
         ctx.strokePath()
 
-        let baseColor = ledCGColor(for: c.stringProperty("color", default: "Red"))
-        let rgb = theme.rgbTuple(for: baseColor)
-        let segs = isSimulating ? (telemetry?.segmentBrightness ?? [:]) : [:]
+        drawSegmentDigit(
+            colorName: c.stringProperty("color", default: "Red"),
+            levels: isSimulating ? (telemetry?.segmentBrightness ?? [:]) : [:],
+            center: CGPoint(x: body.midX, y: body.midY),
+            width: 40, halfHeight: 42, thickness: 7,
+            offColor: CGColor(red: 0.20, green: 0.22, blue: 0.25, alpha: 0.65),
+            in: ctx, theme: theme
+        )
+    }
 
-        let sx = body.midX
-        let sy = body.midY
-        let sw: CGFloat = 40
-        let sh: CGFloat = 42
-        let t: CGFloat = 7
+    private static func drawSegmentDigit(colorName: String, levels: [String: Double], center: CGPoint, width sw: CGFloat, halfHeight sh: CGFloat, thickness t: CGFloat, offColor: CGColor, in ctx: CGContext, theme: CanvasTheme) {
+        let rgb = theme.rgbTuple(for: ledHaloColor(for: colorName, theme: theme))
+        let sx = center.x
+        let sy = center.y
 
         func drawSeg(_ key: String, _ segRect: CGRect) {
-            let lvl = CGFloat(max(0, min(1, segs[key] ?? 0)))
+            let lvl = ledGlowLevel(levels[key] ?? 0)
             ctx.saveGState()
-            if lvl > 0.15 {
-                ctx.setShadow(offset: .zero, blur: 8 * lvl, color: CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: lvl * 0.8))
+            if lvl > 0 {
+                ctx.setShadow(offset: .zero, blur: 12 * lvl, color: CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: lvl))
             }
             ctx.addPath(CGPath(roundedRect: segRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
-            ctx.setFillColor(lvl > 0.05
-                ? CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.25 + lvl * 0.75)
-                : CGColor(red: 0.20, green: 0.22, blue: 0.25, alpha: 0.65))
+            ctx.setFillColor(lvl > 0 ? CGColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 0.35 + lvl * 0.65) : offColor)
             ctx.fillPath()
             ctx.restoreGState()
         }
@@ -3069,6 +3138,36 @@ public enum ComponentRenderer {
             d += spacing
         }
         return out
+    }
+
+    // MARK: - Wire Endpoint Handles
+
+    /// Ring-and-dot grab handle on the ends of a selected wire.
+    public static func drawWireEndpointHandle(
+        at center: CGPoint,
+        isActive: Bool,
+        scale: CGFloat,
+        theme: CanvasTheme,
+        in ctx: CGContext
+    ) {
+        let r = (isActive ? 7.0 : 6.0) * scale
+        let dotR = 2.2 * scale
+        let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+        let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: scale), blur: 3.5 * scale, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.28))
+        ctx.setFillColor(isActive ? theme.accentBlue : white)
+        ctx.fillEllipse(in: rect)
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.setStrokeColor(isActive ? white : theme.accentBlue)
+        ctx.setLineWidth(2.0 * scale)
+        ctx.strokeEllipse(in: rect)
+        ctx.setFillColor(isActive ? white : theme.accentBlue)
+        ctx.fillEllipse(in: CGRect(x: center.x - dotR, y: center.y - dotR, width: dotR * 2, height: dotR * 2))
+        ctx.restoreGState()
     }
 
     // MARK: - Solder Junction Dots

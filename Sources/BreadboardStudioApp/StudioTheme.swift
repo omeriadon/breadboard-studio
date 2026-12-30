@@ -233,13 +233,87 @@ enum StudioTheme {
         return image
     }
 
-    /// A Liquid Glass surface wrapping `content`.
-    static func glass(_ content: NSView, radius: CGFloat = panelRadius, interactive: Bool = true) -> NSGlassEffectView {
-        let glass = NSGlassEffectView()
-        glass.cornerRadius = radius
-        glass.style = .regular
-        glass.effectIsInteractive = interactive
-        glass.contentView = content
-        return glass
+    /// A floating surface wrapping `content`: Liquid Glass on macOS 26 and later,
+    /// an ultra-thin material before that.
+    static func glass(_ content: NSView, radius: CGFloat = panelRadius, interactive: Bool = true) -> any GlassSurface {
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = radius
+            glass.style = .regular
+            if #available(macOS 27.0, *) {
+                glass.effectIsInteractive = interactive
+            }
+            glass.contentView = content
+            return glass
+        }
+        let surface = MaterialSurfaceView(radius: radius)
+        surface.contentView = content
+        return surface
+    }
+}
+
+/// What the studio needs from a floating surface, whichever material draws it.
+@MainActor
+protocol GlassSurface: NSView {
+    var contentView: NSView? { get set }
+    var cornerRadius: CGFloat { get set }
+}
+
+@available(macOS 26.0, *)
+extension NSGlassEffectView: GlassSurface {}
+
+/// The pre-Liquid Glass surface: ultra-thin material, rounded, with a hairline edge.
+final class MaterialSurfaceView: NSVisualEffectView, GlassSurface {
+    var cornerRadius: CGFloat {
+        didSet { applyCornerRadius() }
+    }
+
+    var contentView: NSView? {
+        didSet {
+            guard contentView !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let contentView { UI.pin(contentView, to: self) }
+        }
+    }
+
+    init(radius: CGFloat) {
+        cornerRadius = radius
+        super.init(frame: .zero)
+        material = .hudWindow
+        blendingMode = .withinWindow
+        state = .active
+        wantsLayer = true
+        layer?.masksToBounds = true
+        layer?.borderWidth = 0.5
+        applyCornerRadius()
+        applyBorderColor()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyBorderColor()
+    }
+
+    private func applyBorderColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+
+    private func applyCornerRadius() {
+        layer?.cornerRadius = cornerRadius
+        // The material effect is not reliably clipped by the layer's corners, so it needs a mask too.
+        let radius = cornerRadius
+        let side = radius * 2 + 1
+        let mask = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        mask.resizingMode = .stretch
+        maskImage = mask
     }
 }

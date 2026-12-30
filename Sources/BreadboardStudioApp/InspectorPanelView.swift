@@ -21,7 +21,7 @@ final class InspectorPanelView: FlippedView {
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
         super.init(frame: .zero)
-        prefersCompactControlSizeMetrics = true
+        if #available(macOS 26.0, *) { prefersCompactControlSizeMetrics = true }
 
         // Size to the text, so the spacer beside the titles cannot squeeze them.
         for label in [titleLabel, subtitleLabel] {

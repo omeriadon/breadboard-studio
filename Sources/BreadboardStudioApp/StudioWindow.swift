@@ -3,7 +3,7 @@ import CircuitCanvas
 
 /// Lets a focused canvas or text view keep its bare-letter keys (R rotates the part being
 /// placed) instead of the menu claiming them first.
-final class StudioWindow: NSWindow {
+class StudioWindow: NSWindow {
     /// A canvas that ignores the key sends it back up to the window, which must not forward it again.
     private var isForwardingKey = false
 
@@ -18,6 +18,11 @@ final class StudioWindow: NSWindow {
         }
         return super.performKeyEquivalent(with: event)
     }
+}
+
+/// The document window, with the larger concentric corners. Sheets keep the system's.
+final class MainStudioWindow: StudioWindow, ConcentricCornerWindow {
+    @objc dynamic var _cornerRadius: CGFloat { WindowCorners.radius }
 }
 
 /// Base for the modal sheets presented over the studio window.
@@ -36,7 +41,7 @@ class StudioSheetController: NSWindowController {
         window.isReleasedWhenClosed = false
         super.init(window: window)
         let content = FlippedView(frame: NSRect(origin: .zero, size: size))
-        content.prefersCompactControlSizeMetrics = false
+        if #available(macOS 26.0, *) { content.prefersCompactControlSizeMetrics = false }
         window.contentView = content
     }
 

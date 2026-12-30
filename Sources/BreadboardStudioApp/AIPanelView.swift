@@ -14,7 +14,11 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
     /// Bumped by Clear Chat so files still loading are dropped.
     private var session = 0
 
+    private let providerBadge = UI.label("", size: 10, weight: .semibold, color: .labelColor)
     private let modelLabel = UI.label("", size: 10.5, color: .secondaryLabelColor)
+    private let setupLabel = UI.wrapping("", size: 11)
+    /// Drops an out-of-date binary check when settings change again.
+    private var statusCheck: Task<Void, Never>?
     private var clearButton: ActionButton!
     private var setupBanner: NSView!
     private let messageStack = UI.stack([], .vertical, spacing: 10, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
@@ -47,7 +51,11 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
     private func build() {
         clearButton = ActionButton.icon("trash", label: "Clear Chat") { [weak self] in self?.clearChat() }
         let title = UI.label("AI Chat", size: 13, weight: .bold)
-        let titles = UI.stack([title, modelLabel], .vertical, spacing: 1)
+        let badge = BoxView(fill: StudioTheme.accent.withAlphaComponent(0.16), radius: 7)
+        UI.pin(providerBadge, to: badge, insets: NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 6))
+        modelLabel.lineBreakMode = .byTruncatingTail
+        modelLabel.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        let titles = UI.stack([title, UI.stack([badge, modelLabel], spacing: 5)], .vertical, spacing: 2)
         titles.setContentHuggingPriority(.init(1), for: .horizontal)
         let header = UI.stack([titles, UI.spacer(), clearButton], insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 8))
         header.heightAnchor.constraint(equalToConstant: 46).isActive = true
@@ -60,7 +68,7 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
         link.contentTintColor = StudioTheme.accent
         link.controlSize = .small
         setupBanner = UI.stack(
-            [UI.wrapping("Add an API key to start chatting.", size: 11), link],
+            [setupLabel, link],
             .vertical, spacing: 4, insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         )
 
@@ -139,9 +147,19 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
 
     private func refreshSettings() {
         let settings = AISettings.load()
-        modelLabel.stringValue = "\(settings.provider.displayName) · \(settings.model)"
-        modelLabel.toolTip = modelLabel.stringValue
-        setupBanner.isHidden = settings.isConfigured
+        providerBadge.stringValue = settings.provider.shortName
+        modelLabel.stringValue = settings.model.isEmpty ? "Default model" : settings.model
+        modelLabel.toolTip = "\(settings.provider.displayName) · \(modelLabel.stringValue)"
+        setupBanner.isHidden = true
+        statusCheck?.cancel()
+        guard settings.provider.isCLI else { return }
+        statusCheck = Task { [weak self] in
+            let path = await Task.detached { CLIDiscovery.locate(settings.provider, customPath: settings.cliPath) }.value
+            guard let self, !Task.isCancelled else { return }
+            setupLabel.stringValue = AIChatError.cliNotFound(settings.provider, customPath: settings.cliPath)
+                .errorDescription ?? ""
+            setupBanner.isHidden = path != nil
+        }
     }
 
     private func refreshControls() {
@@ -172,11 +190,6 @@ final class AIPanelView: FlippedView, NSTextViewDelegate {
         let draft = composer.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !draft.isEmpty || !attachments.isEmpty else { return }
         let settings = AISettings.load()
-        guard settings.isConfigured else {
-            show(error: AIChatError.missingAPIKey(settings.provider).errorDescription)
-            return
-        }
-
         messages.append(AIMessage(role: .user, text: draft.isEmpty ? "Please look at the attached files." : draft))
         composer.string = ""
         show(error: nil)

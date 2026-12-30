@@ -33,6 +33,10 @@ public final class CircuitCanvasNSView: NSView {
             if tool != .wire {
                 cancelWiring()
             }
+            if tool != .select {
+                cancelEndpointDrag()
+                hoveredEndpointHandle = nil
+            }
             if tool == .wire || tool == .pan {
                 cancelInteractivePlacement()
             }
@@ -58,10 +62,6 @@ public final class CircuitCanvasNSView: NSView {
                 } else {
                     recomputeHoveredNet()
                 }
-            }
-            if oldValue.autoWireOnNodeClick != displayOptions.autoWireOnNodeClick {
-                window?.invalidateCursorRects(for: self)
-                updateCursor()
             }
             needsDisplay = true
         }
@@ -133,6 +133,7 @@ public final class CircuitCanvasNSView: NSView {
     private var hoveredBreadboardHole: (breadboardID: UUID, holeID: String, stripID: String)?
     private var hoveredWireID: UUID?
     private var hoveredWaypointHandle: (wireID: UUID, index: Int)?
+    private var hoveredEndpointHandle: WireEndpointRef?
     private var hoveredMidpointHandle: (wireID: UUID, insertIndex: Int, gridPoint: GridPoint)?
     private var hoveredOrthogonalSegment: OrthogonalSegmentHit?
     private var hoveredNetWires: Set<UUID> = []
@@ -162,6 +163,21 @@ public final class CircuitCanvasNSView: NSView {
         var didMove: Bool
     }
 
+    private struct WireEndpointRef: Equatable {
+        let wireID: UUID
+        let atStart: Bool
+    }
+
+    private struct EndpointDragState {
+        /// The endpoints moving together: one, or every endpoint on the node for an Option-drag.
+        let moving: [WireEndpointRef]
+        let original: PinEndpoint
+        let originalWorld: GridPoint
+        let startView: CGPoint
+        var target: PinEndpoint?
+        var didMove: Bool
+    }
+
     private struct MoveDragState {
         let startWorld: CGPoint
         let startGrid: GridPoint
@@ -185,6 +201,7 @@ public final class CircuitCanvasNSView: NSView {
         case draggingWaypoint(wireID: UUID, waypointIndex: Int, didMove: Bool)
         case draggingMidpoint(wireID: UUID, insertIndex: Int, startGrid: GridPoint, insertedIndex: Int?)
         case draggingOrthogonalSegment(OrthogonalSegmentDragState)
+        case draggingEndpoint(EndpointDragState)
         case marquee(startWorld: CGPoint, currentWorld: CGPoint, additive: Bool, baseSelection: CanvasSelection)
         case momentaryPress(componentID: UUID, startView: CGPoint, startWorld: CGPoint)
         case draggingComponentLabel(componentID: UUID, startWorld: CGPoint, originalOffset: GridPoint?)
@@ -298,21 +315,18 @@ public final class CircuitCanvasNSView: NSView {
         if tool == .wire || wiringStart != nil {
             return .crosshair
         }
-        if hoveredWaypointHandle != nil || hoveredMidpointHandle != nil {
+        if hoveredEndpointHandle != nil || hoveredWaypointHandle != nil || hoveredMidpointHandle != nil {
             return .openHand
         }
         if let seg = hoveredOrthogonalSegment {
             return seg.isHorizontal ? .resizeUpDown : .resizeLeftRight
-        }
-        if tool == .select && displayOptions.autoWireOnNodeClick && (hoveredPin != nil || hoveredBreadboardHole != nil) {
-            return .crosshair
         }
         return .arrow
     }
 
     private func updateCursor() {
         switch dragMode {
-        case .panning, .draggingWaypoint, .draggingMidpoint, .draggingOrthogonalSegment, .miniMap:
+        case .panning, .draggingWaypoint, .draggingMidpoint, .draggingOrthogonalSegment, .draggingEndpoint, .miniMap:
             return
         default:
             desiredCursor().set()
@@ -320,7 +334,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private var shouldHighlightWiringNode: Bool {
-        multimeterProbes.placementMode == .none && (tool == .wire || wiringStart != nil || (tool == .select && displayOptions.autoWireOnNodeClick))
+        multimeterProbes.placementMode == .none && (tool == .wire || wiringStart != nil)
     }
 
     public override func resetCursorRects() {
@@ -397,7 +411,7 @@ public final class CircuitCanvasNSView: NSView {
             return true
         }
         switch dragMode {
-        case .moving, .draggingWaypoint, .draggingMidpoint, .draggingOrthogonalSegment, .draggingComponentLabel:
+        case .moving, .draggingWaypoint, .draggingMidpoint, .draggingOrthogonalSegment, .draggingEndpoint, .draggingComponentLabel:
             return true
         default:
             return false
@@ -631,8 +645,20 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
 
+        // An endpoint drag previews its result without touching the document until mouse up.
+        let wireDocument: CircuitDocument
+        let wireEndpoints: Set<PinEndpoint>
+        if case .draggingEndpoint(let state) = dragMode, state.didMove, let target = state.target,
+           let preview = documentMovingEndpoints(state, to: target) {
+            wireDocument = preview
+            wireEndpoints = Set(preview.wires.flatMap { [$0.start, $0.end] })
+        } else {
+            wireDocument = document
+            wireEndpoints = connectedEndpoints
+        }
+
         // 2. Wires
-        for wire in document.wires {
+        for wire in wireDocument.wires {
             guard let startGrid = document.worldPosition(for: wire.start),
                   let endGrid = document.worldPosition(for: wire.end) else { continue }
             let gridPts = WireRouter.route(from: startGrid, to: endGrid, style: wire.routingStyle, waypoints: wire.waypoints)
@@ -674,7 +700,7 @@ public final class CircuitCanvasNSView: NSView {
 
         // 2b. Crisp solder junction dots where 3+ wire endpoints meet
         ComponentRenderer.drawSolderJunctionDots(
-            for: document,
+            for: wireDocument,
             nodeVoltages: effectiveSnapshot.nodeVoltages,
             showVoltageColors: showVoltage,
             wireThickness: wireWidth,
@@ -706,7 +732,7 @@ public final class CircuitCanvasNSView: NSView {
                 showReferenceDesignators: displayOptions.showReferenceDesignators,
                 showComponentValues: displayOptions.showComponentValues,
                 hoveredPinID: hPin,
-                connectedEndpoints: connectedEndpoints,
+                connectedEndpoints: wireEndpoints,
                 animationPhase: animationPhase,
                 ghostAlpha: dimForCancel ? 0.55 : 1.0,
                 isSimulating: simActive,
@@ -748,7 +774,8 @@ public final class CircuitCanvasNSView: NSView {
         }
 
         // 4b. Selected wire waypoint handles (circles) & orthogonal midpoint bend handles (diamonds)
-        drawSelectedWireHandles(in: ctx, theme: theme)
+        drawSelectedWireHandles(in: ctx, theme: theme, wires: wireDocument.wires)
+        drawWireEndpointHandles(in: ctx, theme: theme, document: wireDocument)
 
         // 4c. Placed multimeter probes (physical needles + color-coded insulated handles)
         if let redEP = multimeterProbes.redEndpoint,
@@ -1306,13 +1333,13 @@ public final class CircuitCanvasNSView: NSView {
         return handles
     }
 
-    private func drawSelectedWireHandles(in ctx: CGContext, theme: CanvasTheme) {
+    private func drawSelectedWireHandles(in ctx: CGContext, theme: CanvasTheme, wires: [Wire]) {
         guard !selection.wireIDs.isEmpty else { return }
         let invScale = 1.0 / max(0.5, min(2.0, zoom))
         let wpRadius: CGFloat = 5.0 * invScale
         let diamondR: CGFloat = 4.5 * invScale
 
-        for wire in document.wires where selection.wireIDs.contains(wire.id) {
+        for wire in wires where selection.wireIDs.contains(wire.id) {
             // 1. Midpoint diamond bend handles on orthogonal segments
             let midpoints = wireMidpointHandles(for: wire)
             for h in midpoints {
@@ -1476,6 +1503,184 @@ public final class CircuitCanvasNSView: NSView {
         hoveredWaypointHandle = nil
         document = updated
         callbacks.onDocumentChange(updated, false)
+    }
+
+    // MARK: - Detachable Wire Endpoints
+
+    private func drawWireEndpointHandles(in ctx: CGContext, theme: CanvasTheme, document doc: CircuitDocument) {
+        guard tool == .select, !selection.wireIDs.isEmpty else { return }
+        let invScale = 1.0 / max(0.5, min(2.0, zoom))
+        var dragged: [WireEndpointRef] = []
+        if case .draggingEndpoint(let state) = dragMode {
+            dragged = state.moving
+        }
+
+        for wire in doc.wires where selection.wireIDs.contains(wire.id) {
+            for (atStart, endpoint) in [(true, wire.start), (false, wire.end)] {
+                guard let grid = doc.worldPosition(for: endpoint) else { continue }
+                let ref = WireEndpointRef(wireID: wire.id, atStart: atStart)
+                ComponentRenderer.drawWireEndpointHandle(
+                    at: grid.toCanvasPoint(),
+                    isActive: hoveredEndpointHandle == ref || dragged.contains(ref),
+                    scale: invScale,
+                    theme: theme,
+                    in: ctx
+                )
+            }
+        }
+
+        // Ring the snap target while dragging.
+        if case .draggingEndpoint(let state) = dragMode, state.didMove,
+           let target = state.target, let grid = document.worldPosition(for: target) {
+            let center = grid.toCanvasPoint()
+            let r = 9.0 * invScale
+            ctx.setStrokeColor(theme.accentBlue)
+            ctx.setLineWidth(2.0 * invScale)
+            ctx.strokeEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+        }
+    }
+
+    /// Nearest endpoint handle of a selected wire; the topmost wire wins ties.
+    private func hitTestEndpointHandle(worldPoint: CGPoint, tolerance: CGFloat = 9.0) -> WireEndpointRef? {
+        guard tool == .select, !selection.wireIDs.isEmpty else { return nil }
+        var bestDist = tolerance * hitToleranceScale
+        var best: WireEndpointRef?
+        for wire in document.wires.reversed() where selection.wireIDs.contains(wire.id) {
+            for (atStart, endpoint) in [(true, wire.start), (false, wire.end)] {
+                guard let p = document.worldPosition(for: endpoint)?.toCanvasPoint() else { continue }
+                let d = hypot(worldPoint.x - p.x, worldPoint.y - p.y)
+                if d < bestDist || (best == nil && d <= bestDist) {
+                    bestDist = d
+                    best = WireEndpointRef(wireID: wire.id, atStart: atStart)
+                }
+            }
+        }
+        return best
+    }
+
+    private func beginEndpointDrag(_ ref: WireEndpointRef, atView vp: CGPoint, shared: Bool) {
+        guard let wire = document.wires.first(where: { $0.id == ref.wireID }) else { return }
+        let original = ref.atStart ? wire.start : wire.end
+        guard let originalWorld = document.worldPosition(for: original) else { return }
+
+        var moving = [ref]
+        if shared {
+            moving = []
+            for other in document.wires {
+                if document.worldPosition(for: other.start) == originalWorld {
+                    moving.append(WireEndpointRef(wireID: other.id, atStart: true))
+                }
+                if document.worldPosition(for: other.end) == originalWorld {
+                    moving.append(WireEndpointRef(wireID: other.id, atStart: false))
+                }
+            }
+        }
+
+        dragMode = .draggingEndpoint(EndpointDragState(
+            moving: moving,
+            original: original,
+            originalWorld: originalWorld,
+            startView: vp,
+            target: nil,
+            didMove: false
+        ))
+        lastSnapKey = snapKey(original)
+        hoverTooltip = nil
+        NSCursor.closedHand.push()
+        needsDisplay = true
+    }
+
+    private func dragEndpoint(_ state: EndpointDragState, toView vp: CGPoint, world wp: CGPoint) {
+        var state = state
+        // A click that wobbles must not detach the wire.
+        guard state.didMove || hypot(vp.x - state.startView.x, vp.y - state.startView.y) > 3.0 else { return }
+        state.didMove = true
+        isDragOverSidebar = isPointInSidebarExclusion(vp)
+        state.target = isDragOverSidebar ? nil : endpointDragTarget(at: wp, original: state.original)
+        noteSnap(snapKey(state.target))
+        dragMode = .draggingEndpoint(state)
+        needsDisplay = true
+    }
+
+    private func endpointDragTarget(at wp: CGPoint, original: PinEndpoint) -> PinEndpoint {
+        if let pinHit = hitTestPin(worldPoint: wp) {
+            return .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id)
+        }
+        if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
+            return .breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id)
+        }
+        let grid = snappedGridPoint(for: wp)
+        // With free-form off, an attached end pulls onto a nearby hole. Free junctions stay free.
+        if requiresBreadboardTarget(original: original),
+           let delta = nearestBreadboardHoleDelta(from: grid, maxRadius: 3, in: document) {
+            let snapped = grid + delta
+            for bb in document.breadboards.reversed() {
+                if let hole = bb.hole(atWorldPoint: snapped) {
+                    return .breadboardHole(breadboardID: bb.id, holeID: hole.id)
+                }
+            }
+        }
+        return .gridJunction(grid)
+    }
+
+    private func requiresBreadboardTarget(original: PinEndpoint) -> Bool {
+        if case .gridJunction = original { return false }
+        return !displayOptions.allowFreeFormPlacement && !document.breadboards.isEmpty
+    }
+
+    /// The document with the dragged endpoints moved to `target`, or `nil` if that would collapse a wire.
+    private func documentMovingEndpoints(_ state: EndpointDragState, to target: PinEndpoint) -> CircuitDocument? {
+        guard let newWorld = document.worldPosition(for: target),
+              newWorld != state.originalWorld else { return nil }
+        var updated = document
+        for i in updated.wires.indices {
+            let wire = updated.wires[i]
+            let startMoved = state.moving.contains(WireEndpointRef(wireID: wire.id, atStart: true))
+            let endMoved = state.moving.contains(WireEndpointRef(wireID: wire.id, atStart: false))
+            guard startMoved || endMoved,
+                  let oldStart = document.worldPosition(for: wire.start),
+                  let oldEnd = document.worldPosition(for: wire.end) else { continue }
+            let newStart = startMoved ? newWorld : oldStart
+            let newEnd = endMoved ? newWorld : oldEnd
+            guard newStart != newEnd else { return nil }
+            if startMoved { updated.wires[i].start = target }
+            if endMoved { updated.wires[i].end = target }
+            if wire.routingStyle == .orthogonal {
+                updated.wires[i].waypoints = rubberBandOrthogonalWaypoints(
+                    origWaypoints: wire.waypoints,
+                    origStart: oldStart,
+                    origEnd: oldEnd,
+                    newStart: newStart,
+                    newEnd: newEnd,
+                    startMoved: startMoved,
+                    endMoved: endMoved,
+                    dx: newWorld.x - state.originalWorld.x,
+                    dy: newWorld.y - state.originalWorld.y
+                )
+            }
+        }
+        return updated
+    }
+
+    private func finishEndpointDrag(_ state: EndpointDragState, releasedAt vp: CGPoint) {
+        lastSnapKey = nil
+        guard state.didMove, !isPointInSidebarExclusion(vp), let target = state.target else { return }
+        if requiresBreadboardTarget(original: state.original), case .gridJunction = target {
+            showFreeFormDisabledFeedback()
+            return
+        }
+        guard let updated = documentMovingEndpoints(state, to: target), updated != document else { return }
+        document = updated
+        callbacks.onDocumentChange(updated, true)
+    }
+
+    private func cancelEndpointDrag() {
+        guard case .draggingEndpoint = dragMode else { return }
+        dragMode = .none
+        isDragOverSidebar = false
+        lastSnapKey = nil
+        NSCursor.pop()
+        needsDisplay = true
     }
 
     // MARK: - Multimeter Probe Target Resolution
@@ -2094,6 +2299,7 @@ public final class CircuitCanvasNSView: NSView {
             needsDisplay = true
         }
         if overMiniMap {
+            hoveredEndpointHandle = nil
             hoveredWaypointHandle = nil
             hoveredMidpointHandle = nil
             hoveredOrthogonalSegment = nil
@@ -2118,10 +2324,11 @@ public final class CircuitCanvasNSView: NSView {
 
         // Check selected wire handles & orthogonal wire segment interiors for subtle hover highlight & cursor
         // (after updateHoverState so newly hovered wires get the resize cursor on the first frame)
+        let newEndpointHover = wiringStart == nil ? hitTestEndpointHandle(worldPoint: wp) : nil
         var newWPHover: (wireID: UUID, index: Int)?
         var newMidHover: (wireID: UUID, insertIndex: Int, gridPoint: GridPoint)?
         var newSegHover: OrthogonalSegmentHit?
-        if tool != .wire && wiringStart == nil {
+        if tool != .wire && wiringStart == nil && newEndpointHover == nil {
             if let wpHit = hitTestWaypointHandle(worldPoint: wp) {
                 newWPHover = (wpHit.wire.id, wpHit.index)
             } else if let midHit = hitTestMidpointHandle(worldPoint: wp) {
@@ -2139,6 +2346,8 @@ public final class CircuitCanvasNSView: NSView {
                 || newMidHover?.insertIndex != hoveredMidpointHandle?.insertIndex
                 || newMidHover?.gridPoint != hoveredMidpointHandle?.gridPoint)
             || (newSegHover != hoveredOrthogonalSegment)
+            || (newEndpointHover != hoveredEndpointHandle)
+        hoveredEndpointHandle = newEndpointHover
         hoveredWaypointHandle = newWPHover
         hoveredMidpointHandle = newMidHover
         hoveredOrthogonalSegment = newSegHover
@@ -2160,6 +2369,7 @@ public final class CircuitCanvasNSView: NSView {
         hoveredPin = nil
         hoveredBreadboardHole = nil
         hoveredWireID = nil
+        hoveredEndpointHandle = nil
         hoveredWaypointHandle = nil
         hoveredMidpointHandle = nil
         hoveredOrthogonalSegment = nil
@@ -2499,6 +2709,12 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
+        // 3b. Endpoint handles of selected wires beat the pins and parts under them, so any wire can be detached.
+        if let ref = hitTestEndpointHandle(worldPoint: wp) {
+            beginEndpointDrag(ref, atView: vp, shared: option)
+            return
+        }
+
         // 4. Selected wire waypoint handles (Option-click removes; drag bends) & orthogonal midpoint diamond handles
         if tool != .wire {
             if let wpHit = hitTestWaypointHandle(worldPoint: wp) {
@@ -2541,8 +2757,7 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
-        // In .select mode, hit-test Raspberry Pi GPIO indicator dots BEFORE pin hit-testing
-        // so clicking a dot toggles GPIO mode cleanly without starting a wire.
+        // Hit-test Raspberry Pi GPIO indicator dots so clicking a dot toggles GPIO mode.
         if tool != .wire, let gpioHit = hitTestGPIODot(worldPoint: wp, tolerance: 7.0) {
             let key = "mode_\(gpioHit.pin.id)"
             let fallback = document.descriptor(for: gpioHit.component.typeID)?.defaultPropertyMap[key]?.stringValue ?? "LOW"
@@ -2553,15 +2768,11 @@ public final class CircuitCanvasNSView: NSView {
             return
         }
 
-        // Click on pin starts wire (always in .wire mode, and in .select mode when autoWireOnNodeClick is enabled)
-        if tool == .wire || displayOptions.autoWireOnNodeClick, let pinHit = hitTestPin(worldPoint: wp) {
-            beginWire(from: .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id))
-            return
-        }
-
-        // In .wire mode, breadboard holes also start wires immediately
+        // Only .wire mode starts wires: from a pin, a breadboard hole, or a grid junction.
         if tool == .wire {
-            if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
+            if let pinHit = hitTestPin(worldPoint: wp) {
+                beginWire(from: .componentPin(componentID: pinHit.component.id, pinID: pinHit.pin.id))
+            } else if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
                 beginWire(from: .breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id))
             } else {
                 beginWire(from: .gridJunction(snappedGridPoint(for: wp)))
@@ -2639,12 +2850,6 @@ public final class CircuitCanvasNSView: NSView {
                 newSel.wireIDs.insert(wire.id)
             }
             setSelection(newSel)
-            return
-        }
-
-        // Breadboard hole click in .select mode starts a jumper wire immediately when autoWireOnNodeClick is enabled
-        if displayOptions.autoWireOnNodeClick, let holeHit = hitTestBreadboardHole(worldPoint: wp) {
-            beginWire(from: .breadboardHole(breadboardID: holeHit.breadboard.id, holeID: holeHit.hole.id))
             return
         }
 
@@ -2861,6 +3066,9 @@ public final class CircuitCanvasNSView: NSView {
                 dragMode = .draggingOrthogonalSegment(state)
             }
 
+        case .draggingEndpoint(let state):
+            dragEndpoint(state, toView: vp, world: wp)
+
         case .moving(let state):
             applyMoveDrag(toView: vp, toWorld: wp, state: state)
 
@@ -2952,6 +3160,10 @@ public final class CircuitCanvasNSView: NSView {
                     callbacks.onDocumentChange(document, false)
                 }
             }
+
+        case .draggingEndpoint(let state):
+            NSCursor.pop()
+            finishEndpointDrag(state, releasedAt: vp)
 
         case .moving(let state):
             if isPointInSidebarExclusion(vp) {
@@ -3131,7 +3343,9 @@ public final class CircuitCanvasNSView: NSView {
                 super.keyDown(with: event)
             }
         case 53: // Escape
-            if interactivePlacement != nil {
+            if case .draggingEndpoint = dragMode {
+                cancelEndpointDrag()
+            } else if interactivePlacement != nil {
                 cancelInteractivePlacement()
             } else if multimeterProbes.placementMode != .none {
                 multimeterProbes.placementMode = .none

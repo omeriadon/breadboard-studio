@@ -56,6 +56,8 @@ struct LuminareSettingsView: View {
     @ObservedObject var settings: StudioSettings
     @State private var tab = LuminareSettingsView.takeRequestedTab() ?? .general
     @State private var ai = AISettings.load()
+    /// Resolved binary per provider. A missing key means not checked yet.
+    @State private var cliStatus: [AIProvider: String?] = [:]
     @State private var storedCrosshair = UserDefaults.standard.string(forKey: LuminareSettingsView.crosshairKey)
     @Environment(\.colorScheme) private var colorScheme
 
@@ -90,6 +92,7 @@ struct LuminareSettingsView: View {
         }
         .frame(height: 580)
         .luminareTint(overridingWith: SettingsPalette.accent)
+        .tint(Color(red: 0, green: 0.478, blue: 1.0))
         .onReceive(NotificationCenter.default.publisher(for: Self.showAITab)) { _ in
             tab = .ai
             Self.requestedTab = nil
@@ -217,10 +220,6 @@ struct LuminareSettingsView: View {
     }
 
     @ViewBuilder private var wiring: some View {
-        LuminareSection("Behavior") {
-            toggle("Auto-wire from nodes in Select mode", $settings.autoWireOnNodeClick,
-                   hint: "Clicking a pin or breadboard hole starts a wire without switching to the Wire tool.")
-        }
         visualSection("Routing Style", hint: "The path a new wire takes between its two ends.") {
             VisualPicker(
                 values: Array(WireRoutingStyle.allCases),
@@ -332,39 +331,102 @@ struct LuminareSettingsView: View {
     // MARK: - AI
 
     @ViewBuilder private var aiTab: some View {
+        visualSection(
+            "Assistant",
+            hint: "Who answers in the AI sidebar. The CLIs use the subscription you are already signed in to, so no API key is needed."
+        ) {
+            VStack(spacing: 6) {
+                ForEach(AIProvider.allCases, id: \.self) { providerRow($0) }
+            }
+        }
+        .task(id: ai.cliPath) { await checkCLIs() }
         LuminareSection("Model") {
-            menu("Provider", aiProvider, Array(AIProvider.allCases),
-                 hint: "The service that answers in the AI sidebar. Each keeps its own model and API key.", \.displayName)
-            field("Model", hint: "The exact model ID sent to the provider. Type any ID, or pick a preset.") {
-                TextField("Model", text: aiValue(\.model), prompt: Text(ai.provider.defaultModel))
+            field("Model override", hint: ai.provider.isCLI
+                  ? "Leave blank to use the CLI's default model. It runs on your existing subscription, with no API key."
+                  : "The exact model name on your server. Type any name, or pick a preset.") {
+                TextField("Model override", text: aiValue(\.model),
+                          prompt: Text(ai.provider.isCLI ? "CLI default" : ai.provider.defaultModel))
             }
-            HStack(spacing: 6) {
-                ForEach(ai.provider.modelPresets, id: \.self) { preset in
-                    Button(preset) { aiValue(\.model).wrappedValue = preset }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .lineLimit(1)
+            if !ai.provider.modelPresets.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(ai.provider.modelPresets, id: \.self) { preset in
+                        Button(preset) { aiValue(\.model).wrappedValue = preset }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .padding(8)
             }
-            .padding(8)
         }
         LuminareSection("Connection") {
-            field("API key", hint: ai.provider.requiresAPIKey
-                  ? "Your secret key from the provider. Stored in this Mac's app preferences, not in circuit files."
-                  : "Optional. Only needed if your server asks for one.") {
-                SecureField("API key", text: aiValue(\.apiKey), prompt: Text(ai.provider.requiresAPIKey ? "Required" : "Optional"))
-            }
-            if ai.provider == .ollama {
+            if ai.provider.isCLI {
+                field("Custom CLI path", hint: "Only needed if “\(ai.provider.executableName)” is installed somewhere unusual. Leave blank to find it automatically.") {
+                    TextField("Custom CLI path", text: aiValue(\.cliPath), prompt: Text("Automatic"))
+                }
+            } else {
                 field("Base URL", hint: "Address of the OpenAI-compatible API, usually ending in /v1. Ollama's default is \(AISettings.defaultBaseURL).") {
                     TextField("Base URL", text: aiValue(\.customBaseURL), prompt: Text(AISettings.defaultBaseURL))
+                }
+                field("API key", hint: "Optional. Only needed if your server asks for one.") {
+                    SecureField("API key", text: aiValue(\.apiKey), prompt: Text("Optional"))
                 }
             }
         }
         LuminareSection("Privacy") {
             toggle("Include live circuit context", aiValue(\.includeCircuitContext),
-                   hint: "Sends a summary of the open circuit with each message, so answers can refer to your parts and wiring.")
+                   hint: "Sends components, wires, nets, ERC diagnostics and live voltages with each message.")
         }
+    }
+
+    private func providerRow(_ provider: AIProvider) -> some View {
+        let selected = ai.provider == provider
+        let status = cliStatus[provider]
+        let path = status ?? nil
+        let badge = status == nil ? "Checking…" : path == nil ? "Not Found" : "Installed"
+        return Button {
+            aiProvider.wrappedValue = provider
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(provider.displayName)
+                    if let path {
+                        Text(path)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(path)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text(badge)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(path == nil ? Color.secondary : .green)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background((path == nil ? Color.gray : .green).opacity(0.15), in: .capsule)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func checkCLIs() async {
+        var paths: [AIProvider: String] = [:]
+        for provider in AIProvider.allCases {
+            paths[provider] = AISettings.load(provider: provider).cliPath
+        }
+        let found = await Task.detached { [paths] in
+            paths.reduce(into: [AIProvider: String?]()) { result, entry in
+                result.updateValue(CLIDiscovery.locate(entry.key, customPath: entry.value), forKey: entry.key)
+            }
+        }.value
+        if !Task.isCancelled { cliStatus = found }
     }
 
     private var aiProvider: Binding<AIProvider> {
