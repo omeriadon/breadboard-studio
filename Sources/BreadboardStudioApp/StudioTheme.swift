@@ -24,13 +24,15 @@ enum StudioMetrics {
     nonisolated static let spaceXXL: CGFloat = 20
 
     // Corner radii
+    /// Every floating pane, sidebar included: concentric with the window's corners.
+    nonisolated static let paneRadius: CGFloat = WindowCorners.radius - 6
     nonisolated static let panelRadius: CGFloat = 10
     nonisolated static let cardRadius: CGFloat = 8
     nonisolated static let controlRadius: CGFloat = 6
 
     // Standard heights & icon sizes
     nonisolated static let panelHeaderHeight: CGFloat = 44
-    nonisolated static let drawerHeaderHeight: CGFloat = 36
+    nonisolated static let paneHeaderHeight: CGFloat = 36
     nonisolated static let toolbarIconSize: CGFloat = 14
     nonisolated static let controlIconSize: CGFloat = 12
     nonisolated static let compactIconSize: CGFloat = 11
@@ -280,7 +282,7 @@ enum StudioTheme {
 
     /// A floating surface wrapping `content`: Liquid Glass on macOS 26 and later,
     /// an ultra-thin material before that.
-    static func glass(_ content: NSView, radius: CGFloat = panelRadius, interactive: Bool = true) -> any GlassSurface {
+    static func glass(_ content: NSView, radius: CGFloat = StudioMetrics.paneRadius, interactive: Bool = true) -> any GlassSurface {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = radius

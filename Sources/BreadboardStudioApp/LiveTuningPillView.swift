@@ -178,8 +178,7 @@ final class LiveTuningPillView: NSView {
     private let propertyLabel = UI.label("", size: 11, weight: .medium, color: .secondaryLabelColor)
     private let slider = ActionSlider(value: 0.5, range: 0...1) { _ in }
     private let readoutLabel = UI.label("", size: 11.5, weight: .semibold, color: .labelColor, mono: true)
-    private let stimulus = NSSegmentedControl(
-        labels: ["Idle", "Triggered"], trackingMode: .selectOne, target: nil, action: nil)
+    private let stimulus = GlassSegmentedControl([.init("Idle"), .init("Triggered")], controlSize: .small)
     private var sliderGroup: [NSView] = []
 
     init(viewModel: StudioViewModel) {
@@ -213,9 +212,7 @@ final class LiveTuningPillView: NSView {
         readoutLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
         readoutLabel.setContentHuggingPriority(.required, for: .horizontal)
 
-        stimulus.controlSize = .small
-        stimulus.target = self
-        stimulus.action = #selector(stimulusChanged)
+        stimulus.onSelect = { [weak self] in self?.stimulusChanged($0) }
         stimulus.isHidden = true
         let trailing = divider()
         sliderGroup = [slider, trailing, readoutLabel]
@@ -223,12 +220,12 @@ final class LiveTuningPillView: NSView {
         let row = UI.stack(
             [iconView, designatorLabel, propertyLabel, divider(), slider, stimulus, trailing, readoutLabel],
             spacing: 8,
-            insets: NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+            insets: NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
         )
         row.setHuggingPriority(.required, for: .horizontal)
         row.heightAnchor.constraint(equalToConstant: Self.height).isActive = true
 
-        UI.pin(StudioTheme.glass(row, radius: 18, interactive: false), to: self)
+        UI.pin(StudioTheme.glass(row, radius: StudioMetrics.paneRadius, interactive: false), to: self)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -288,12 +285,12 @@ final class LiveTuningPillView: NSView {
         )
     }
 
-    @objc private func stimulusChanged() {
+    private func stimulusChanged(_ index: Int) {
         guard let target = currentTarget else { return }
         viewModel.updateComponentProperty(
             componentID: target.componentID,
             key: target.propertyKey,
-            value: .bool(stimulus.selectedSegment == 1)
+            value: .bool(index == 1)
         )
     }
 

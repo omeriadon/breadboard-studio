@@ -17,7 +17,7 @@ private enum MeterMode: String, CaseIterable {
     }
 }
 
-/// Floating benchtop meter. Readings are V(red) − V(black) from the live solver.
+/// Benchtop meter, shown in a pane. Readings are V(red) − V(black) from the live solver.
 @MainActor
 final class MultimeterHUDPanelView: FlippedView {
     private let viewModel: StudioViewModel
@@ -25,8 +25,12 @@ final class MultimeterHUDPanelView: FlippedView {
 
     private var mode = UserDefaults.standard.string(forKey: modeKey).flatMap(MeterMode.init(rawValue:)) ?? .dcVoltage
     private var cancelMonitor: Any?
+    /// The Nodes mode adds rows, so the pane has to grow.
+    var onSizeChange: (() -> Void)?
 
-    private let modeControl = NSSegmentedControl()
+    private let modeControl = GlassSegmentedControl(
+        MeterMode.allCases.map { .init($0.rawValue, toolTip: $0.accessibilityName) }, controlSize: .small
+    )
     private let caption = UI.label("", size: 9.5, color: StudioTheme.lcdGreen.withAlphaComponent(0.65), mono: true)
     private let modeName = UI.label("", size: 8.5, weight: .semibold, color: StudioTheme.lcdGreen.withAlphaComponent(0.6))
     private let display = UI.label("– – –", size: 30, weight: .medium, color: StudioTheme.lcdGreen, mono: true)
@@ -53,24 +57,7 @@ final class MultimeterHUDPanelView: FlippedView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     private func build() {
-        let close = ActionButton.icon("xmark", label: "Close Multimeter (⇧⌘M)", size: 10) { [weak viewModel] in
-            viewModel?.setMultimeterVisible(false)
-        }
-        let header = UI.stack([
-            UI.image(StudioTheme.multimeterSymbol, size: 12, color: .labelColor),
-            UI.label("Multimeter", size: 12, weight: .semibold), UI.spacer(), close,
-        ], spacing: 6)
-
-        modeControl.segmentCount = MeterMode.allCases.count
-        modeControl.trackingMode = .selectOne
-        modeControl.controlSize = .small
-        modeControl.segmentDistribution = .fillEqually
-        for (index, item) in MeterMode.allCases.enumerated() {
-            modeControl.setLabel(item.rawValue, forSegment: index)
-            modeControl.setToolTip(item.accessibilityName, forSegment: index)
-        }
-        modeControl.target = self
-        modeControl.action = #selector(modeChanged)
+        modeControl.onSelect = { [weak self] in self?.modeChanged($0) }
 
         display.alignment = .right
         caption.alignment = .right
@@ -109,9 +96,9 @@ final class MultimeterHUDPanelView: FlippedView {
         actionRow.distribution = .fillEqually
 
         let column = UI.column(
-            [header, modeControl, screen] + nodeRows + [probeRow, actionRow, startButton],
+            [modeControl, screen] + nodeRows + [probeRow, actionRow, startButton],
             spacing: StudioMetrics.spaceMD,
-            insets: StudioMetrics.cardInsets
+            insets: NSEdgeInsets(top: 10, left: 12, bottom: 12, right: 12)
         )
         column.detachesHiddenViews = true
         addSubview(column)
@@ -169,10 +156,11 @@ final class MultimeterHUDPanelView: FlippedView {
         cancelMonitor = nil
     }
 
-    @objc private func modeChanged() {
-        mode = MeterMode.allCases[max(0, modeControl.selectedSegment)]
+    private func modeChanged(_ index: Int) {
+        mode = MeterMode.allCases[index]
         UserDefaults.standard.set(mode.rawValue, forKey: Self.modeKey)
         update()
+        onSizeChange?()
     }
 
     private func formatVolts(_ volts: Double) -> String {
