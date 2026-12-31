@@ -3106,6 +3106,11 @@ public final class CircuitCanvasNSView: NSView {
     // MARK: - Mouse & Scroll Events
 
     public override func mouseMoved(with event: NSEvent) {
+        // Something being carried or placed keeps following; nothing else reacts under a panel.
+        if grab == nil, interactivePlacement == nil, isCovered(atWindowPoint: event.locationInWindow) {
+            mouseExited(with: event)
+            return
+        }
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
         hoverViewPoint = vp
@@ -4290,6 +4295,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
+        guard !isCovered(atWindowPoint: event.locationInWindow) else { return }
         if let delta = displayOptions.zoomDelta(for: event) {
             let sensitivity = max(0.1, min(4.0, displayOptions.zoomSensitivity))
             let factor = pow(1.0 + 0.008 * sensitivity, delta)

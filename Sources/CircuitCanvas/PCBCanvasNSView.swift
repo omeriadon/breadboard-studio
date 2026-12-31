@@ -397,6 +397,10 @@ public final class PCBCanvasNSView: NSView {
     }
 
     public override func mouseMoved(with event: NSEvent) {
+        if isCovered(atWindowPoint: event.locationInWindow) {
+            mouseExited(with: event)
+            return
+        }
         hover = millimetres(at: eventPoint(event))
         if route != nil { needsDisplay = true }
         hovered = tool == .select && !isSpaceHeld ? target(at: hover) : nil
@@ -544,6 +548,7 @@ public final class PCBCanvasNSView: NSView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
+        guard !isCovered(atWindowPoint: event.locationInWindow) else { return }
         if let delta = theme.zoomDelta(for: event) {
             zoomBy(factor: CGFloat(pow(1 + 0.008 * theme.zoomSensitivity, delta)), anchor: eventPoint(event))
         } else {
