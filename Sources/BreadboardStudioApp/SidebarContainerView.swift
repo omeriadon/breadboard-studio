@@ -15,12 +15,14 @@ final class SidebarContainerView: NSView {
     var makePage: ((Int) -> NSView)?
 
     var selectedPage: Int { strip.selectedIndex }
+    /// The strip's equal gaps above and beside it, which keep its ends concentric with ours.
+    private var stripMargins: [NSLayoutConstraint] = []
 
     init(_ pages: [(symbol: String, title: String, view: NSView?)]) {
         self.pages = pages.map(\.view)
         strip = SidebarTabStrip(pages.map { ($0.symbol, $0.title) })
         let content = FlippedView()
-        // Without container-concentric layout, derive the radius from the window's.
+        // Concentric with the window's corners, which the sidebar sits 6 points inside.
         glass = StudioTheme.glass(content, radius: WindowCorners.radius - 6, interactive: false)
         super.init(frame: .zero)
 
@@ -30,15 +32,14 @@ final class SidebarContainerView: NSView {
         // Spans the sidebar at low priority, so one collapsed to zero width stays satisfiable.
         strip.setContentHuggingPriority(.init(1), for: .horizontal)
         strip.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let fill = [
-            strip.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: StudioMetrics.panelHorizontal),
-            strip.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -StudioMetrics.panelHorizontal),
+        stripMargins = [
+            strip.topAnchor.constraint(equalTo: content.topAnchor),
+            strip.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: strip.trailingAnchor),
         ]
-        fill.forEach { $0.priority = .defaultLow }
-        NSLayoutConstraint.activate(fill + [
-            strip.topAnchor.constraint(equalTo: content.topAnchor, constant: StudioMetrics.spaceMD),
-            strip.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-        ])
+        stripMargins.dropFirst().forEach { $0.priority = .defaultHigh }
+        NSLayoutConstraint.activate(stripMargins + [strip.centerXAnchor.constraint(equalTo: content.centerXAnchor)])
+        updateStripMargins()
 
         for (index, page) in self.pages.enumerated() {
             let holder = FlippedView()
@@ -87,14 +88,50 @@ final class SidebarContainerView: NSView {
         ])
     }
 
+    /// Concentric curves: the gap is the difference between the two radii.
+    private func updateStripMargins() {
+        let gap = max(StudioMetrics.spaceXS, glass.cornerRadius - strip.capsuleHeight / 2)
+        stripMargins.forEach { $0.constant = gap }
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         guard #available(macOS 26.0, *) else { return }
-        let inset = StudioMetrics.spaceMD + strip.intrinsicContentSize.height + StudioMetrics.spaceSM
+        let inset = stripMargins[0].constant + strip.capsuleHeight + StudioMetrics.spaceSM
         for holder in holders where holder.additionalSafeAreaInsets.top != inset {
             holder.additionalSafeAreaInsets.top = inset
         }
     }
+
+    /// Selects a page as if its tab had been clicked.
+    func select(_ index: Int) {
+        guard holders.indices.contains(index), index != selectedPage else { return }
+        strip.select(index)
+    }
+
+    // MARK: - Events
+
+    // The canvas runs underneath, so the whole sidebar takes the pointer: without this,
+    // the glass lets clicks, drags and scrolls on empty areas through to the board.
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let hit = super.hitTest(point) { return hit }
+        return !isHidden && frame.contains(point) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseDragged(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+    override func rightMouseDown(with event: NSEvent) {}
+    override func rightMouseUp(with event: NSEvent) {}
+    override func otherMouseDown(with event: NSEvent) {}
+    override func otherMouseDragged(with event: NSEvent) {}
+    override func otherMouseUp(with event: NSEvent) {}
+    override func scrollWheel(with event: NSEvent) {}
+    override func magnify(with event: NSEvent) {}
+    override func smartMagnify(with event: NSEvent) {}
+    override func rotate(with event: NSEvent) {}
 
     private func showPage(_ selected: Int) {
         if pages[selected] == nil, let view = makePage?(selected) {
@@ -104,17 +141,6 @@ final class SidebarContainerView: NSView {
             holder.isHidden = index != selected
         }
         onSelectPage?(selected)
-    }
-
-    @available(macOS 27.0, *)
-    override var cornerConfiguration: NSViewCornerConfiguration? {
-        .uniformCorners(radius: .containerConcentric(StudioTheme.panelRadius))
-    }
-
-    @available(macOS 27.0, *)
-    override func viewDidChangeEffectiveCornerRadii() {
-        super.viewDidChangeEffectiveCornerRadii()
-        glass.cornerRadius = effectiveCornerRadii?.topLeft ?? StudioTheme.panelRadius
     }
 }
 
@@ -130,7 +156,7 @@ private final class SidebarTabStrip: NSSegmentedControl {
         trackingMode = .selectOne
         segmentStyle = .automatic
         segmentDistribution = .fillEqually
-        controlSize = .regular
+        controlSize = .large
         selectedSegmentBezelColor = nil
         if #available(macOS 26.0, *) {
             borderShape = .capsule
@@ -150,6 +176,14 @@ private final class SidebarTabStrip: NSSegmentedControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// The height of the drawn capsule, without the alignment margins around it.
+    var capsuleHeight: CGFloat { intrinsicContentSize.height }
+
+    func select(_ index: Int) {
+        selectedSegment = index
+        choose()
+    }
+
     @objc private func choose() {
         guard selectedIndex != shownIndex else { return }
         shownIndex = selectedIndex
@@ -162,142 +196,80 @@ protocol ScrollEdgeExtending: NSView {}
 
 /// A scrolling area with pinned bars above and below it.
 ///
-/// On macOS 26 and later this hosts a SwiftUI view using `.safeAreaBar(edge: .top/.bottom)`
-/// and `.scrollEdgeEffectStyle(.soft, for: .all)`, so the scroll view extends behind the
-/// bars with native Liquid Glass progressive blur while receiving the exact bar heights as
-/// safe-area insets. Earlier systems use `.safeAreaInset` with `.ultraThinMaterial`.
+/// The scroll view fills the whole view, so content runs behind the bars and anything above
+/// them (the tab strip, seen as safe area). Its content insets are the bars' inner edges:
+/// content at rest is fully readable, and what scrolls past them fades and blurs out, reaching
+/// nothing at the outer edge.
 final class ScrollEdgeBarsView: FlippedView {
-    private let hostingView: NSHostingView<ScrollEdgeBarsContentView>
+    private let scroll: NSScrollView
+    private let top: NSView
+    private let bottom: NSView?
+    private let topHaze = SidebarEdgeHazeView(isTop: true)
+    private let bottomHaze = SidebarEdgeHazeView(isTop: false)
 
     init(scroll: NSScrollView, top: NSView, bottom: NSView? = nil) {
-        scroll.setContentHuggingPriority(.init(1), for: .horizontal)
-        scroll.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        scroll.setContentHuggingPriority(.init(1), for: .vertical)
-        scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
-        hostingView = NSHostingView(
-            rootView: ScrollEdgeBarsContentView(scroll: scroll, top: top, bottom: bottom)
-        )
-        hostingView.sizingOptions = []
+        self.scroll = scroll
+        self.top = top
+        self.bottom = bottom
         super.init(frame: .zero)
-        UI.pin(hostingView, to: self)
+        scroll.automaticallyAdjustsContentInsets = false
+        UI.pin(scroll, to: self)
+        addSubview(topHaze)
+        addSubview(bottomHaze)
+
+        for bar in [top, bottom].compactMap({ $0 }) {
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(bar)
+            let trailing = bar.trailingAnchor.constraint(equalTo: trailingAnchor)
+            // Gives way while the sidebar is collapsed to nothing.
+            trailing.priority = .init(999)
+            NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo: leadingAnchor), trailing])
+            bar.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(barFrameChanged), name: NSView.frameDidChangeNotification, object: bar
+            )
+        }
+        top.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor).isActive = true
+        bottom?.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor).isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-}
 
-private struct ScrollEdgeBarsContentView: View {
-    let scroll: NSScrollView
-    let top: NSView
-    let bottom: NSView?
+    @objc private func barFrameChanged() {
+        needsLayout = true
+        applyInsets()
+    }
 
-    @State private var measuredSafeArea = EdgeInsets()
+    override func layout() {
+        super.layout()
+        applyInsets()
+    }
 
-    var body: some View {
-        if #available(macOS 26.0, *) {
-            modernBody
-        } else {
-            legacyBody
+    private func applyInsets() {
+        let topInset = max(0, top.frame.maxY)
+        let bottomInset = bottom.map { max(0, bounds.height - $0.frame.minY) } ?? 0
+        topHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: topInset)
+        bottomHaze.frame = NSRect(x: 0, y: bounds.height - bottomInset, width: bounds.width, height: bottomInset)
+        let insets = scroll.contentInsets
+        if abs(insets.top - topInset) > 0.5 || abs(insets.bottom - bottomInset) > 0.5 {
+            scroll.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
+            scroll.tile()
         }
     }
 
-    @available(macOS 26.0, *)
-    @ViewBuilder
-    private var modernBody: some View {
-        if let bottom {
-            scrollContent
-                .safeAreaBar(edge: .top, spacing: 0) {
-                    EmbeddedBarView(bar: top)
-                        .background(alignment: .top) {
-                            SidebarEdgeHazeView(edge: .top)
-                                .ignoresSafeArea(.all, edges: .top)
-                        }
-                }
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    EmbeddedBarView(bar: bottom)
-                        .background(alignment: .bottom) {
-                            SidebarEdgeHazeView(edge: .bottom)
-                                .ignoresSafeArea(.all, edges: .bottom)
-                        }
-                }
-                .scrollEdgeEffectStyle(.soft, for: .all)
-        } else {
-            scrollContent
-                .safeAreaBar(edge: .top, spacing: 0) {
-                    EmbeddedBarView(bar: top)
-                        .background(alignment: .top) {
-                            SidebarEdgeHazeView(edge: .top)
-                                .ignoresSafeArea(.all, edges: .top)
-                        }
-                }
-                .scrollEdgeEffectStyle(.soft, for: .all)
-        }
-    }
-
-    @ViewBuilder
-    private var legacyBody: some View {
-        if let bottom {
-            scrollContent
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    VStack(spacing: 0) {
-                        EmbeddedBarView(bar: top)
-                        Divider()
-                    }
-                    .background(.ultraThinMaterial)
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        Divider()
-                        EmbeddedBarView(bar: bottom)
-                    }
-                    .background(.ultraThinMaterial)
-                }
-        } else {
-            scrollContent
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    VStack(spacing: 0) {
-                        EmbeddedBarView(bar: top)
-                        Divider()
-                    }
-                    .background(.ultraThinMaterial)
-                }
-        }
-    }
-
-    private var scrollContent: some View {
-        EmbeddedScrollView(scrollView: scroll, safeAreaInsets: measuredSafeArea)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(.all)
-            .overlay {
-                GeometryReader { proxy in
-                    Color.clear
-                        .allowsHitTesting(false)
-                        .onAppear { measuredSafeArea = proxy.safeAreaInsets }
-                        .onChange(of: proxy.safeAreaInsets) { _, newValue in
-                            measuredSafeArea = newValue
-                        }
-                }
-            }
+    /// Rows that have faded out above or below the bars cannot be clicked.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        let y = convert(point, from: superview).y
+        let insets = scroll.contentInsets
+        let faded = y < insets.top || y > bounds.height - insets.bottom
+        return faded && hit.isDescendant(of: scroll) && !(hit is NSScroller) ? self : hit
     }
 }
 
-/// Progressive blur backdrop for sidebar top/bottom bars, so scrolled AppKit `NSScrollView`
-/// rows blur smoothly beneath the floating tab strip and pinned controls.
-private struct SidebarEdgeHazeView: NSViewRepresentable {
-    enum Edge { case top, bottom }
-    let edge: Edge
-
-    func makeNSView(context: Context) -> SidebarEdgeHazeNSView {
-        SidebarEdgeHazeNSView(isTop: edge == .top)
-    }
-
-    func updateNSView(_ nsView: SidebarEdgeHazeNSView, context: Context) {}
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SidebarEdgeHazeNSView, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
-    }
-}
-
-private final class SidebarEdgeHazeNSView: NSView {
+/// Progressive blur over the content passing under a bar, strongest at the outer edge and
+/// gone at the bar's inner edge.
+private final class SidebarEdgeHazeView: NSView {
     private let haze: HazeEffectView<LinearGradientMaskProvider>
 
     init(isTop: Bool) {
@@ -321,105 +293,8 @@ private final class SidebarEdgeHazeNSView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-private struct EmbeddedScrollView: NSViewRepresentable {
-    let scrollView: NSScrollView
-    let safeAreaInsets: EdgeInsets
-
-    func makeNSView(context: Context) -> NSScrollView {
-        scrollView.automaticallyAdjustsContentInsets = true
-        return scrollView
-    }
-
-    func updateNSView(_ nsView: NSScrollView, context: Context) {
-        let base = nsView.superview?.safeAreaInsets ?? NSEdgeInsetsZero
-        let desired = NSEdgeInsets(
-            top: max(0, safeAreaInsets.top - base.top),
-            left: max(0, safeAreaInsets.leading - base.left),
-            bottom: max(0, safeAreaInsets.bottom - base.bottom),
-            right: max(0, safeAreaInsets.trailing - base.right)
-        )
-        if !insetsEqual(nsView.additionalSafeAreaInsets, desired) {
-            nsView.additionalSafeAreaInsets = desired
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
-        CGSize(
-            width: proposal.width ?? nsView.fittingSize.width,
-            height: proposal.height ?? nsView.fittingSize.height
-        )
-    }
-
-    private func insetsEqual(_ a: NSEdgeInsets, _ b: NSEdgeInsets) -> Bool {
-        abs(a.top - b.top) < 0.5
-            && abs(a.left - b.left) < 0.5
-            && abs(a.bottom - b.bottom) < 0.5
-            && abs(a.right - b.right) < 0.5
-    }
-}
-
-/// Hosts an AppKit bar view inside SwiftUI, sizing it to the proposed width and its
-/// Auto Layout fitting height so pinned controls never stretch or clip.
-private struct EmbeddedBarView: NSViewRepresentable {
-    let bar: NSView
-
-    func makeNSView(context: Context) -> BarHostView {
-        BarHostView(bar: bar)
-    }
-
-    func updateNSView(_ nsView: BarHostView, context: Context) {}
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: BarHostView, context: Context) -> CGSize? {
-        let width = proposal.width ?? nsView.fittingSize.width
-        guard width > 0 else { return nsView.fittingSize }
-        return nsView.measuredSize(forWidth: width)
-    }
-}
-
-private final class BarHostView: FlippedView {
-    private let widthConstraint: NSLayoutConstraint
-    private var lastMeasuredHeight: CGFloat = -1
-
-    init(bar: NSView) {
-        widthConstraint = bar.widthAnchor.constraint(equalToConstant: 240)
-        widthConstraint.priority = .init(999)
-        super.init(frame: .zero)
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(bar)
-        NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: topAnchor),
-            bar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            bar.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    func measuredSize(forWidth width: CGFloat) -> CGSize {
-        widthConstraint.constant = width
-        widthConstraint.isActive = true
-        let size = fittingSize
-        widthConstraint.isActive = false
-        let height = ceil(size.height)
-        lastMeasuredHeight = height
-        return CGSize(width: width, height: height)
-    }
-
-    override func layout() {
-        super.layout()
-        guard bounds.width > 0 else { return }
-        let previous = lastMeasuredHeight
-        let current = ceil(fittingSize.height)
-        if previous >= 0, abs(current - previous) > 0.5 {
-            lastMeasuredHeight = current
-            invalidateIntrinsicContentSize()
-        }
-    }
-}
-
-/// A scroll view that stays at the top while its bar insets settle, and on pre-macOS 26
-/// fades content out where it passes under those bars.
+/// A scroll view that stays at the top while its bar insets settle, and fades content out
+/// where it passes under those bars.
 final class EdgeScrollView: NSScrollView {
     /// How far inside a bar's inner edge the content is still partly visible.
     private static let fadeLength: CGFloat = 16
