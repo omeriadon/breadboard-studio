@@ -86,6 +86,7 @@ public final class CircuitCanvasNSView: NSView {
         labelSidesStale = false
         labelSides = ComponentRenderer.componentLabelSides(
             in: document,
+            avoidingWires: displayOptions.renderStyle == .schematic,
             telemetry: snapshot.componentTelemetry,
             isSimulating: isSimulationActive,
             showReferenceDesignators: displayOptions.showReferenceDesignators,
@@ -154,12 +155,6 @@ public final class CircuitCanvasNSView: NSView {
     public var onZoomChange: ((CGFloat) -> Void)?
 
     /// A net picked outside the canvas (the Outline & Nets list), kept lit until cleared.
-    /// Connections made inside breadboard strips. The schematic draws them as lines and pares the
-    /// boards back to a faint outline; empty leaves the boards drawn in full.
-    public var breadboardLinks: [BreadboardLink] = [] {
-        didSet { if breadboardLinks != oldValue { needsDisplay = true } }
-    }
-
     public var highlightedNet: ElectricalNet? {
         didSet { if highlightedNet != oldValue { needsDisplay = true } }
     }
@@ -815,10 +810,6 @@ public final class CircuitCanvasNSView: NSView {
                     ctx.setAlpha(0.55)
                 }
             }
-            if renderStyle == .schematic, !breadboardLinks.isEmpty {
-                ctx.saveGState()
-                ctx.setAlpha(effectiveSelection.breadboardIDs.contains(bb.id) ? 0.6 : 0.16)
-            }
             ComponentRenderer.drawBreadboard(
                 bb,
                 in: ctx,
@@ -832,9 +823,6 @@ public final class CircuitCanvasNSView: NSView {
                 isSimulating: simActive,
                 renderStyle: renderStyle
             )
-            if renderStyle == .schematic, !breadboardLinks.isEmpty {
-                ctx.restoreGState()
-            }
             if bbOffset != .zero || dimForCancel {
                 ctx.restoreGState()
             }
@@ -881,12 +869,7 @@ public final class CircuitCanvasNSView: NSView {
             return (wire, canvasPts)
         }
         let geometry = routes.map { WireGeometry.Input(id: $0.wire.id, points: $0.points, style: $0.wire.routingStyle) }
-            + linkGeometryInputs(in: document)
         let wirePaths = WireGeometryCache.shared.paths(for: geometry, appearance: appearance, wireWidth: wireWidth)
-
-        if renderStyle == .schematic, !breadboardLinks.isEmpty {
-            drawBreadboardLinks(in: ctx, theme: theme, paths: wirePaths)
-        }
 
         for (wire, canvasPts) in routes {
             let wTel = simActive ? effectiveSnapshot.wireTelemetry[wire.id] : nil
@@ -1252,39 +1235,10 @@ public final class CircuitCanvasNSView: NSView {
         ctx.restoreGState()
     }
 
-    /// Strip connections drawn as lines in the schematic, shaped and hopped like wires.
-    private func linkGeometryInputs(in document: CircuitDocument) -> [WireGeometry.Input] {
-        guard displayOptions.renderStyle == .schematic else { return [] }
-        return breadboardLinks.enumerated().compactMap { index, link in
-            guard let start = document.worldPosition(for: link.from),
-                  let end = document.worldPosition(for: link.to) else { return nil }
-            let points = WireRouter.route(from: start, to: end, style: .orthogonal, waypoints: []).map { $0.toCanvasPoint() }
-            return WireGeometry.Input(id: Self.linkID(index), points: points, style: .orthogonal)
-        }
-    }
-
-    private static func linkID(_ index: Int) -> UUID {
-        UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(truncatingIfNeeded: index >> 24),
-                    UInt8(truncatingIfNeeded: index >> 16), UInt8(truncatingIfNeeded: index >> 8),
-                    UInt8(truncatingIfNeeded: index)))
-    }
-
-    private func drawBreadboardLinks(in ctx: CGContext, theme: CanvasTheme, paths: [UUID: WirePath]) {
-        ctx.saveGState()
-        ctx.setStrokeColor(theme.textPrimary.copy(alpha: 0.75) ?? theme.textPrimary)
-        ctx.setLineWidth(1.6)
-        ctx.setLineJoin(.round)
-        for index in breadboardLinks.indices {
-            if let path = paths[Self.linkID(index)] { ctx.addPath(path.cgPath) }
-        }
-        ctx.strokePath()
-        ctx.restoreGState()
-    }
-
     /// The paths the wires are drawn along, for hit testing.
     private func drawnWirePaths() -> [UUID: WirePath] {
         WireGeometryCache.shared.paths(
-            for: document.wireGeometryInputs() + linkGeometryInputs(in: document),
+            for: document.wireGeometryInputs(),
             appearance: displayOptions.wireAppearance,
             wireWidth: CGFloat(max(0.8, min(10.0, displayOptions.wireThickness)))
         )
@@ -2039,6 +1993,7 @@ public final class CircuitCanvasNSView: NSView {
         grab = nil
         simplifyModifiedOrthogonalWires(wireIDs: Set(state.move.originalWireWaypoints.keys))
         callbacks.onDocumentChange(document, false)
+        callbacks.onEndUndoGroup?()
         didRecordUndoForDrag = false
         triggerHaptic()
         needsDisplay = true
@@ -2053,6 +2008,7 @@ public final class CircuitCanvasNSView: NSView {
             callbacks.onDocumentChange(state.original, false)
             callbacks.onCancelUndoGroup?()
         }
+        callbacks.onEndUndoGroup?()
         needsDisplay = true
     }
 
@@ -2367,6 +2323,7 @@ public final class CircuitCanvasNSView: NSView {
         hoveredWaypointHandle = nil
         document = updated
         callbacks.onDocumentChange(updated, false)
+        callbacks.onEndUndoGroup?()
     }
 
     // MARK: - Detachable Wire Endpoints
@@ -4090,6 +4047,7 @@ public final class CircuitCanvasNSView: NSView {
         if grab != nil { return }
 
         defer {
+            callbacks.onEndUndoGroup?()
             if let pending = pendingWireProbe, hypot(vp.x - pending.startView.x, vp.y - pending.startView.y) < 4.0 {
                 callbacks.onProbe?(.voltage(.wire(pending.wireID)))
             }

@@ -22,7 +22,7 @@ public enum CircuitExporter {
             bounds = bounds.union(r)
         }
 
-        let labelSides = ComponentRenderer.componentLabelSides(in: document)
+        let labelSides = ComponentRenderer.componentLabelSides(in: document, avoidingWires: document.components.contains(where: \.isSchematicSymbol))
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             let r = ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc).insetBy(dx: -18, dy: -24)
@@ -44,6 +44,10 @@ public enum CircuitExporter {
         }
 
         for wire in document.wires {
+            for waypoint in wire.waypoints {
+                let p = waypoint.toCanvasPoint()
+                bounds = bounds.union(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20))
+            }
             if let s = document.worldPosition(for: wire.start) {
                 let p = s.toCanvasPoint()
                 bounds = bounds.union(CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20))
@@ -73,7 +77,8 @@ public enum CircuitExporter {
         showVoltageColors: Bool = false,
         showPinLabels: Bool = true,
         wiring: WireAppearance = WireAppearance(),
-        wireWidth: CGFloat = 2.6
+        wireWidth: CGFloat = 2.6,
+        renderStyle: ComponentRenderStyle = .physical
     ) -> Data? {
         let padding: CGFloat = 44
         let content = contentBounds(for: document).insetBy(dx: -padding, dy: -padding)
@@ -114,6 +119,7 @@ public enum CircuitExporter {
             wiring: wiring,
             wireWidth: wireWidth,
             useBreadboardCache: true,
+            renderStyle: renderStyle,
             in: ctx
         )
         ctx.restoreGState()
@@ -131,7 +137,8 @@ public enum CircuitExporter {
         showVoltageColors: Bool = false,
         showPinLabels: Bool = true,
         wiring: WireAppearance = WireAppearance(),
-        wireWidth: CGFloat = 2.6
+        wireWidth: CGFloat = 2.6,
+        renderStyle: ComponentRenderStyle = .physical
     ) -> Data? {
         let padding: CGFloat = 44
         let content = contentBounds(for: document).insetBy(dx: -padding, dy: -padding)
@@ -161,6 +168,7 @@ public enum CircuitExporter {
             wiring: wiring,
             wireWidth: wireWidth,
             useBreadboardCache: false,
+            renderStyle: renderStyle,
             in: ctx
         )
         ctx.restoreGState()
@@ -180,7 +188,8 @@ public enum CircuitExporter {
         showVoltageColors: Bool = false,
         showPinLabels: Bool = true,
         wiring: WireAppearance = WireAppearance(),
-        wireWidth: CGFloat = 2.6
+        wireWidth: CGFloat = 2.6,
+        renderStyle: ComponentRenderStyle = .physical
     ) -> String {
         let theme = CanvasTheme(isDark: isDarkMode)
         let padding: CGFloat = 44
@@ -313,7 +322,7 @@ public enum CircuitExporter {
         }
 
         // Components
-        let labelSides = ComponentRenderer.componentLabelSides(in: document)
+        let labelSides = ComponentRenderer.componentLabelSides(in: document, avoidingWires: document.components.contains(where: \.isSchematicSymbol))
         let bodyFill = theme.hexString(for: theme.componentBodyFill)
         let bodyStroke = theme.hexString(for: theme.componentBodyStroke)
         let accentHex = theme.hexString(for: theme.accentBlue)
@@ -414,6 +423,7 @@ public enum CircuitExporter {
         wiring: WireAppearance,
         wireWidth: CGFloat,
         useBreadboardCache: Bool = true,
+        renderStyle: ComponentRenderStyle = .physical,
         in ctx: CGContext
     ) {
         ctx.setFillColor(theme.canvasBackground)
@@ -491,7 +501,8 @@ public enum CircuitExporter {
                 voltageColor: voltageCol,
                 current: wTel?.current ?? 0,
                 showCurrentFlow: false,
-                wireThickness: wireWidth,
+                wireThickness: wireWidth,,
+                renderStyle: renderStyle,
                 theme: theme,
                 path: paths[wire.id],
                 in: ctx
@@ -501,7 +512,12 @@ public enum CircuitExporter {
             for: document, wireThickness: wireWidth, size: wiring.junction, theme: theme, in: ctx
         )
 
-        let labelSides = ComponentRenderer.componentLabelSides(in: document)
+        // A schematic marks where wires join.
+        if renderStyle == .schematic {
+            ComponentRenderer.drawSolderJunctionDots(for: document, theme: theme, in: ctx)
+        }
+
+        let labelSides = ComponentRenderer.componentLabelSides(in: document, avoidingWires: renderStyle == .schematic)
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             ComponentRenderer.drawComponent(
@@ -513,6 +529,7 @@ public enum CircuitExporter {
                 theme: theme,
                 showPinLabels: showPinLabels,
                 connectedEndpoints: connected,
+                renderStyle: renderStyle,
                 labelSide: labelSides[comp.id] ?? .above
             )
         }

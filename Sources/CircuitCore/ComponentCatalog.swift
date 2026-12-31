@@ -52,6 +52,9 @@ public final class ComponentCatalog: @unchecked Sendable {
     public func descriptor(for typeID: String) -> ComponentDescriptor? {
         lock.lock()
         defer { lock.unlock() }
+        if typeID.hasPrefix(SchematicSymbols.prefix) {
+            return descriptorsByID[SchematicSymbols.baseTypeID(typeID)].map(SchematicSymbols.descriptor)
+        }
         return descriptorsByID[typeID]
     }
 

@@ -51,6 +51,10 @@ final class EditorModel: ObservableObject {
     private var observers: Set<AnyCancellable> = []
     private var isActive = true
     private var isDetached = false
+    private var schematicCache: SchematicSheet?
+    /// Held still under a drag, with `schematicPreview` showing where things have got to.
+    private var schematicGesture: SchematicSheet?
+    private var schematicPreview: CircuitDocument?
 
     /// - Parameter joined: a session that has already joined a host, whose circuit this file holds.
     init(file: BreadboardUIDocument, joined: DocumentSyncSession? = nil) {
@@ -156,6 +160,43 @@ final class EditorModel: ObservableObject {
         return options
     }
 
+    // MARK: - Views
+
+    private var isSchematic: Bool { settings.renderStyle == .schematic }
+
+    private var schematicSheet: SchematicSheet {
+        if let schematicGesture { return schematicGesture }
+        if let schematicCache, schematicCache.source == document { return schematicCache }
+        let sheet = schematicCache?.updated(to: document) ?? SchematicSheet(document)
+        schematicCache = sheet
+        return sheet
+    }
+
+    /// The circuit as the canvas draws it.
+    var drawnDocument: CircuitDocument {
+        isSchematic ? schematicPreview ?? schematicSheet.document : document
+    }
+
+    var drawnSnapshot: SimulationSnapshot {
+        isSchematic ? schematicSheet.snapshot(snapshot) : snapshot
+    }
+
+    /// Stores `updated`, a changed copy of `drawnDocument`.
+    func applyDrawn(_ updated: CircuitDocument, recordUndo: Bool = true) {
+        guard isSchematic else {
+            apply(updated, recordUndo: recordUndo)
+            return
+        }
+        let sheet = schematicSheet
+        if schematicGesture != nil { schematicPreview = updated }
+        guard updated != sheet.document else {
+            // Dragged back to where it started.
+            if schematicGesture != nil { apply(sheet.source, recordUndo: recordUndo) }
+            return
+        }
+        apply(sheet.merging(updated).document, recordUndo: recordUndo)
+    }
+
     // MARK: - Document
 
     private func changed() {
@@ -176,6 +217,7 @@ final class EditorModel: ObservableObject {
         var updated = updated
         if updated.id == nil { updated.id = document.id }
         guard updated != document else { return }
+        if let schematicCache { updated = schematicCache.pinning(updated) }
         if recordUndo {
             commitUndoGroup()
             history.recordSnapshot(document)
@@ -190,11 +232,14 @@ final class EditorModel: ObservableObject {
     func beginUndoGroup() {
         commitUndoGroup()
         pendingUndo = document
+        if isSchematic { schematicGesture = schematicSheet }
     }
 
     func commitUndoGroup() {
         if let pendingUndo, pendingUndo != document { history.recordSnapshot(pendingUndo) }
         pendingUndo = nil
+        schematicGesture = nil
+        schematicPreview = nil
         canUndo = history.canUndo
         canRedo = history.canRedo
     }
@@ -247,18 +292,18 @@ final class EditorModel: ObservableObject {
         var pruned = selection
         pruned.componentIDs.formIntersection(document.components.map(\.id))
         pruned.breadboardIDs.formIntersection(document.breadboards.map(\.id))
-        pruned.wireIDs.formIntersection(document.wires.map(\.id))
+        pruned.wireIDs.formIntersection(document.wires.map(\.id) + (schematicCache?.wireNets.keys.map { $0 } ?? []))
         pruned.labelIDs.formIntersection(document.labels.map(\.id))
-        pruned.netLabelIDs.formIntersection(document.netLabels.map(\.id))
+        pruned.netLabelIDs.formIntersection(document.netLabels.map(\.id) + (schematicCache?.labelPins.keys.map { $0 } ?? []))
         if pruned != selection { selection = pruned }
     }
 
     // MARK: - Editing
 
     func place(_ placement: Placement, at position: GridPoint) {
-        var updated = document
         switch placement {
         case .component(let typeID):
+            var updated = drawnDocument
             guard let descriptor = document.descriptor(for: typeID) else { return }
             let instance = ComponentInstance(
                 typeID: typeID,
@@ -268,9 +313,10 @@ final class EditorModel: ObservableObject {
                 properties: descriptor.defaultPropertyMap
             )
             updated.components.append(instance)
-            apply(updated)
+            applyDrawn(updated)
             selection = CanvasSelection(componentIDs: [instance.id])
         case .breadboard(let kind):
+            var updated = document
             let board = BreadboardInstance(
                 kind: kind,
                 label: document.nextBreadboardLabel(),
@@ -286,50 +332,51 @@ final class EditorModel: ObservableObject {
     }
 
     func addWire(from start: PinEndpoint, to end: PinEndpoint) {
+        var updated = drawnDocument
         guard start != end,
-              !document.wires.contains(where: {
+              !updated.wires.contains(where: {
                   ($0.start == start && $0.end == end) || ($0.start == end && $0.end == start)
               }) else { return }
-        var updated = document
         let options = displayOptions
         var waypoints: [GridPoint] = []
-        if options.routingMode == .autoRoute,
-           let a = document.worldPosition(for: start), let b = document.worldPosition(for: end) {
-            waypoints = document.newWireWaypoints(from: a, to: b, through: [], mode: .autoRoute, style: .orthogonal)
+        // The schematic routes its own wires.
+        if !isSchematic, options.routingMode == .autoRoute,
+           let a = updated.worldPosition(for: start), let b = updated.worldPosition(for: end) {
+            waypoints = updated.newWireWaypoints(from: a, to: b, through: [], mode: .autoRoute, style: .orthogonal)
         }
         updated.wires.append(Wire(
             start: start, end: end, color: settings.wireColor,
             routingStyle: options.effectiveWireStyle, waypoints: waypoints, label: ""
         ))
-        apply(updated)
+        applyDrawn(updated)
     }
 
     func rotateSelection() {
-        var updated = document
+        var updated = drawnDocument
         for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
             updated.components[index].rotation = updated.components[index].rotation.nextClockwise
         }
-        apply(updated)
+        applyDrawn(updated)
     }
 
     func flipSelection() {
-        var updated = document
+        var updated = drawnDocument
         for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
             updated.components[index].toggleMirror(screenHorizontal: true)
         }
-        apply(updated)
+        applyDrawn(updated)
     }
 
     func deleteSelection() {
         guard !selection.isEmpty else { return }
-        var updated = document
+        var updated = drawnDocument
         updated.removeWires(ids: selection.wireIDs)
         updated.removeComponents(ids: selection.componentIDs)
         updated.removeBreadboards(ids: selection.breadboardIDs)
         updated.removeLabels(ids: selection.labelIDs)
         updated.removeNetLabels(ids: selection.netLabelIDs)
         selection.clear()
-        apply(updated)
+        applyDrawn(updated)
     }
 
     func applyBreadboardFinish() {
@@ -443,7 +490,16 @@ final class EditorModel: ObservableObject {
 
     /// Where to mark each probe, following the part it is on.
     var probePoints: [CGPoint] {
-        recorder.channels.compactMap { CircuitScene.anchor(of: $0.quantity, in: document) }
+        let drawn = drawnDocument
+        let sheet = isSchematic ? schematicSheet : nil
+        return recorder.channels.compactMap {
+            CircuitScene.anchor(of: sheet?.drawnQuantity($0.quantity) ?? $0.quantity, in: drawn)
+        }
+    }
+
+    /// A probe placed on the canvas, in the canvas's own terms.
+    func probeDrawn(_ quantity: ProbeQuantity) {
+        probe(isSchematic ? schematicSheet.storedQuantity(quantity) : quantity)
     }
 
     func probe(_ quantity: ProbeQuantity) {

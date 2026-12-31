@@ -130,7 +130,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     private func fitIfFollowing() {
         guard followsContent, bounds.width > 0, bounds.height > 0 else { return }
         let area = fitArea
-        let content = CircuitScene.contentBounds(of: model.document)
+        let content = CircuitScene.contentBounds(of: model.drawnDocument)
         guard area.width > 0, area.height > 0 else { return }
         if let fitted, fitted.area == area, fitted.content == content { return }
         fitted = (area, content)
@@ -165,9 +165,9 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         ctx.scaleBy(x: zoom, y: zoom)
 
         var scene = CircuitScene(
-            document: model.document,
+            document: model.drawnDocument,
             theme: theme,
-            snapshot: model.snapshot,
+            snapshot: model.drawnSnapshot,
             selection: model.selection,
             options: model.displayOptions,
             animationPhase: model.animationPhase
@@ -190,7 +190,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     private func hit(_ viewPoint: CGPoint) -> CircuitHit? {
         // A finger needs a bigger target than a Pencil.
-        CircuitScene.hitTest(world(viewPoint), in: model.document, tolerance: (usingPencil ? 9 : 16) / zoom)
+        CircuitScene.hitTest(world(viewPoint), in: model.drawnDocument, tolerance: (usingPencil ? 9 : 16) / zoom)
     }
 
     private func select(_ hit: CircuitHit?) {
@@ -217,10 +217,10 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     private func probe(_ hit: CircuitHit) {
         switch hit {
-        case .wire(let id): model.probe(.voltage(.wire(id)))
+        case .wire(let id): model.probeDrawn(.voltage(.wire(id)))
         case .component(let id): model.probe(.current(componentID: id))
         case .pin, .hole:
-            if let endpoint = hit.endpoint { model.probe(.voltage(.endpoint(endpoint))) }
+            if let endpoint = hit.endpoint { model.probeDrawn(.voltage(.endpoint(endpoint))) }
         case .label, .netLabel, .breadboard: break
         }
     }
@@ -313,7 +313,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
                 let end = world(location)
                 marquee = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
                                  width: abs(end.x - start.x), height: abs(end.y - start.y))
-                if let marquee { model.selection = CircuitScene.selection(in: marquee, of: model.document) }
+                if let marquee { model.selection = CircuitScene.selection(in: marquee, of: model.drawnDocument) }
             case nil:
                 break
             }
@@ -363,14 +363,14 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     private func startMove(at start: CGPoint) -> Drag {
         model.beginUndoGroup()
-        return .move(start: world(start), original: model.document)
+        return .move(start: world(start), original: model.drawnDocument)
     }
 
     /// Applies the drag to the current document, so edits arriving from another device survive it.
     private func move(from original: CircuitDocument, by translation: CGPoint) {
         let delta = GridPoint.fromCanvasPoint(translation)
         let selection = model.selection
-        var updated = model.document
+        var updated = model.drawnDocument
 
         var componentIDs = selection.componentIDs
         // Parts plugged into a moving board ride along.
@@ -403,7 +403,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
                 updated.netLabels[index].position = item.position + delta
             }
         }
-        model.apply(updated, recordUndo: false)
+        model.applyDrawn(updated, recordUndo: false)
     }
 
     private func endDrag() {

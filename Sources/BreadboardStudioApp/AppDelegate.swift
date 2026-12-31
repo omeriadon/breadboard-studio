@@ -564,6 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Update Board from Circuit") { [unowned self] in viewModel.updateBoardFromCircuit() },
             studio("Auto-Route Board") { [unowned self] in viewModel.toggleAutoRoute() },
             studio("Arrange Board Parts") { [unowned self] in viewModel.arrangeBoardParts() },
+            studio("Arrange Schematic") { [unowned self] in viewModel.arrangeSchematic() },
             studio("Check Board") { [unowned self] in viewModel.checkBoard() },
             submenu("PCB Routing Layer", layerItems),
         ])
