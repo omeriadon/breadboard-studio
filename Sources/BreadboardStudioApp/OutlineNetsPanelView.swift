@@ -45,8 +45,8 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
     var onSelectLabel: ((UUID) -> Void)?
     var onSelectNet: ((Int) -> Void)?
 
-    private let sectionControl = NSSegmentedControl(
-        labels: ["Parts", "Connections"], trackingMode: .selectOne, target: nil, action: nil
+    private let sectionControl = GlassSegmentedControl(
+        [.init("Parts"), .init("Connections")], controlSize: .large
     )
     /// Says what a connection is, for anyone who has not met the word "net".
     private let search = NSSearchField()
@@ -71,12 +71,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
         super.init(frame: frameRect)
 
         sectionControl.selectedSegment = Section.parts.rawValue
-        sectionControl.segmentDistribution = .fillEqually
-        sectionControl.controlSize = .large
-        if #available(macOS 26.0, *) { sectionControl.borderShape = .capsule }
-        if #available(macOS 27.0, *) { sectionControl.role = .tabs }
-        sectionControl.target = self
-        sectionControl.action = #selector(sectionChanged)
+        sectionControl.onSelect = { [weak self] _ in self?.sectionChanged() }
         sectionControl.setAccessibilityLabel("Outline section")
 
         search.controlSize = .small
@@ -243,7 +238,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
 
     // MARK: - Actions
 
-    @objc private func sectionChanged() {
+    private func sectionChanged() {
         rebuild()
     }
 

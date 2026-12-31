@@ -17,9 +17,10 @@ final class TemplatesSheetController: StudioSheetController {
         ], .vertical, spacing: 3)
         let header = UI.stack([titles, UI.spacer(), close], insets: NSEdgeInsets(top: 18, left: 20, bottom: 10, right: 20))
 
-        let tabs = NSSegmentedControl(labels: ["Templates", "Guided Labs"], trackingMode: .selectOne,
-                                      target: self, action: #selector(tabChanged(_:)))
-        tabs.selectedSegment = 0
+        let tabs = GlassSegmentedControl([.init("Templates"), .init("Guided Labs")])
+        tabs.onSelect = { [weak self] index in
+            self?.showPage(index)
+        }
         let tabRow = UI.stack([UI.spacer(), tabs, UI.spacer()], insets: NSEdgeInsets(top: 0, left: 20, bottom: 12, right: 20))
         tabRow.distribution = .equalCentering
 
@@ -60,9 +61,9 @@ final class TemplatesSheetController: StudioSheetController {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    @objc private func tabChanged(_ sender: NSSegmentedControl) {
+    private func showPage(_ selected: Int) {
         for (index, page) in pages.enumerated() {
-            page.isHidden = index != sender.selectedSegment
+            page.isHidden = index != selected
         }
     }
 

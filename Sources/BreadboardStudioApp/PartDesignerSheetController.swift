@@ -14,8 +14,11 @@ final class PartDesignerSheetController: StudioSheetController {
     private let summaryField = CommitField("", placeholder: "Description")
     private let footprintPopUp = NSPopUpButton()
     private let valuePopUp = NSPopUpButton()
-    private let tools = NSSegmentedControl()
-    private let tabs = NSSegmentedControl(labels: ["Pins", "Properties"], trackingMode: .selectOne, target: nil, action: nil)
+    private let tools = GlassSegmentedControl(
+        PartTool.allCases.map { .init(symbol: $0.symbol, toolTip: $0.rawValue) },
+        fillsEqually: false
+    )
+    private let tabs = GlassSegmentedControl([.init("Pins"), .init("Properties")])
     private let list = NSStackView()
     private let problems = UI.wrapping("", size: 11, color: .secondaryLabelColor)
     private var saveButton: ActionButton!
@@ -58,15 +61,9 @@ final class PartDesignerSheetController: StudioSheetController {
     // MARK: - Layout
 
     private func build() {
-        tools.segmentCount = PartTool.allCases.count
-        tools.trackingMode = .selectOne
-        for (index, tool) in PartTool.allCases.enumerated() {
-            tools.setImage(StudioTheme.symbol(tool.symbol, size: 12, description: tool.rawValue), forSegment: index)
-            tools.setToolTip(tool.rawValue, forSegment: index)
+        tools.onSelect = { [weak self] _ in
+            self?.toolChanged()
         }
-        tools.selectedSegment = 0
-        tools.target = self
-        tools.action = #selector(toolChanged)
         tools.setAccessibilityLabel("Drawing tool")
 
         valuePopUp.target = self
@@ -75,9 +72,9 @@ final class PartDesignerSheetController: StudioSheetController {
         footprintPopUp.target = self
         footprintPopUp.action = #selector(footprintChanged)
         footprintPopUp.setAccessibilityLabel("Footprint")
-        tabs.selectedSegment = 0
-        tabs.target = self
-        tabs.action = #selector(tabChanged)
+        tabs.onSelect = { [weak self] _ in
+            self?.tabChanged()
+        }
 
         nameField.onEdit = { [weak self] in
             self?.canvas.part.name = $0
@@ -318,7 +315,7 @@ final class PartDesignerSheetController: StudioSheetController {
 
     // MARK: - Actions
 
-    @objc private func toolChanged() {
+    private func toolChanged() {
         canvas.tool = PartTool.allCases[max(0, tools.selectedSegment)]
     }
 
@@ -335,7 +332,7 @@ final class PartDesignerSheetController: StudioSheetController {
         }
     }
 
-    @objc private func tabChanged() {
+    private func tabChanged() {
         rebuildList()
     }
 
