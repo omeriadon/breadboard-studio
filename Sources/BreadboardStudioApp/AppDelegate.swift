@@ -559,8 +559,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Reset Selected Wire Waypoints", when: { [unowned self] in
                 !viewModel.selection.wireIDs.isEmpty
             }) { [unowned self] in viewModel.resetSelectedWaypoints() },
-            studio("Auto-Route Wires") { [unowned self] in
-                viewModel.canvasController.canvasView?.autoRouteSelectedWires()
+            studio("Tidy Wires") { [unowned self] in
+                viewModel.canvasController.canvasView?.tidyWires()
             },
             studio("Clean Up Wires") { [unowned self] in
                 viewModel.canvasController.canvasView?.cleanUpWires()

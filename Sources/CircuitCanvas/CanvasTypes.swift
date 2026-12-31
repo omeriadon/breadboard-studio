@@ -205,6 +205,13 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var showPinLabels: Bool
     public var wireColor: WireColor
     public var wireRoutingStyle: WireRoutingStyle
+    public var routingMode: WireRoutingMode = .direct
+    public var wireAppearance = WireAppearance()
+    public var currentDirection: CurrentDirection = .conventional
+    /// The shape of the next wire: Auto-Route only makes sense with right angles.
+    public var effectiveWireStyle: WireRoutingStyle {
+        routingMode == .autoRoute ? .orthogonal : wireRoutingStyle
+    }
     public var isSimulating: Bool = false
     public var gridStyle: CanvasGridStyle = .blueprintLines
     public var gridOpacity: Double = 1.0
@@ -298,6 +305,35 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     }
 }
 
+// MARK: - Grid
+
+/// Which grid lines are visible at a zoom, so the canvas and the status bar agree.
+public enum CanvasGrid {
+    static let minimumAlpha: CGFloat = 0.05
+
+    /// Grid squares between major lines; doubled and quadrupled when far out.
+    public static func majorStep(interval: Int, zoom: CGFloat) -> Int {
+        max(1, interval) * (zoom < 0.28 ? 4 : zoom < 0.5 ? 2 : 1)
+    }
+
+    static func minorAlpha(style: CanvasGridStyle, zoom: CGFloat) -> CGFloat {
+        guard zoom < 0.65 else { return 1 }
+        let fade: (from: CGFloat, over: CGFloat) = switch style {
+        case .dots: (0.35, 0.30)
+        case .crosshairs: (0.45, 0.20)
+        case .blueprintLines, .hidden: (0.30, 0.35)
+        }
+        return max(0, min(1, (zoom - fade.from) / fade.over))
+    }
+
+    /// Grid squares between neighbouring lines that are actually drawn. A hidden grid still
+    /// snaps every square.
+    public static func visibleStep(style: CanvasGridStyle, zoom: CGFloat, majorInterval: Int) -> Int {
+        guard style != .hidden, minorAlpha(style: style, zoom: zoom) <= minimumAlpha else { return 1 }
+        return majorStep(interval: majorInterval, zoom: zoom)
+    }
+}
+
 // MARK: - Interaction Callbacks
 
 public struct CanvasInteractionCallbacks {
@@ -342,8 +378,11 @@ public struct CanvasInteractionCallbacks {
     /// Fired when the user clicks to place a multimeter probe on the canvas.
     public var onProbePlaced: ((_ isRed: Bool, _ endpoint: PinEndpoint) -> Void)?
 
-    /// Fired on cursor movement with the hovered breadboard hole name (e.g. `"BB1 · E14"`) or grid coordinate (`"12, 8"`).
+    /// Fired on cursor movement with the hovered breadboard hole name (e.g. `"BB1 · E14"`), if any.
     public var onCursorGridChange: ((_ label: String?) -> Void)?
+
+    /// The grid point under the pointer, in the document's units.
+    public var onCursorPositionChange: ((_ text: String?) -> Void)?
 
     /// Fired when the user places a component via interactive keyboard-to-cursor placement, preserving live rotation.
     public var onPlaceComponent: ((_ typeID: String, _ position: GridPoint, _ rotation: Rotation) -> Void)?

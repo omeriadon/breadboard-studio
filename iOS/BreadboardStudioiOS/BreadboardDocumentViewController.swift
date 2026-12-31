@@ -622,6 +622,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         var document = CircuitDocument(title: "Untitled Circuit")
         // A new circuit gets a random identity, so two blank files never sync with each other.
         document.id = UUID()
+        document.resolvedUnits = StudioSettings.shared.newDocumentUnits
         let url = URL.temporaryDirectory.appending(path: "Untitled Circuit.breadboard")
         try document.encodeJSON().write(to: url, options: .atomic)
         return url
@@ -630,6 +631,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private func writeTemporaryDocument(from template: CircuitTemplate) throws -> URL {
         var document = template.build()
         document.id = UUID()
+        document.resolvedUnits = StudioSettings.shared.newDocumentUnits
         let sanitized = template.title
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")

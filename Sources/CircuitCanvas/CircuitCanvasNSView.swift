@@ -17,15 +17,19 @@ public final class CircuitCanvasNSView: NSView {
 
     // MARK: - State
 
-    /// Last auto-routed leg, so a preview redraw does not search again.
-    var autoRouteCache: (from: GridPoint, to: GridPoint, interior: [GridPoint])?
+    /// The last wire preview's corners, so a redraw does not search again.
+    var routeCache: (from: GridPoint, to: GridPoint, placed: [GridPoint], mode: WireRoutingMode, waypoints: [GridPoint])?
+    /// What new wires route around, gathered once per document.
+    var routingFieldCache: RoutingField?
     var hoveredPill: CanvasPillAction? {
         didSet { if hoveredPill != oldValue { needsDisplay = true } }
     }
 
     public var document: CircuitDocument = CircuitDocument() {
         didSet {
-            autoRouteCache = nil
+            routeCache = nil
+            routingFieldCache = nil
+            if oldValue.units != document.units, lastReportedCursorGrid != nil { reportCursorGrid(at: hoverWorldPoint) }
             equationNets = nil
             labelSidesStale = true
             rebuildConnectedEndpointCache()
@@ -836,10 +840,6 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
 
-        if renderStyle == .schematic, !breadboardLinks.isEmpty {
-            drawBreadboardLinks(in: ctx, theme: theme)
-        }
-
         // An endpoint drag previews its result without touching the document until mouse up.
         let wireDocument: CircuitDocument
         let wireEndpoints: Set<PinEndpoint>
@@ -861,9 +861,10 @@ public final class CircuitCanvasNSView: NSView {
         if !bundled.isEmpty {
             looseDocument.wires.removeAll { bundled.contains($0.id) }
         }
-        for wire in looseDocument.wires {
+        let appearance = displayOptions.wireAppearance
+        let routes: [(wire: Wire, points: [CGPoint])] = looseDocument.wires.compactMap { wire in
             guard let startGrid = document.worldPosition(for: wire.start),
-                  let endGrid = document.worldPosition(for: wire.end) else { continue }
+                  let endGrid = document.worldPosition(for: wire.end) else { return nil }
             let gridPts = WireRouter.route(from: startGrid, to: endGrid, style: wire.routingStyle, waypoints: wire.waypoints)
             var canvasPts = gridPts.map { $0.toCanvasPoint() }
             if freeDragOffset != .zero && !canvasPts.isEmpty {
@@ -877,6 +878,17 @@ public final class CircuitCanvasNSView: NSView {
                     applyEndpointPreviewOffset(freeDragOffset, atStart: false, style: wire.routingStyle, to: &canvasPts)
                 }
             }
+            return (wire, canvasPts)
+        }
+        let geometry = routes.map { WireGeometry.Input(id: $0.wire.id, points: $0.points, style: $0.wire.routingStyle) }
+            + linkGeometryInputs(in: document)
+        let wirePaths = WireGeometryCache.shared.paths(for: geometry, appearance: appearance, wireWidth: wireWidth)
+
+        if renderStyle == .schematic, !breadboardLinks.isEmpty {
+            drawBreadboardLinks(in: ctx, theme: theme, paths: wirePaths)
+        }
+
+        for (wire, canvasPts) in routes {
             let wTel = simActive ? effectiveSnapshot.wireTelemetry[wire.id] : nil
             let voltageCol = showVoltage ? wTel.map { theme.voltageColor(for: $0.voltage) } : nil
 
@@ -900,6 +912,8 @@ public final class CircuitCanvasNSView: NSView {
                 isSimulating: simActive,
                 renderStyle: renderStyle,
                 theme: theme,
+                path: wirePaths[wire.id],
+                currentDirection: displayOptions.currentDirection,
                 in: ctx
             )
             }
@@ -918,6 +932,7 @@ public final class CircuitCanvasNSView: NSView {
                     showVoltageColors: showVoltage,
                     wireThickness: wireWidth,
                     isSimulating: simActive,
+                    size: appearance.junction,
                     theme: theme,
                     in: ctx
                 )
@@ -1089,16 +1104,17 @@ public final class CircuitCanvasNSView: NSView {
         // 5. Active wire preview
         if let startEP = wiringStart, let startGrid = document.worldPosition(for: startEP) {
             let endGrid = wiringPreviewEndpoint.flatMap { document.worldPosition(for: $0) } ?? snappedGridPoint(for: hoverWorldPoint)
+            let style = displayOptions.effectiveWireStyle
             let route = buildWiringPreviewRoute(
                 from: startGrid,
                 to: endGrid,
-                style: displayOptions.wireRoutingStyle,
+                style: style,
                 waypoints: wiringWaypoints,
                 flipElbow: wiringFlipElbow
-            )
+            ).map { $0.toCanvasPoint() }
             ComponentRenderer.drawWire(
-                points: route.map { $0.toCanvasPoint() },
-                style: displayOptions.wireRoutingStyle,
+                points: route,
+                style: style,
                 baseColor: theme.color(for: displayOptions.wireColor),
                 showCurrentFlow: false,
                 isPreview: true,
@@ -1106,6 +1122,9 @@ public final class CircuitCanvasNSView: NSView {
                 isSimulating: false,
                 renderStyle: renderStyle,
                 theme: theme,
+                path: WireGeometry.Input.previewPath(
+                    points: route, style: style, over: geometry, appearance: appearance, wireWidth: wireWidth
+                ),
                 in: ctx
             )
             // Start & endpoint ring highlights
@@ -1115,11 +1134,11 @@ public final class CircuitCanvasNSView: NSView {
             ctx.strokeEllipse(in: CGRect(x: startPt.x - 6, y: startPt.y - 6, width: 12, height: 12))
 
             let endPt = endGrid.toCanvasPoint()
-            if wiringPreviewIsTJunction {
+            if wiringPreviewIsTJunction, let dot = appearance.junction.radius(wireWidth: Double(wireWidth)) {
                 ComponentRenderer.drawSolderJunctionDot(
                     at: endPt,
                     color: theme.color(for: displayOptions.wireColor),
-                    radius: max(4.2, wireWidth * 1.48),
+                    radius: CGFloat(dot),
                     theme: theme,
                     in: ctx
                 )
@@ -1233,21 +1252,42 @@ public final class CircuitCanvasNSView: NSView {
         ctx.restoreGState()
     }
 
-    private func drawBreadboardLinks(in ctx: CGContext, theme: CanvasTheme) {
+    /// Strip connections drawn as lines in the schematic, shaped and hopped like wires.
+    private func linkGeometryInputs(in document: CircuitDocument) -> [WireGeometry.Input] {
+        guard displayOptions.renderStyle == .schematic else { return [] }
+        return breadboardLinks.enumerated().compactMap { index, link in
+            guard let start = document.worldPosition(for: link.from),
+                  let end = document.worldPosition(for: link.to) else { return nil }
+            let points = WireRouter.route(from: start, to: end, style: .orthogonal, waypoints: []).map { $0.toCanvasPoint() }
+            return WireGeometry.Input(id: Self.linkID(index), points: points, style: .orthogonal)
+        }
+    }
+
+    private static func linkID(_ index: Int) -> UUID {
+        UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(truncatingIfNeeded: index >> 24),
+                    UInt8(truncatingIfNeeded: index >> 16), UInt8(truncatingIfNeeded: index >> 8),
+                    UInt8(truncatingIfNeeded: index)))
+    }
+
+    private func drawBreadboardLinks(in ctx: CGContext, theme: CanvasTheme, paths: [UUID: WirePath]) {
         ctx.saveGState()
         ctx.setStrokeColor(theme.textPrimary.copy(alpha: 0.75) ?? theme.textPrimary)
         ctx.setLineWidth(1.6)
         ctx.setLineJoin(.round)
-        for link in breadboardLinks {
-            guard let start = document.worldPosition(for: link.from),
-                  let end = document.worldPosition(for: link.to) else { continue }
-            let points = WireRouter.route(from: start, to: end, style: .orthogonal, waypoints: []).map { $0.toCanvasPoint() }
-            guard let first = points.first else { continue }
-            ctx.move(to: first)
-            points.dropFirst().forEach { ctx.addLine(to: $0) }
+        for index in breadboardLinks.indices {
+            if let path = paths[Self.linkID(index)] { ctx.addPath(path.cgPath) }
         }
         ctx.strokePath()
         ctx.restoreGState()
+    }
+
+    /// The paths the wires are drawn along, for hit testing.
+    private func drawnWirePaths() -> [UUID: WirePath] {
+        WireGeometryCache.shared.paths(
+            for: document.wireGeometryInputs() + linkGeometryInputs(in: document),
+            appearance: displayOptions.wireAppearance,
+            wireWidth: CGFloat(max(0.8, min(10.0, displayOptions.wireThickness)))
+        )
     }
 
     private func drawDragPreview(in ctx: CGContext, theme: CanvasTheme, renderStyle: ComponentRenderStyle) {
@@ -1392,8 +1432,8 @@ public final class CircuitCanvasNSView: NSView {
             return nil
 
         case .blueprintLines:
-            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.30) / 0.35))
-            if minorAlpha > 0.04 && interval > 1 {
+            let minorAlpha = CanvasGrid.minorAlpha(style: .blueprintLines, zoom: zoom)
+            if minorAlpha > CanvasGrid.minimumAlpha && interval > 1 {
                 let minorPath = CGMutablePath()
                 for i in 1..<interval {
                     let p = CGFloat(i) * pitch
@@ -1440,12 +1480,12 @@ public final class CircuitCanvasNSView: NSView {
             }
 
         case .dots:
-            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.35) / 0.30))
+            let minorAlpha = CanvasGrid.minorAlpha(style: .dots, zoom: zoom)
             let minorR = 1.1 / zoom
             let minorD = minorR * 2
             let majorR = 1.9 / zoom
             let majorD = majorR * 2
-            if minorAlpha > 0.05 {
+            if minorAlpha > CanvasGrid.minimumAlpha {
                 let minorPath = CGMutablePath()
                 for x in 0...interval {
                     let px = CGFloat(x) * pitch - minorR
@@ -1472,8 +1512,8 @@ public final class CircuitCanvasNSView: NSView {
         case .crosshairs:
             let armMajor = 4.2 / zoom
             let armMinor = 2.0 / zoom
-            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.45) / 0.20))
-            if minorAlpha > 0.05 {
+            let minorAlpha = CanvasGrid.minorAlpha(style: .crosshairs, zoom: zoom)
+            if minorAlpha > CanvasGrid.minimumAlpha {
                 let minorPath = CGMutablePath()
                 for x in 0...interval {
                     let px = CGFloat(x) * pitch
@@ -1519,17 +1559,7 @@ public final class CircuitCanvasNSView: NSView {
         guard style != .hidden, theme.gridOpacity > 0.001 else { return }
 
         let pitch = CGFloat(CircuitMetrics.gridPitch)
-        let baseInterval = max(1, displayOptions.majorGridInterval)
-        // Adaptive zoom-coarsening: step major grid spacing up by 2× below 0.5 and 4× below 0.28
-        let stepMultiplier: Int
-        if zoom < 0.28 {
-            stepMultiplier = 4
-        } else if zoom < 0.5 {
-            stepMultiplier = 2
-        } else {
-            stepMultiplier = 1
-        }
-        let interval = baseInterval * stepMultiplier
+        let interval = CanvasGrid.majorStep(interval: displayOptions.majorGridInterval, zoom: zoom)
 
         // Fast-path: blit a single cached periodic tile across the visible viewport in 1 CoreGraphics draw call.
         let backingScale = window?.backingScaleFactor ?? max(1.0, hypot(ctx.ctm.a, ctx.ctm.b) / max(zoom, 0.01))
@@ -1556,9 +1586,9 @@ public final class CircuitCanvasNSView: NSView {
 
         case .blueprintLines:
             // Smoothly fade minor grid lines below zoom < 0.65
-            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.30) / 0.35))
+            let minorAlpha = CanvasGrid.minorAlpha(style: .blueprintLines, zoom: zoom)
 
-            if minorAlpha > 0.04 {
+            if minorAlpha > CanvasGrid.minimumAlpha {
                 var minorSegments: [CGPoint] = []
                 minorSegments.reserveCapacity(((endX - startX + 1) + (endY - startY + 1)) * 2)
                 for x in startX...endX where interval == 1 || x % interval != 0 {
@@ -1617,14 +1647,14 @@ public final class CircuitCanvasNSView: NSView {
             }
 
         case .dots:
-            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.35) / 0.30))
+            let minorAlpha = CanvasGrid.minorAlpha(style: .dots, zoom: zoom)
             let minorR = 1.1 / zoom
             let majorR = 1.9 / zoom
             let countX = max(0, endX - startX + 1)
             let countY = max(0, endY - startY + 1)
             ctx.saveGState()
             ctx.setLineCap(.round)
-            if minorAlpha > 0.05 {
+            if minorAlpha > CanvasGrid.minimumAlpha {
                 var minorSegments: [CGPoint] = []
                 minorSegments.reserveCapacity(countX * countY * 2)
                 for x in startX...endX {
@@ -1657,8 +1687,8 @@ public final class CircuitCanvasNSView: NSView {
         case .crosshairs:
             let armMajor = 4.2 / zoom
             let armMinor = 2.0 / zoom
-            let minorAlpha: CGFloat = zoom >= 0.65 ? 1.0 : max(0, min(1, (zoom - 0.45) / 0.20))
-            if minorAlpha > 0.05 {
+            let minorAlpha = CanvasGrid.minorAlpha(style: .crosshairs, zoom: zoom)
+            if minorAlpha > CanvasGrid.minimumAlpha {
                 let countX = max(0, endX - startX + 1)
                 let countY = max(0, endY - startY + 1)
                 var minorSegments: [CGPoint] = []
@@ -3000,38 +3030,8 @@ public final class CircuitCanvasNSView: NSView {
 
     private func hitTestWire(worldPoint: CGPoint, tolerance: CGFloat = 7.0) -> Wire? {
         let tol = tolerance * hitToleranceScale
-        for wire in looseWires.reversed() {
-            guard let startGrid = document.worldPosition(for: wire.start),
-                  let endGrid = document.worldPosition(for: wire.end) else { continue }
-            let pts = WireRouter.route(from: startGrid, to: endGrid, style: wire.routingStyle, waypoints: wire.waypoints).map { $0.toCanvasPoint() }
-            if wire.routingStyle == .jumperCurved && pts.count == 2 {
-                let a = pts[0]
-                let b = pts[1]
-                let dist = hypot(b.x - a.x, b.y - a.y)
-                let lift = min(56.0, max(16.0, dist * 0.24))
-                let ctrl = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - lift)
-                var prev = a
-                for i in 1...16 {
-                    let t = CGFloat(i) / 16.0
-                    let mt = 1 - t
-                    let cur = CGPoint(
-                        x: mt * mt * a.x + 2 * mt * t * ctrl.x + t * t * b.x,
-                        y: mt * mt * a.y + 2 * mt * t * ctrl.y + t * t * b.y
-                    )
-                    if distanceFromPoint(worldPoint, toSegment: prev, cur) <= tol {
-                        return wire
-                    }
-                    prev = cur
-                }
-            } else {
-                for i in 0..<max(0, pts.count - 1) {
-                    if distanceFromPoint(worldPoint, toSegment: pts[i], pts[i + 1]) <= tol {
-                        return wire
-                    }
-                }
-            }
-        }
-        return nil
+        let paths = drawnWirePaths()
+        return looseWires.reversed().first { paths[$0.id].map { $0.distance(to: worldPoint) <= tol } ?? false }
     }
 
     private func computeMarqueeSelection(for rect: CGRect, additive: Bool, baseSelection: CanvasSelection) -> CanvasSelection {
@@ -3055,10 +3055,9 @@ public final class CircuitCanvasNSView: NSView {
                 result.breadboardIDs.insert(bb.id)
             }
         }
-        for wire in looseWires {
-            if self.wire(wire, intersects: rect) {
-                result.wireIDs.insert(wire.id)
-            }
+        let paths = drawnWirePaths()
+        for wire in looseWires where paths[wire.id].map({ self.path($0, intersects: rect) }) ?? false {
+            result.wireIDs.insert(wire.id)
         }
         for bus in document.wireBuses where bus.collapsed && busIntersects(bus, rect) {
             result.wireIDs.formUnion(bus.wireIDs)
@@ -3073,38 +3072,10 @@ public final class CircuitCanvasNSView: NSView {
         return result
     }
 
-    private func wire(_ wire: Wire, intersects rect: CGRect) -> Bool {
-        guard let startGrid = document.worldPosition(for: wire.start),
-              let endGrid = document.worldPosition(for: wire.end) else { return false }
-        let pts = WireRouter.route(from: startGrid, to: endGrid, style: wire.routingStyle, waypoints: wire.waypoints)
-            .map { $0.toCanvasPoint() }
-        if wire.routingStyle == .jumperCurved && pts.count == 2 {
-            let a = pts[0]
-            let b = pts[1]
-            let dist = hypot(b.x - a.x, b.y - a.y)
-            let lift = min(56.0, max(16.0, dist * 0.24))
-            let ctrl = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - lift)
-            var prev = a
-            for i in 1...16 {
-                let t = CGFloat(i) / 16.0
-                let mt = 1 - t
-                let cur = CGPoint(
-                    x: mt * mt * a.x + 2 * mt * t * ctrl.x + t * t * b.x,
-                    y: mt * mt * a.y + 2 * mt * t * ctrl.y + t * t * b.y
-                )
-                if segmentIntersectsRect(prev, cur, rect) {
-                    return true
-                }
-                prev = cur
-            }
-            return false
+    private func path(_ path: WirePath, intersects rect: CGRect) -> Bool {
+        path.runs.contains { run in
+            zip(run.points, run.points.dropFirst()).contains { segmentIntersectsRect($0, $1, rect) }
         }
-        for i in 0..<max(0, pts.count - 1) {
-            if segmentIntersectsRect(pts[i], pts[i + 1], rect) {
-                return true
-            }
-        }
-        return false
     }
 
     private func segmentIntersectsRect(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
@@ -3267,6 +3238,7 @@ public final class CircuitCanvasNSView: NSView {
         lastReportedCursorGrid = nil
         reportHover(nil)
         callbacks.onCursorGridChange?(nil)
+        callbacks.onCursorPositionChange?(nil)
         updateCursor()
         needsDisplay = true
     }
@@ -3481,16 +3453,13 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func reportCursorGrid(at wp: CGPoint) {
-        let gp = snappedGridPoint(for: wp)
-        let label: String
-        if let holeHit = hitTestBreadboardHole(worldPoint: wp) {
-            label = "\(holeHit.breadboard.label) · \(holeHit.hole.displayLabel)"
-        } else {
-            label = "\(gp.x), \(gp.y)"
-        }
-        if lastReportedCursorGrid != label {
-            lastReportedCursorGrid = label
-            callbacks.onCursorGridChange?(label)
+        let hole = hitTestBreadboardHole(worldPoint: wp).map { "\($0.breadboard.label) · \($0.hole.displayLabel)" }
+        let position = document.resolvedUnits.format(point: snappedGridPoint(for: wp))
+        let report = "\(hole ?? "")|\(position)"
+        if lastReportedCursorGrid != report {
+            lastReportedCursorGrid = report
+            callbacks.onCursorGridChange?(hole)
+            callbacks.onCursorPositionChange?(position)
         }
     }
 
@@ -5284,6 +5253,27 @@ public final class CircuitCanvasNSView: NSView {
         }
     }
 
+    private func currentRoutingField() -> RoutingField {
+        if let routingFieldCache { return routingFieldCache }
+        let field = document.routingField()
+        routingFieldCache = field
+        return field
+    }
+
+    /// The new wire's waypoints in the current routing mode.
+    private func routedWaypoints(from start: GridPoint, to end: GridPoint, through placed: [GridPoint]) -> [GridPoint] {
+        let mode = displayOptions.routingMode
+        if let cache = routeCache, cache.from == start, cache.to == end, cache.placed == placed, cache.mode == mode {
+            return cache.waypoints
+        }
+        let waypoints = document.newWireWaypoints(
+            from: start, to: end, through: placed, mode: mode,
+            style: .orthogonal, field: currentRoutingField()
+        )
+        routeCache = (start, end, placed, mode, waypoints)
+        return waypoints
+    }
+
     private func buildWiringPreviewRoute(
         from start: GridPoint,
         to end: GridPoint,
@@ -5295,8 +5285,8 @@ public final class CircuitCanvasNSView: NSView {
             return WireRouter.route(from: start, to: end, style: style, waypoints: waypoints)
         }
         guard flipElbow else {
-            let interior = autoRoutedInterior(from: waypoints.last ?? start, to: end)
-            return WireRouter.route(from: start, to: end, style: style, waypoints: waypoints + interior)
+            return WireRouter.route(from: start, to: end, style: style,
+                                    waypoints: routedWaypoints(from: start, to: end, through: waypoints))
         }
         let lastAnchor = waypoints.last ?? start
         var previewWaypoints = waypoints
@@ -5325,10 +5315,10 @@ public final class CircuitCanvasNSView: NSView {
               let endGrid = document.worldPosition(for: end) else {
             return waypoints
         }
-        let lastAnchor = waypoints.last ?? startGrid
         guard flipElbow else {
-            return waypoints + autoRoutedInterior(from: lastAnchor, to: endGrid)
+            return routedWaypoints(from: startGrid, to: endGrid, through: waypoints)
         }
+        let lastAnchor = waypoints.last ?? startGrid
         guard lastAnchor.x != endGrid.x && lastAnchor.y != endGrid.y else {
             return waypoints
         }
@@ -5411,14 +5401,14 @@ public final class CircuitCanvasNSView: NSView {
             start: start,
             end: end,
             waypoints: wiringWaypoints,
-            style: displayOptions.wireRoutingStyle,
+            style: displayOptions.effectiveWireStyle,
             flipElbow: wiringFlipElbow
         )
         let wire = Wire(
             start: start,
             end: end,
             color: displayOptions.wireColor,
-            routingStyle: displayOptions.wireRoutingStyle,
+            routingStyle: displayOptions.effectiveWireStyle,
             waypoints: finalWaypoints
         )
         var updated = document
@@ -5475,14 +5465,14 @@ public final class CircuitCanvasNSView: NSView {
             start: startEP,
             end: junctionEP,
             waypoints: wiringWaypoints,
-            style: displayOptions.wireRoutingStyle,
+            style: displayOptions.effectiveWireStyle,
             flipElbow: wiringFlipElbow
         )
         let newWire = Wire(
             start: startEP,
             end: junctionEP,
             color: displayOptions.wireColor,
-            routingStyle: displayOptions.wireRoutingStyle,
+            routingStyle: displayOptions.effectiveWireStyle,
             waypoints: finalWaypoints
         )
 
@@ -5515,7 +5505,7 @@ public final class CircuitCanvasNSView: NSView {
             start: startEP,
             end: endEP,
             color: displayOptions.wireColor,
-            routingStyle: displayOptions.wireRoutingStyle,
+            routingStyle: displayOptions.effectiveWireStyle,
             waypoints: priorWaypoints
         )
         var updated = document

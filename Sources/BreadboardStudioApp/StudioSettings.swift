@@ -62,6 +62,8 @@ public enum SyncedSetting: String, CaseIterable, Sendable {
     case showPinLabels, showDesignators, showValues, showTooltips, highlightNet
     case zoomSensitivity, invertScrollZoom
     case autoWire, routingStyle, wireColor, wireThickness
+    case routingMode, crossingStyle, cornerStyle, junctionDots, currentDirection
+    case defaultLengthUnit, defaultGridSpacing
     case simulationSpeed, showCurrentFlow, currentFlowSpeed, showVoltageColors
     case themePreset, theme, breadboardFinish, renderStyle
     case exportScale, exportGrid, exportSimulation, bomFormat
@@ -136,7 +138,24 @@ public final class StudioSettings: ObservableObject {
     @Published public var wireColor: WireColor { didSet { save(wireColor.rawValue, "wireColor") } }
     @Published public var wireThickness: Double { didSet { save(wireThickness, "wireThickness") } }
 
+    @Published public var wireRoutingMode: WireRoutingMode { didSet { save(wireRoutingMode.rawValue, "routingMode") } }
+    @Published public var wireCrossingStyle: WireCrossingStyle { didSet { save(wireCrossingStyle.rawValue, "crossingStyle") } }
+    @Published public var wireCornerStyle: WireCornerStyle { didSet { save(wireCornerStyle.rawValue, "cornerStyle") } }
+    @Published public var junctionDotSize: JunctionDotSize { didSet { save(junctionDotSize.rawValue, "junctionDots") } }
+    public var wireAppearance: WireAppearance {
+        WireAppearance(crossing: wireCrossingStyle, corner: wireCornerStyle, junction: junctionDotSize)
+    }
+
+    // New documents
+    @Published public var defaultLengthUnit: LengthUnit { didSet { save(defaultLengthUnit.rawValue, "defaultLengthUnit") } }
+    /// Millimetres one grid square stands for in a new document.
+    @Published public var defaultGridSpacing: Double { didSet { save(defaultGridSpacing, "defaultGridSpacing") } }
+    public var newDocumentUnits: DocumentUnits {
+        DocumentUnits(unit: defaultLengthUnit, millimetresPerSquare: defaultGridSpacing)
+    }
+
     // Simulation
+    @Published public var currentDirection: CurrentDirection { didSet { save(currentDirection.rawValue, "currentDirection") } }
     @Published public var defaultSimulationSpeed: Double { didSet { save(defaultSimulationSpeed, "simulationSpeed") } }
     @Published public var showCurrentFlow: Bool { didSet { save(showCurrentFlow, "showCurrentFlow") } }
     @Published public var currentFlowSpeed: Double { didSet { save(currentFlowSpeed, "currentFlowSpeed") } }
@@ -221,6 +240,13 @@ public final class StudioSettings: ObservableObject {
         wireRoutingStyle = choice("routingStyle", .orthogonal)
         wireColor = choice("wireColor", .green)
         wireThickness = value("wireThickness", 2.6)
+        wireRoutingMode = choice("routingMode", .direct)
+        wireCrossingStyle = choice("crossingStyle", .plain)
+        wireCornerStyle = choice("cornerStyle", .rounded)
+        junctionDotSize = choice("junctionDots", .medium)
+        currentDirection = choice("currentDirection", .conventional)
+        defaultLengthUnit = choice("defaultLengthUnit", .millimetres)
+        defaultGridSpacing = DocumentUnits.sanitised(value("defaultGridSpacing", DocumentUnits.pitchMillimetres))
 
         defaultSimulationSpeed = value("simulationSpeed", 1.0)
         showCurrentFlow = value("showCurrentFlow", true)
@@ -325,6 +351,13 @@ public final class StudioSettings: ObservableObject {
         wireRoutingStyle = fresh.wireRoutingStyle
         wireColor = fresh.wireColor
         wireThickness = fresh.wireThickness
+        wireRoutingMode = fresh.wireRoutingMode
+        wireCrossingStyle = fresh.wireCrossingStyle
+        wireCornerStyle = fresh.wireCornerStyle
+        junctionDotSize = fresh.junctionDotSize
+        currentDirection = fresh.currentDirection
+        defaultLengthUnit = fresh.defaultLengthUnit
+        defaultGridSpacing = fresh.defaultGridSpacing
         defaultSimulationSpeed = fresh.defaultSimulationSpeed
         showCurrentFlow = fresh.showCurrentFlow
         currentFlowSpeed = fresh.currentFlowSpeed

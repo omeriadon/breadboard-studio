@@ -71,7 +71,9 @@ public enum CircuitExporter {
         isDarkMode: Bool = false,
         showGrid: Bool = true,
         showVoltageColors: Bool = false,
-        showPinLabels: Bool = true
+        showPinLabels: Bool = true,
+        wiring: WireAppearance = WireAppearance(),
+        wireWidth: CGFloat = 2.6
     ) -> Data? {
         let padding: CGFloat = 44
         let content = contentBounds(for: document).insetBy(dx: -padding, dy: -padding)
@@ -109,6 +111,8 @@ public enum CircuitExporter {
             showGrid: showGrid,
             showVoltageColors: showVoltageColors,
             showPinLabels: showPinLabels,
+            wiring: wiring,
+            wireWidth: wireWidth,
             useBreadboardCache: true,
             in: ctx
         )
@@ -125,7 +129,9 @@ public enum CircuitExporter {
         isDarkMode: Bool = false,
         showGrid: Bool = true,
         showVoltageColors: Bool = false,
-        showPinLabels: Bool = true
+        showPinLabels: Bool = true,
+        wiring: WireAppearance = WireAppearance(),
+        wireWidth: CGFloat = 2.6
     ) -> Data? {
         let padding: CGFloat = 44
         let content = contentBounds(for: document).insetBy(dx: -padding, dy: -padding)
@@ -152,6 +158,8 @@ public enum CircuitExporter {
             showGrid: showGrid,
             showVoltageColors: showVoltageColors,
             showPinLabels: showPinLabels,
+            wiring: wiring,
+            wireWidth: wireWidth,
             useBreadboardCache: false,
             in: ctx
         )
@@ -170,7 +178,9 @@ public enum CircuitExporter {
         isDarkMode: Bool = false,
         showGrid: Bool = true,
         showVoltageColors: Bool = false,
-        showPinLabels: Bool = true
+        showPinLabels: Bool = true,
+        wiring: WireAppearance = WireAppearance(),
+        wireWidth: CGFloat = 2.6
     ) -> String {
         let theme = CanvasTheme(isDark: isDarkMode)
         let padding: CGFloat = 44
@@ -270,33 +280,34 @@ public enum CircuitExporter {
             lines.append(String(format: ##"  <circle cx="%.1f" cy="%.1f" r="4" fill="#c97b3c"/>"##, p.x, p.y))
         }
 
-        // Wires
+        // Wires, along the same paths the canvas draws
+        let paths = document.wirePaths(appearance: wiring, wireWidth: wireWidth)
         for wire in document.wires {
-            guard let startGrid = document.worldPosition(for: wire.start),
-                  let endGrid = document.worldPosition(for: wire.end) else { continue }
-            let pts = WireRouter.route(from: startGrid, to: endGrid, style: wire.routingStyle, waypoints: wire.waypoints).map { $0.toCanvasPoint() }
+            guard let path = paths[wire.id] else { continue }
             let wColor: String
             if showVoltageColors, let tel = snapshot.wireTelemetry[wire.id] {
                 wColor = theme.hexString(for: theme.voltageColor(for: tel.voltage))
             } else {
                 wColor = theme.hexString(for: theme.color(for: wire.color))
             }
-            if wire.routingStyle == .jumperCurved && pts.count == 2 {
-                let a = pts[0]
-                let b = pts[1]
-                let dist = hypot(b.x - a.x, b.y - a.y)
-                let lift = min(56.0, max(16.0, dist * 0.24))
-                let cx = (a.x + b.x) / 2
-                let cy = (a.y + b.y) / 2 - lift
+            let data = path.runs.map { run in
+                "M " + run.points.map { String(format: "%.2f %.2f", $0.x, $0.y) }.joined(separator: " L ")
+            }.joined(separator: " ")
+            lines.append(String(
+                format: #"  <path d="%@" fill="none" stroke="%@" stroke-width="%.1f" stroke-linecap="round" stroke-linejoin="round"/>"#,
+                data, wColor, wireWidth
+            ))
+        }
+        if let radius = wiring.junction.radius(wireWidth: Double(wireWidth)) {
+            for junction in ComponentRenderer.junctions(in: document).sorted(by: {
+                ($0.point.y, $0.point.x) < ($1.point.y, $1.point.x)
+            }) {
+                let centre = junction.point.toCanvasPoint()
+                let color = junction.color.map { theme.hexString(for: theme.color(for: $0)) }
+                    ?? theme.hexString(for: theme.textPrimary)
                 lines.append(String(
-                    format: #"  <path d="M %.1f %.1f Q %.1f %.1f %.1f %.1f" fill="none" stroke="%@" stroke-width="2.8" stroke-linecap="round"/>"#,
-                    a.x, a.y, cx, cy, b.x, b.y, wColor
-                ))
-            } else {
-                let ptStr = pts.map { String(format: "%.1f,%.1f", $0.x, $0.y) }.joined(separator: " ")
-                lines.append(String(
-                    format: #"  <polyline points="%@" fill="none" stroke="%@" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
-                    ptStr, wColor
+                    format: #"  <circle cx="%.1f" cy="%.1f" r="%.1f" fill="%@"/>"#,
+                    centre.x, centre.y, radius, color
                 ))
             }
         }
@@ -400,6 +411,8 @@ public enum CircuitExporter {
         showGrid: Bool,
         showVoltageColors: Bool,
         showPinLabels: Bool,
+        wiring: WireAppearance,
+        wireWidth: CGFloat,
         useBreadboardCache: Bool = true,
         in ctx: CGContext
     ) {
@@ -464,6 +477,7 @@ public enum CircuitExporter {
 
         PCBRenderer.draw(document, in: ctx, theme: theme)
 
+        let paths = document.wirePaths(appearance: wiring, wireWidth: wireWidth)
         for wire in document.wires {
             guard let startGrid = document.worldPosition(for: wire.start),
                   let endGrid = document.worldPosition(for: wire.end) else { continue }
@@ -477,10 +491,15 @@ public enum CircuitExporter {
                 voltageColor: voltageCol,
                 current: wTel?.current ?? 0,
                 showCurrentFlow: false,
+                wireThickness: wireWidth,
                 theme: theme,
+                path: paths[wire.id],
                 in: ctx
             )
         }
+        ComponentRenderer.drawSolderJunctionDots(
+            for: document, wireThickness: wireWidth, size: wiring.junction, theme: theme, in: ctx
+        )
 
         let labelSides = ComponentRenderer.componentLabelSides(in: document)
         for comp in document.components {
