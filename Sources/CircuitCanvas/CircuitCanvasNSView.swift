@@ -5806,7 +5806,6 @@ public final class CircuitCanvasNSView: NSView {
     @objc private func ctxZoomToFit() { zoomToFit() }
     @objc private func ctxResetZoom() { resetZoom() }
 }
-#endif
 
 extension CanvasDisplayOptions {
     /// How far a scroll zooms, or `nil` when it should pan. Holding ⌘ or ⌥ does the other thing
@@ -5820,3 +5819,4 @@ extension CanvasDisplayOptions {
         return invertScrollZoom ? points : -points
     }
 }
+#endif
