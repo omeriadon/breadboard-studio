@@ -114,7 +114,7 @@ public final class StudioSettings: ObservableObject {
     }
 
     private static let prefix = "studio."
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     public let syncedStore: SyncedSettingsStore
     private var isResetting = false
     private var remoteSyncObserver: NSObjectProtocol?

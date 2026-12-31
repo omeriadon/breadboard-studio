@@ -260,6 +260,30 @@ struct SettingsEffectTests {
         #expect(again.pcbTrackWidth == 0.8)
     }
 
+    @Test func openPanesRecentPartsAndProbesComeBack() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let name = "tests.settings.session.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let file = folder.appendingPathComponent("a.breadboard")
+        let resistor = part("R1")
+        try CircuitDocument(components: [resistor]).encodeJSON().write(to: file)
+
+        let first = StudioViewModel(settings: StudioSettings(defaults: defaults))
+        #expect(first.openDocument(at: file))
+        first.addProbeChannel(.current(componentID: resistor.id))
+        first.showMultimeter = true
+        first.addComponent(typeID: "resistor")
+
+        let again = StudioViewModel(settings: StudioSettings(defaults: defaults))
+        #expect(again.showOscilloscopeDrawer)
+        #expect(again.showMultimeter)
+        #expect(again.recentComponentIDs == ["resistor"])
+        #expect(again.openDocument(at: file))
+        #expect(again.probeRecorder.channels.map(\.quantity) == [.current(componentID: resistor.id)])
+    }
+
     @Test func boxSelectionRules() {
         #expect(!BoxSelectionRule.touching.needsEnclosure(leftward: false))
         #expect(BoxSelectionRule.enclosed.needsEnclosure(leftward: true))

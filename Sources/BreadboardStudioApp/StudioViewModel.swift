@@ -124,7 +124,9 @@ public final class StudioViewModel: ObservableObject {
     public var isWindowOccluded = false {
         didSet { if isWindowOccluded != oldValue { updateSimulationTimer() } }
     }
-    @Published public var showOscilloscopeDrawer: Bool = false
+    @Published public var showOscilloscopeDrawer: Bool = false {
+        didSet { settings.defaults.set(showOscilloscopeDrawer, forKey: SessionKey.scope) }
+    }
     @Published public var drawerTab: DrawerTab = .oscilloscope
     @Published public var showTemplatesSheet: Bool = false
     @Published public var showCreateICSheet: Bool = false
@@ -138,7 +140,9 @@ public final class StudioViewModel: ObservableObject {
     @Published public var commandPaletteMode: CommandPaletteMode = .all
     @Published public private(set) var recentComponentIDs: [String] = []
     @Published public var showCustomBreadboardSheet: Bool = false
-    @Published public var showMultimeter: Bool = false
+    @Published public var showMultimeter: Bool = false {
+        didSet { settings.defaults.set(showMultimeter, forKey: SessionKey.meter) }
+    }
     @Published public var multimeterProbes = MultimeterProbes()
     @Published public var statusToast: String?
     @Published public var showLeftSidebar: Bool = true
@@ -208,6 +212,10 @@ public final class StudioViewModel: ObservableObject {
     public init(settings: StudioSettings? = nil, document: CircuitDocument? = nil) {
         let settings = settings ?? .shared
         self.settings = settings
+        // What was open when the app last ran.
+        _showOscilloscopeDrawer = Published(initialValue: settings.defaults.bool(forKey: SessionKey.scope))
+        _showMultimeter = Published(initialValue: settings.defaults.bool(forKey: SessionKey.meter))
+        _recentComponentIDs = Published(initialValue: settings.defaults.stringArray(forKey: SessionKey.recents) ?? [])
         let initial = document ?? Self.blankDocument(settings.newDocumentKind, settings: settings)
         self.document = initial
         self.savedDocument = initial
@@ -804,6 +812,7 @@ public final class StudioViewModel: ObservableObject {
     public func addProbeChannel(_ quantity: ProbeQuantity) {
         objectWillChange.send()
         probeRecorder.add(quantity, document: document)
+        saveProbes()
         if isSimulating { probeRecorder.record(snapshot, document: document) }
         drawerTab = .oscilloscope
         showOscilloscopeDrawer = true
@@ -814,6 +823,37 @@ public final class StudioViewModel: ObservableObject {
     public func removeProbeChannel(id: UUID) {
         objectWillChange.send()
         probeRecorder.remove(id: id)
+        saveProbes()
+    }
+
+    // MARK: - Restored between launches
+
+    private enum SessionKey {
+        static let scope = "studio.session.showsScope"
+        static let meter = "studio.session.showsMeter"
+        static let recents = "studio.session.recentParts"
+        static let probes = "studio.session.probes."
+    }
+
+    /// Scope probes are remembered against the circuit's file, not written into it.
+    private var probesKey: String? { currentFileURL.map { SessionKey.probes + $0.path } }
+
+    private func saveProbes() {
+        guard let probesKey else { return }
+        let quantities = probeRecorder.channels.map(\.quantity)
+        if quantities.isEmpty {
+            settings.defaults.removeObject(forKey: probesKey)
+        } else if let data = try? JSONEncoder().encode(quantities) {
+            settings.defaults.set(data, forKey: probesKey)
+        }
+    }
+
+    private func restoreProbes() {
+        guard let probesKey, let data = settings.defaults.data(forKey: probesKey),
+              let quantities = try? JSONDecoder().decode([ProbeQuantity].self, from: data) else { return }
+        for quantity in quantities {
+            probeRecorder.add(quantity, document: document)
+        }
     }
 
     private func noteRecentComponent(_ typeID: String) {
@@ -824,6 +864,7 @@ public final class StudioViewModel: ObservableObject {
             list.removeSubrange(6...)
         }
         recentComponentIDs = list
+        settings.defaults.set(list, forKey: SessionKey.recents)
     }
 
     public func addBreadboard(kind: BreadboardKind, at position: GridPoint? = nil) {
@@ -1791,6 +1832,7 @@ public final class StudioViewModel: ObservableObject {
         selection.clear()
         clearProbes()
         probeRecorder.removeAll()
+        restoreProbes()
         lastPlacement = nil
         history.clear()
         updateHistoryFlags()
