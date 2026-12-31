@@ -10,7 +10,7 @@ permissions:
 jobs:
   typecheck:
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
@@ -25,3 +25,7 @@ jobs:
             -F "$platform/Developer/Library/Frameworks" \
             -I "$platform/Developer/usr/lib" \
             Tests/iOSUITests/*.swift
+      - name: Run the whole suite with PR 11 merged in
+        run: |
+          swift build --build-tests
+          swift test --skip-build
