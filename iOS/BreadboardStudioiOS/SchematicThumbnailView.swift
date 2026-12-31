@@ -362,10 +362,14 @@ private struct Pen {
         }
     }
 
-    private func mosfet() {
+    private func mosfet(isPChannel: Bool = false) {
         mosfetBody()
-        arrow(27, 16, 18.5, 16, head: 4.5)
-        text("N", 34, 16, size: 7)
+        if isPChannel {
+            arrow(18.5, 16, 27, 16, head: 4.5)
+        } else {
+            arrow(27, 16, 18.5, 16, head: 4.5)
+        }
+        text(isPChannel ? "P" : "N", 34, 16, size: 7)
     }
 
     private func mosfetBody() {
@@ -1005,6 +1009,8 @@ private struct Pen {
             bjt(npn: false)
         case .nMosfet:
             mosfet()
+        case .pMosfet:
+            mosfet(isPChannel: true)
         case .pc817:
             rect(3, 3, 34, 26, radius: 3, width: 1)
             line([(11, 6), (11, 12)])

@@ -10,7 +10,7 @@
 ![Liquid Glass on macOS 26+](https://img.shields.io/badge/Liquid%20Glass-macOS%2026%2B-0A84FF)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![Pure AppKit](https://img.shields.io/badge/UI-Pure%20AppKit-5856D6)
-![696 tests](https://img.shields.io/badge/tests-696-34C759)
+![698 tests](https://img.shields.io/badge/tests-698-34C759)
 
 </div>
 

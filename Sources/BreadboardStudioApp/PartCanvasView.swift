@@ -260,6 +260,16 @@ final class PartCanvasView: NSView {
         onChange?()
     }
 
+    /// Forgets the selection and any drag, whose indices only mean something for the part they were made on.
+    func clearSelection() {
+        selected = nil
+        dragStart = nil
+        dragEnd = nil
+        originalShape = nil
+        originalPin = nil
+        needsDisplay = true
+    }
+
     func deleteSelection() {
         switch selected {
         case .shape(let index) where part.shapes.indices.contains(index):

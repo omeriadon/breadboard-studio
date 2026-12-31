@@ -138,6 +138,7 @@ final class PartDesignerSheetController: StudioSheetController {
     // MARK: - Loading
 
     private func load(_ part: CustomPartDefinition) {
+        canvas.clearSelection()
         canvas.part = part
         nameField.stringValue = part.name
         nameField.refresh(part.name)
