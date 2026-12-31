@@ -434,7 +434,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
                 newScope?.stopAccessingSecurityScopedResource()
                 self.pendingJoin?.stop()
                 self.pendingJoin = nil
-                self.showError("“\(url.lastPathComponent)” couldn’t be opened.")
+                self.showError(doc.isFromNewerVersion
+                    ? CircuitDocumentError.newerVersion.localizedDescription
+                    : "“\(url.lastPathComponent)” couldn’t be opened.")
                 return
             }
             if self.presentedViewController === self.browser, !self.browser.isBeingDismissed {

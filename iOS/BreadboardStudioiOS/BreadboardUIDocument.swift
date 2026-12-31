@@ -55,7 +55,7 @@ final class BreadboardUIDocument: UIDocument {
 
     /// Set once the file turns out to be from a newer version, so this older copy is never
     /// written over it.
-    private var isFromNewerVersion = false
+    private(set) var isFromNewerVersion = false
 
     override func contents(forType typeName: String) throws -> Any {
         if isFromNewerVersion { throw CircuitDocumentError.newerVersion }

@@ -29,7 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var shortcutsController: KeyboardShortcutsWindowController?
     private var aboutController: AboutWindowController?
     private let recentMenu = NSMenu(title: "Open Recent")
-    private var pendingURL: URL?
+    /// Files handed over before the app finished launching.
+    private var pendingURLs: [URL] = []
+    private var hasFinishedLaunching = false
+    private var hasOpenedFile = false
     private var bridge: MCPBridgeServer?
 
     /// Read directly, so launch and menu state need no document.
@@ -40,13 +43,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = settings.appearance
         NSApp.mainMenu = makeMainMenu()
-        if let pendingURL {
-            self.pendingURL = nil
-            open(pendingURL)
-        } else {
-            start()
+        hasFinishedLaunching = true
+        pendingURLs.forEach(open)
+        pendingURLs = []
+        // A file opened from Finder can also arrive just after this, so the Welcome window waits
+        // a turn of the run loop before it decides there is nothing to show.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if !hasOpenedFile { start() }
+            RecoveryPrompt.offer { [weak self] record in self?.restore(record) ?? false }
         }
-        RecoveryPrompt.offer { [weak self] record in self?.restore(record) ?? false }
         // Launch Services activates a bundled app itself, except when asked not to (`open -g`).
         if Bundle.main.bundleIdentifier == nil {
             NSApp.activate()
@@ -100,8 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if NSApp.mainMenu == nil {
-            pendingURL = urls.first
+        hasOpenedFile = hasOpenedFile || !urls.isEmpty
+        if !hasFinishedLaunching {
+            pendingURLs += urls
         } else {
             urls.forEach(open)
         }
