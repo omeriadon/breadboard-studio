@@ -113,6 +113,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let statusGlass: any GlassSurface
     let instrumentsPane: DockablePane
     let meterPane: DockablePane
+    let analyzerPane: DockablePane
+    private var analyzer: CircuitAnalyzerPanelView?
     /// The split view's second pane, minimised to a bar.
     private var isSplitMinimised = false
     private let splitHeader = PaneHeaderView(title: "Split View", symbol: "rectangle.split.2x1")
@@ -198,6 +200,14 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             metrics: .init(size: { CGSize(width: 290, height: meterHeight()) }),
             defaults: paneDefaults, onClose: { closeMeter() }
         )
+        var closeAnalyzer: () -> Void = {}
+        analyzerPane = DockablePane(
+            id: "analyzer", title: "Circuit Analyzer", symbol: "chart.xyaxis.line",
+            initialPosition: PanePosition(x: 0.5, y: 0.5),
+            metrics: .init(size: { CGSize(width: 820, height: 600) }, isResizable: true,
+                           minimumSize: CGSize(width: 460, height: 320)),
+            defaults: paneDefaults, onClose: { closeAnalyzer() }
+        )
         splitBar = StudioTheme.glass(splitHeader)
 
         let toast = UI.stack([toastIcon, toastLabel], spacing: 7, insets: NSEdgeInsets(top: 7, left: 12, bottom: 7, right: 12))
@@ -214,10 +224,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         closeInstruments = { [weak self] in self?.activeViewModel.showOscilloscopeDrawer = false }
         closeMeter = { [weak self] in self?.activeViewModel.setMultimeterVisible(false) }
+        closeAnalyzer = { [weak self] in self?.activeViewModel.showCircuitAnalyzerPane = false }
         meterHeight = { [weak self] in
             PaneHeaderView.height + 1 + (self?.meter?.fittingSize.height ?? 300)
         }
-        for pane in [instrumentsPane, meterPane] {
+        for pane in [instrumentsPane, meterPane, analyzerPane] {
             pane.mainWindow = { [weak self] in
                 guard let self, !isMainClosed, let window = self.window, window.isVisible else { return nil }
                 return window
@@ -297,7 +308,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         canvasSplit.addArrangedSubview(primaryPane)
 
         for view in [canvasSplit, toolbarHaze, statusGlass, tuningPill, toolRail,
-                     instrumentsPane.surface, meterPane.surface, splitBar, issuePill, toastGlass,
+                     instrumentsPane.surface, meterPane.surface, analyzerPane.surface, splitBar, issuePill, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
@@ -495,6 +506,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     func adoptSidebars(of other: StudioWindowController) {
         instrumentsPane.adopt(other.instrumentsPane)
         meterPane.adopt(other.meterPane)
+        analyzerPane.adopt(other.analyzerPane)
         splitFraction = other.splitFraction
         viewModel.showLeftSidebar = other.viewModel.showLeftSidebar
         viewModel.showRightSidebar = other.viewModel.showRightSidebar
@@ -507,6 +519,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         } ?? false
         instrumentsPane.isSuspended = isMainClosed || isHiddenTab
         meterPane.isSuspended = isMainClosed || isHiddenTab
+        analyzerPane.isSuspended = isMainClosed || isHiddenTab
         if isHiddenTab { liveSyncPopover?.close() }
     }
 
@@ -631,6 +644,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// Makes the instruments and meter the first time they are asked for. Call while their panes are
     /// still hidden, so unhiding them reaches them.
     private func makeShownPanels() {
+        if viewModel.showCircuitAnalyzerPane, analyzer == nil {
+            let view = CircuitAnalyzerPanelView(viewModel: viewModel)
+            analyzer = view
+            analyzerPane.setContent(view)
+        }
         if viewModel.showOscilloscopeDrawer, drawer == nil {
             let view = OscilloscopeDrawerPanelView(viewModel: viewModel)
             drawer = view
@@ -714,7 +732,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         var rest = area
         rest.size.height = max(0, rest.height - drawerInset)
         var frames: [CGRect] = []
-        for pane in [instrumentsPane, meterPane] {
+        for pane in [instrumentsPane, meterPane, analyzerPane] {
             pane.resizeWindow()
             guard pane.isShown, !pane.isFloating else { continue }
             var frame = pane.dockedFrame(in: pane.bottomCoverage(in: area) > 0 ? area : rest)
@@ -792,7 +810,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             } else if covering.maxY + 8 + rail.height <= visibleBottom {
                 railFrame.origin.y = covering.maxY + 8
             } else {
-                for pane in [instrumentsPane.surface, meterPane.surface, splitBar] as [NSView]
+                for pane in [instrumentsPane.surface, meterPane.surface, analyzerPane.surface, splitBar] as [NSView]
                 where !pane.isHidden && pane.frame.intersects(railFrame.insetBy(dx: -8, dy: -8)) {
                     pane.frame.origin.x = railFrame.maxX + 8
                 }
@@ -853,6 +871,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         makeShownPanels()
         instrumentsPane.isShown = viewModel.showOscilloscopeDrawer
         meterPane.isShown = viewModel.showMultimeter
+        analyzerPane.isShown = viewModel.showCircuitAnalyzerPane
         if !viewModel.isSplitView { isSplitMinimised = false }
         toastGlass.isHidden = viewModel.statusToast == nil
         toastLabel.stringValue = viewModel.statusToast ?? ""
@@ -1027,8 +1046,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         liveSync.detach(viewModel)
         aiPanel?.cancelRequest()
         viewModel.setSimulating(false, announce: false)
-        viewModel.analyzerController?.close()
-        viewModel.analyzerController = nil
         windows.didClose(self)
         // AppKit is still closing the window this controller owns.
         DispatchQueue.main.async { _ = self }
@@ -1038,6 +1055,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func updateOcclusion() {
         guard !isClosed else { return }
         let occluded = isWindowOccluded && !instrumentsPane.isFloatingVisible && !meterPane.isFloatingVisible
+            && !analyzerPane.isFloatingVisible
         if viewModel.isWindowOccluded != occluded { viewModel.isWindowOccluded = occluded }
     }
 

@@ -194,10 +194,7 @@ extension StudioViewModel {
     }
 
     func showCircuitAnalyzer() {
-        let controller = analyzerController ?? CircuitAnalyzerWindowController(viewModel: self)
-        analyzerController = controller
-        controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
+        showCircuitAnalyzerPane = true
     }
 
     public func showBillOfMaterials() {

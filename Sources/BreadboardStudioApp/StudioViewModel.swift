@@ -140,6 +140,9 @@ public final class StudioViewModel: ObservableObject {
     @Published public var commandPaletteMode: CommandPaletteMode = .all
     @Published public private(set) var recentComponentIDs: [String] = []
     @Published public var showCustomBreadboardSheet: Bool = false
+    @Published public var showCircuitAnalyzerPane: Bool = false {
+        didSet { settings.defaults.set(showCircuitAnalyzerPane, forKey: SessionKey.analyzer) }
+    }
     @Published public var showMultimeter: Bool = false {
         didSet { settings.defaults.set(showMultimeter, forKey: SessionKey.meter) }
     }
@@ -169,7 +172,6 @@ public final class StudioViewModel: ObservableObject {
     private var editedByUserDuringAIRequest = false
     public let settings: StudioSettings
     private let simulator = CircuitSimulator()
-    var analyzerController: CircuitAnalyzerWindowController?
     private var simulationTimer: Timer?
     private var settingsObserver: AnyCancellable?
     private var remoteSyncObserver: NSObjectProtocol?
@@ -215,6 +217,7 @@ public final class StudioViewModel: ObservableObject {
         // What was open when the app last ran.
         _showOscilloscopeDrawer = Published(initialValue: settings.defaults.bool(forKey: SessionKey.scope))
         _showMultimeter = Published(initialValue: settings.defaults.bool(forKey: SessionKey.meter))
+        _showCircuitAnalyzerPane = Published(initialValue: settings.defaults.bool(forKey: SessionKey.analyzer))
         _recentComponentIDs = Published(initialValue: settings.defaults.stringArray(forKey: SessionKey.recents) ?? [])
         let initial = document ?? Self.blankDocument(settings.newDocumentKind, settings: settings)
         self.document = initial
@@ -831,6 +834,7 @@ public final class StudioViewModel: ObservableObject {
     private enum SessionKey {
         static let scope = "studio.session.showsScope"
         static let meter = "studio.session.showsMeter"
+        static let analyzer = "studio.session.circuitAnalyzer"
         static let recents = "studio.session.recentParts"
         static let probes = "studio.session.probes."
     }
