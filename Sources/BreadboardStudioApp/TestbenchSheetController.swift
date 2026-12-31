@@ -66,7 +66,7 @@ final class TestbenchSheetController: StudioSheetController, NSTableViewDataSour
 
     private init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
-        super.init(size: NSSize(width: 720, height: 640))
+        super.init(size: NSSize(width: 720, height: 720))
         build()
         fillChoices()
         kindChanged()
@@ -92,7 +92,8 @@ final class TestbenchSheetController: StudioSheetController, NSTableViewDataSour
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        scroll.heightAnchor.constraint(equalToConstant: 180).isActive = true
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
+        scroll.setContentHuggingPriority(.init(1), for: .vertical)
 
         fill(kindPopUp, CheckKind.allCases.map(\.rawValue))
         fill(measurementPopUp, TransientMeasurement.allCases.map(Self.title))

@@ -48,7 +48,7 @@ final class PartDesignerSheetController: StudioSheetController {
     private init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
         canvas = PartCanvasView(part: Self.blankPart())
-        super.init(size: NSSize(width: 860, height: 660))
+        super.init(size: NSSize(width: 860, height: 580))
         build()
         load(canvas.part)
     }
