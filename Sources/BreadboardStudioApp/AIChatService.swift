@@ -53,17 +53,8 @@ public enum AIProvider: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    public var modelPresets: [String] {
-        switch self {
-        case .claudeCode:  ["sonnet", "opus", "haiku"]
-        case .codex:       ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "o4-mini"]
-        case .antigravity: ["gemini-3.1-pro", "gemini-3-flash", "gemini-2.5-pro", "gemini-2.5-flash"]
-        case .ollama:      ["llama3.2", "qwen3", "gemma3"]
-        }
-    }
-
     /// Blank means the CLI picks its own default.
-    public var defaultModel: String { isCLI ? "" : (modelPresets.first ?? "") }
+    public var defaultModel: String { isCLI ? "" : "llama3.2" }
 }
 
 /// Queries a local Ollama server for its installed models.
@@ -109,6 +100,8 @@ public struct AISettings: Codable, Equatable, Sendable {
 
     public var provider: AIProvider
     public var model: String
+    /// Reasoning effort. Blank leaves it to the provider.
+    public var effort: String
     /// Only used by an OpenAI-compatible server that asks for one. The CLIs need none.
     public var apiKey: String
     public var customBaseURL: String
@@ -119,6 +112,7 @@ public struct AISettings: Codable, Equatable, Sendable {
     public init(
         provider: AIProvider = .claudeCode,
         model: String? = nil,
+        effort: String = "",
         apiKey: String = "",
         customBaseURL: String = AISettings.defaultBaseURL,
         cliPath: String = "",
@@ -126,6 +120,7 @@ public struct AISettings: Codable, Equatable, Sendable {
     ) {
         self.provider = provider
         self.model = model ?? provider.defaultModel
+        self.effort = effort
         self.apiKey = apiKey
         self.customBaseURL = customBaseURL
         self.cliPath = cliPath
@@ -141,6 +136,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         return AISettings(
             provider: selected,
             model: model?.isEmpty == false ? model : nil,
+            effort: defaults.string(forKey: prefix + "effort." + selected.rawValue) ?? "",
             apiKey: defaults.string(forKey: prefix + "apiKey." + selected.rawValue) ?? "",
             customBaseURL: defaults.string(forKey: prefix + "baseURL") ?? defaultBaseURL,
             cliPath: defaults.string(forKey: prefix + "cliPath." + selected.rawValue) ?? "",
@@ -151,6 +147,7 @@ public struct AISettings: Codable, Equatable, Sendable {
     public func save(to defaults: UserDefaults = .standard) {
         defaults.set(provider.rawValue, forKey: Self.prefix + "provider")
         defaults.set(model, forKey: Self.prefix + "model." + provider.rawValue)
+        defaults.set(effort, forKey: Self.prefix + "effort." + provider.rawValue)
         defaults.set(apiKey, forKey: Self.prefix + "apiKey." + provider.rawValue)
         defaults.set(customBaseURL, forKey: Self.prefix + "baseURL")
         defaults.set(cliPath, forKey: Self.prefix + "cliPath." + provider.rawValue)
@@ -161,44 +158,60 @@ public struct AISettings: Codable, Equatable, Sendable {
 
 // MARK: - Messages & attachments
 
-public struct AIMessage: Identifiable, Sendable {
-    public enum Role: String, Sendable {
+public struct AIMessage: Identifiable, Codable, Sendable {
+    public enum Role: String, Codable, Sendable {
         case user
         case assistant
     }
 
-    public let id = UUID()
+    public var id = UUID()
     public let role: Role
-    public let text: String
+    public var text: String
+    /// The reply's text and tool calls in the order they happened.
+    public var parts: [AIPart]
 
     /// What became of the circuit actions in this reply.
     public var applied: AICircuitActionReport?
+    /// Why the reply ended early, if it did.
+    public var note: String?
 
-    public init(role: Role, text: String, applied: AICircuitActionReport? = nil) {
+    public init(role: Role, text: String, parts: [AIPart] = [], applied: AICircuitActionReport? = nil,
+                note: String? = nil) {
         self.role = role
         self.text = text
+        self.parts = parts
         self.applied = applied
+        self.note = note
     }
 
     /// The text sent back to the model on later turns, so it knows what really happened.
     var historyText: String {
-        guard let applied else { return text }
-        var outcome = "[App: applied \(applied.summary.isEmpty ? "no changes" : applied.summary)."
-        if !applied.errors.isEmpty { outcome += " Failed: \(applied.errors.joined(separator: "; "))." }
-        return text + "\n" + outcome + "]"
+        var lines = [text]
+        let tools = parts.compactMap { part -> String? in
+            guard case .tool(let call) = part else { return nil }
+            return call.state == .failed ? "\(call.title) (failed)" : call.title
+        }
+        if !tools.isEmpty { lines.append("[Tools used: \(tools.joined(separator: ", ")).]") }
+        if let applied {
+            var outcome = "[App: applied \(applied.summary.isEmpty ? "no changes" : applied.summary)."
+            if !applied.errors.isEmpty { outcome += " Failed: \(applied.errors.joined(separator: "; "))." }
+            lines.append(outcome + "]")
+        }
+        if let note { lines.append("[\(note)]") }
+        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 
 /// A file added to the chat. Held in memory only; never written to a `.breadboard` document.
-public struct AIAttachment: Identifiable, Sendable {
-    public enum Content: Sendable {
+public struct AIAttachment: Identifiable, Codable, Sendable {
+    public enum Content: Codable, Sendable {
         case image(data: Data, mediaType: String)
         case text(String)
         /// Anything that cannot be read as text; only its name and size are sent.
         case binary
     }
 
-    public let id = UUID()
+    public var id = UUID()
     public let filename: String
     public let byteCount: Int
     public let content: Content
@@ -366,33 +379,70 @@ public final class AIChatClient: Sendable {
         self.timeout = timeout
     }
 
-    /// Sends the conversation and returns the reply. Attachments go with the latest user message.
+    /// Receives a reply piece by piece.
+    public typealias EventHandler = @MainActor @Sendable (AIStreamEvent) async -> Void
+
+    /// Sends the conversation and returns the reply's text, reporting it to `onEvent` as it arrives.
+    /// Attachments go with the latest user message.
+    @discardableResult
     public func send(
         messages: [AIMessage],
         attachments: [AIAttachment],
         circuitContext: String?,
         settings: AISettings,
         document: CircuitDocument = CircuitDocument(),
-        mcp: AIMCPServer? = nil
+        mcp: AIMCPServer? = nil,
+        onEvent: @escaping EventHandler = { _ in }
     ) async throws -> String {
         let mcp = settings.provider == .claudeCode ? mcp : nil
         let system = Self.system(circuitContext: circuitContext, document: document, usesMCP: mcp != nil)
-        guard settings.provider.isCLI else {
+        let reply = Reply(onEvent: onEvent)
+        if settings.provider.isCLI {
+            try await sendCLI(messages, attachments: attachments, system: system, settings: settings,
+                              mcp: mcp, reply: reply)
+        } else {
             let lastUser = messages.last { $0.role == .user }?.id
             let turns = messages.map { (message: $0, files: $0.id == lastUser ? attachments : []) }
-            return try await sendOpenAI(turns, system: system,
-                                        key: settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        model: settings.model, base: settings.customBaseURL)
+            try await sendOpenAI(turns, system: system, settings: settings, reply: reply)
         }
-        return try await sendCLI(messages, attachments: attachments, system: system, settings: settings, mcp: mcp)
+        try Task.checkCancellation()
+        return try await reply.finished()
+    }
+
+    /// Collects the events of one request.
+    private actor Reply {
+        private(set) var transcript = AITranscript()
+        private(set) var failure: String?
+        private(set) var completed = false
+        private let onEvent: EventHandler
+
+        init(onEvent: @escaping EventHandler) { self.onEvent = onEvent }
+
+        func receive(_ events: [AIStreamEvent]) async {
+            for event in events {
+                transcript.apply(event)
+                switch event {
+                case .failed(let reason): failure = reason
+                case .finished: completed = true
+                default: break
+                }
+                await onEvent(event)
+            }
+        }
+
+        func finished() throws -> String {
+            let text = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty || !transcript.isEmpty else { throw AIChatError.emptyResponse }
+            return text
+        }
     }
 
     // MARK: CLI subscriptions
 
     private func sendCLI(
         _ messages: [AIMessage], attachments: [AIAttachment], system: String, settings: AISettings,
-        mcp: AIMCPServer?
-    ) async throws -> String {
+        mcp: AIMCPServer?, reply: Reply
+    ) async throws {
         let provider = settings.provider
         guard let executable = CLIDiscovery.locate(provider, customPath: settings.cliPath) else {
             throw AIChatError.cliNotFound(provider, customPath: settings.cliPath)
@@ -404,23 +454,135 @@ public final class AIChatClient: Sendable {
         // The config lives in the staging folder, so it goes when the request ends.
         let mcpConfig = try mcp.map { try $0.writeConfig(in: stage.url) }
         let invocation = try CLIInvocation(
-            provider: provider, model: settings.model, system: system,
+            provider: provider, model: settings.model, effort: settings.effort, system: system,
             messages: messages, files: files, directory: stage.url, mcpConfig: mcpConfig
         )
-        let result = try await CLIRunner.run(
-            executable: executable, invocation: invocation, directory: stage.url, timeout: timeout
-        )
-        if result.timedOut { throw AIChatError.timedOut(provider) }
-        return try invocation.reply(from: result)
+
+        // Codex only streams text through its app server; `exec` is the way back for a version without it.
+        if provider == .codex,
+           try await runCodexServer(executable, settings: settings, system: system, messages: messages,
+                                    files: files, directory: stage.url, reply: reply) {
+            return
+        }
+
+        var parser: any AIStreamParser = switch provider {
+        case .codex: CodexExecStreamParser()
+        case .antigravity: AntigravityStreamParser()
+        case .claudeCode, .ollama: ClaudeStreamParser()
+        }
+        let process = try AIProcess(executable: executable, arguments: invocation.arguments,
+                                    directory: stage.url, input: .file(Data(invocation.input.utf8)))
+        var plain: [String] = []
+        try await run(process) { line in
+            let events = parser.consume(line)
+            await reply.receive(events)
+            if provider == .claudeCode, (parser as? ClaudeStreamParser)?.recognised == false { plain.append(line) }
+        }
+        let status = await process.wait()
+        try Task.checkCancellation()
+        if process.timedOut { throw AIChatError.timedOut(provider) }
+
+        let printed = plain.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let failure = await reply.failure
+        guard status == 0, failure == nil else {
+            let message = failure ?? (printed.isEmpty ? Self.errorText(process) : printed)
+            throw AIChatError.cliFailed(provider, status: status, message: message)
+        }
+        // A CLI that cannot stream still answers.
+        if await reply.transcript.isEmpty {
+            var text = printed
+            if let file = invocation.replyFile {
+                text = (try? String(contentsOf: file, encoding: .utf8))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            }
+            if !text.isEmpty {
+                await reply.receive([.text(block: "reply", delta: text)])
+            } else {
+                let detail = Self.errorText(process)
+                if !detail.isEmpty { throw AIChatError.cliFailed(provider, status: status, message: detail) }
+            }
+        }
+    }
+
+    private static func errorText(_ process: AIProcess) -> String {
+        CLIInvocation.errorSummary(process.errorOutput)
+    }
+
+    /// Starts `process` and hands over its output a line at a time until it ends.
+    private func run(_ process: AIProcess, line handle: (String) async -> Void) async throws {
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try process.start(timeout: timeout)
+            var buffer = LineBuffer()
+            for await data in process.output {
+                for line in buffer.append(data) { await handle(line) }
+            }
+            if let line = buffer.finish() { await handle(line) }
+        } onCancel: {
+            process.stop()
+        }
+        try Task.checkCancellation()
+    }
+
+    /// One turn through `codex app-server`. False if this Codex has no usable server, in which
+    /// case nothing has been reported.
+    private func runCodexServer(
+        _ executable: String, settings: AISettings, system: String, messages: [AIMessage],
+        files: [AIStagingDirectory.File], directory: URL, reply: Reply
+    ) async throws -> Bool {
+        let process = try AIProcess(executable: executable, arguments: ["app-server"],
+                                    directory: directory, input: .pipe)
+        let server = CodexServerRequests(settings: settings, system: system, directory: directory,
+                                         prompt: CLIInvocation.prompt(messages: messages, files: files), files: files)
+        var parser = CodexAppStreamParser()
+        var accepted = false
+        var refusal: String?
+        process.write(server.initialize)
+        try await run(process) { line in
+            guard let message = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any]
+            else { return }
+            if message["method"] == nil, let id = message["id"] as? Int {
+                if let error = message["error"] as? [String: Any] {
+                    // Before the thread exists, `exec` can still be tried.
+                    if id > 2 || accepted { refusal = error["message"] as? String ?? "The request was rejected." }
+                    process.closeInput()
+                    process.stop()
+                } else if id == 1 {
+                    process.write(server.startThread)
+                } else if id == 2, let result = message["result"] as? [String: Any],
+                          let thread = result["thread"] as? [String: Any], let threadID = thread["id"] as? String {
+                    accepted = true
+                    process.write(server.startTurn(threadID))
+                }
+                return
+            }
+            // The server asking for something, such as approval: always refused.
+            if message["method"] is String, let id = message["id"] {
+                process.write(server.decline(id))
+                return
+            }
+            let events = parser.consume(line)
+            await reply.receive(events)
+            if events.contains(.finished) || events.contains(where: { if case .failed = $0 { true } else { false } }) {
+                process.closeInput()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 2) { process.stop() }
+            }
+        }
+        let status = await process.wait()
+        if process.timedOut { throw AIChatError.timedOut(.codex) }
+        if let failure = await reply.failure ?? refusal {
+            throw AIChatError.cliFailed(.codex, status: status, message: failure)
+        }
+        if await reply.completed { return true }
+        guard accepted else { return false }
+        throw AIChatError.cliFailed(.codex, status: status, message: Self.errorText(process))
     }
 
     private typealias Turn = (message: AIMessage, files: [AIAttachment])
 
     // MARK: OpenAI Chat Completions
 
-    private func sendOpenAI(
-        _ turns: [Turn], system: String, key: String, model: String, base: String
-    ) async throws -> String {
+    private func sendOpenAI(_ turns: [Turn], system: String, settings: AISettings, reply: Reply) async throws {
         var messages: [[String: Any]] = [["role": "system", "content": system]]
         for turn in turns {
             // Plain string content is what the widest range of compatible servers accept.
@@ -441,49 +603,102 @@ public final class AIChatClient: Sendable {
             content.append(["type": "text", "text": turn.message.historyText])
             messages.append(["role": turn.message.role.rawValue, "content": content])
         }
-        var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = settings.customBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
-        let reply = try await post(
-            trimmed + "/chat/completions",
-            headers: key.isEmpty ? [:] : ["Authorization": "Bearer \(key)"],
-            body: ["model": model, "messages": messages]
-        )
-        let choice = (reply["choices"] as? [[String: Any]])?.first
-        let message = choice?["message"] as? [String: Any]
-        if let refusal = message?["refusal"] as? String { throw AIChatError.refused(refusal) }
-        return try Self.finished(message?["content"] as? String ?? "",
-                                 truncated: choice?["finish_reason"] as? String == "length")
-    }
-
-    // MARK: Transport
-
-    private static func finished(_ text: String, truncated: Bool) throws -> String {
-        guard !text.isEmpty else { throw AIChatError.emptyResponse }
-        return truncated ? text + "\n\n[Reply cut off at the length limit.]" : text
-    }
-
-    private func post(_ address: String, headers: [String: String], body: [String: Any]) async throws -> [String: Any] {
+        let address = trimmed + "/chat/completions"
         guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else {
             throw AIChatError.invalidBaseURL(address)
         }
-        var request = URLRequest(url: url, timeoutInterval: 300)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await session.data(for: request)
+        let request = try Self.openAIRequest(url: url, messages: messages, settings: settings)
+        let (bytes, response) = try await session.bytes(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+
+        var parser = OpenAIStreamParser()
+        var body = ""
+        // `lines` drops blank lines, which carry nothing here.
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            if (200..<300).contains(status) { await reply.receive(parser.consume(line)) }
+            if !parser.recognised, body.utf8.count < 2_000_000 { body += line + "\n" }
+        }
+        let json = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]
         guard (200..<300).contains(status) else {
             let error = json?["error"]
             let message = (error as? [String: Any])?["message"] as? String
                 ?? error as? String
-                ?? String(decoding: data.prefix(300), as: UTF8.self)
+                ?? String(body.prefix(300))
             throw AIChatError.server(status: status, message: message)
         }
-        guard let json else { throw AIChatError.emptyResponse }
-        return json
+        if let failure = await reply.failure { throw AIChatError.server(status: status, message: failure) }
+        if !parser.refusal.isEmpty { throw AIChatError.refused(parser.refusal) }
+        // A server that ignores `stream` answers in one piece.
+        if !parser.recognised {
+            let choice = (json?["choices"] as? [[String: Any]])?.first
+            let message = choice?["message"] as? [String: Any]
+            if let refusal = message?["refusal"] as? String { throw AIChatError.refused(refusal) }
+            var text = message?["content"] as? String ?? ""
+            if choice?["finish_reason"] as? String == "length" { text += "\n\n[Reply cut off at the length limit.]" }
+            await reply.receive([.text(block: "reply", delta: text)])
+        }
+    }
+
+    static func openAIRequest(url: URL, messages: [[String: Any]], settings: AISettings) throws -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: 300)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let key = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        var body: [String: Any] = ["model": settings.model, "messages": messages, "stream": true]
+        if !settings.effort.isEmpty { body["reasoning_effort"] = settings.effort }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+}
+
+/// The requests of one `codex app-server` turn, one JSON object per line.
+struct CodexServerRequests: Sendable {
+    let settings: AISettings
+    let system: String
+    let directory: URL
+    let prompt: String
+    let files: [AIStagingDirectory.File]
+
+    private static func line(_ object: [String: Any]) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self) + "\n"
+    }
+
+    var initialize: String {
+        Self.line(["id": 1, "method": "initialize", "params": [
+            "clientInfo": ["name": "breadboard-studio", "title": "Breadboard Studio", "version": "1"],
+        ]])
+    }
+
+    /// Follows the server's reply to `initialize`.
+    var startThread: String {
+        var params: [String: Any] = [
+            "cwd": directory.path, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,
+            "developerInstructions": system,
+        ]
+        let model = settings.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !model.isEmpty { params["model"] = model }
+        return Self.line(["method": "initialized"]) + Self.line(["id": 2, "method": "thread/start", "params": params])
+    }
+
+    func startTurn(_ threadID: String) -> String {
+        var input: [[String: Any]] = [["type": "text", "text": prompt]]
+        for file in files {
+            if case .image = file.attachment.content, let path = file.path {
+                input.append(["type": "localImage", "path": path])
+            }
+        }
+        var params: [String: Any] = ["threadId": threadID, "input": input]
+        if !settings.effort.isEmpty { params["effort"] = settings.effort }
+        return Self.line(["id": 3, "method": "turn/start", "params": params])
+    }
+
+    func decline(_ id: Any) -> String {
+        Self.line(["id": id, "result": ["decision": "decline"]])
     }
 }
 
@@ -666,18 +881,31 @@ struct CLIInvocation: Sendable {
     let replyFile: URL?
 
     init(
-        provider: AIProvider, model: String, system: String,
+        provider: AIProvider, model: String, effort: String = "", system: String,
         messages: [AIMessage], files: [AIStagingDirectory.File], directory: URL, mcpConfig: URL? = nil
     ) throws {
         self.provider = provider
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let modelArguments = model.isEmpty ? [] : ["--model", model]
+        let effort = effort.trimmingCharacters(in: .whitespacesAndNewlines)
+        var modelArguments = model.isEmpty ? [] : ["--model", model]
+        if !effort.isEmpty {
+            switch provider {
+            case .claudeCode, .codex:
+                modelArguments += ["--effort", effort]
+            case .antigravity:
+                // Antigravity lists each level of a model as a model of its own.
+                if !model.isEmpty, !model.hasSuffix("-" + effort) { modelArguments = ["--model", "\(model)-\(effort)"] }
+            case .ollama:
+                break
+            }
+        }
         let prompt = Self.prompt(messages: messages, files: files)
 
         switch provider {
         case .claudeCode:
             // No user settings, hooks or MCP servers; at most the Read tool, inside this folder.
-            var command = ["-p", "--output-format", "text", "--setting-sources", "",
+            var command = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                           "--setting-sources", "",
                            "--permission-mode", "dontAsk", "--strict-mcp-config", "--no-session-persistence",
                            "--tools", files.isEmpty ? "" : "Read", "--system-prompt", system]
             if let mcpConfig {
@@ -698,7 +926,7 @@ struct CLIInvocation: Sendable {
                 guard case .image = file.attachment.content, let path = file.path else { return nil }
                 return "--image=\(path)"
             }
-            arguments = ["exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
+            arguments = ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
                          "--color", "never", "--output-last-message", reply.path]
                 + modelArguments + images + ["-"]
             input = system + "\n\n" + prompt
@@ -740,40 +968,6 @@ struct CLIInvocation: Sendable {
         return parts.joined(separator: "\n\n")
     }
 
-    func reply(from result: CLIRunner.Result) throws -> String {
-        var text = ""
-        var reported: String?
-        switch provider {
-        case .antigravity:
-            for line in result.output.split(separator: "\n") {
-                guard let event = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
-                      event["event"] as? String == "result",
-                      let body = event["result"] as? [String: Any] else { continue }
-                if body["status"] as? String == "SUCCESS" {
-                    text = body["response"] as? String ?? ""
-                } else {
-                    reported = body["error"] as? String
-                }
-            }
-        case .codex:
-            text = replyFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-        case .claudeCode, .ollama:
-            text = result.output
-        }
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard result.status == 0, reported == nil else {
-            // Claude reports errors on stdout, the others on stderr.
-            let printed = provider == .claudeCode && !text.isEmpty ? text : Self.errorSummary(result.errorOutput)
-            throw AIChatError.cliFailed(provider, status: result.status, message: reported ?? printed)
-        }
-        guard !text.isEmpty else {
-            let detail = Self.errorSummary(result.errorOutput)
-            if detail.isEmpty { throw AIChatError.emptyResponse }
-            throw AIChatError.cliFailed(provider, status: result.status, message: detail)
-        }
-        return text
-    }
-
     /// The lines of stderr worth showing. Codex echoes the whole prompt there, so lines
     /// marked as errors win over the tail.
     static func errorSummary(_ errorOutput: String) -> String {
@@ -784,104 +978,5 @@ struct CLIInvocation: Sendable {
         var seen = Set<String>()
         let chosen = (errors.isEmpty ? Array(lines.suffix(6)) : errors).filter { seen.insert($0).inserted }
         return String(chosen.joined(separator: "\n").suffix(800))
-    }
-}
-
-// MARK: - Running a CLI
-
-enum CLIRunner {
-    struct Result: Sendable {
-        let status: Int32
-        let output: String
-        let errorOutput: String
-        var timedOut = false
-    }
-
-    /// Lets cancellation and the timeout reach the process from other threads.
-    private final class Handle: @unchecked Sendable {
-        private let lock = NSLock()
-        private let process = Process()
-        private var stopped = false
-        private var expired = false
-
-        var timedOut: Bool { lock.withLock { expired } }
-
-        func start(_ configure: (Process) -> Void) throws {
-            try lock.withLock {
-                if stopped { throw CancellationError() }
-                configure(process)
-                try process.run()
-            }
-        }
-
-        func stop(timedOut: Bool = false) {
-            lock.withLock {
-                guard !stopped else { return }
-                stopped = true
-                guard process.isRunning else { return }
-                expired = timedOut
-                process.terminate()
-                // For a CLI that ignores SIGTERM.
-                DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [self] in
-                    lock.withLock {
-                        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Keys here would bill an API account instead of the signed-in subscription.
-    private static let removedVariables = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY"]
-
-    /// Input and output go through files, so large prompts and replies cannot fill a pipe and stall.
-    static func run(
-        executable: String, invocation: CLIInvocation, directory: URL, timeout: TimeInterval
-    ) async throws -> Result {
-        let inputURL = directory.appendingPathComponent(".stdin")
-        let outputURL = directory.appendingPathComponent(".stdout")
-        let errorURL = directory.appendingPathComponent(".stderr")
-        try Data(invocation.input.utf8).write(to: inputURL)
-        for url in [outputURL, errorURL] { try Data().write(to: url) }
-        let input = try FileHandle(forReadingFrom: inputURL)
-        let output = try FileHandle(forWritingTo: outputURL)
-        let errors = try FileHandle(forWritingTo: errorURL)
-        defer { for file in [input, output, errors] { try? file.close() } }
-
-        var environment = ProcessInfo.processInfo.environment
-        for name in removedVariables { environment[name] = nil }
-        environment["PATH"] = CLIDiscovery.searchPath(for: executable)
-
-        let handle = Handle()
-        let deadline = DispatchWorkItem { handle.stop(timedOut: true) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: deadline)
-        defer { deadline.cancel() }
-
-        let status: Int32 = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                do {
-                    try handle.start { process in
-                        process.executableURL = URL(fileURLWithPath: executable)
-                        process.arguments = invocation.arguments
-                        process.currentDirectoryURL = directory
-                        process.environment = environment
-                        process.standardInput = input
-                        process.standardOutput = output
-                        process.standardError = errors
-                        process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-                    }
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        } onCancel: {
-            handle.stop()
-        }
-        try Task.checkCancellation()
-
-        func text(_ url: URL) -> String {
-            String(decoding: (try? Data(contentsOf: url)) ?? Data(), as: UTF8.self)
-        }
-        return Result(status: status, output: text(outputURL), errorOutput: text(errorURL), timedOut: handle.timedOut)
     }
 }
