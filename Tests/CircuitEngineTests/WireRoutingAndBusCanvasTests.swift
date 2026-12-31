@@ -37,11 +37,11 @@ struct WireRoutingAndBusCanvasTests {
         #expect(view.document.wires == wires)
     }
 
-    @Test func autoRouteBendsAroundAPartInTheWay() {
+    @Test func tidyBendsAroundAPartInTheWay() {
         let part = ComponentInstance(typeID: "resistor", label: "R1", position: GridPoint(x: 10, y: 5))
         let straight = wire(GridPoint(x: 2, y: 5), GridPoint(x: 24, y: 5))
         let view = canvas(CircuitDocument(components: [part], wires: [straight]))
-        view.autoRouteSelectedWires()
+        view.tidyWires()
         #expect(!view.document.wires[0].waypoints.isEmpty)
     }
 

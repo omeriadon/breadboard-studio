@@ -3523,13 +3523,16 @@ public enum ComponentRenderer {
         isSimulating: Bool = true,
         renderStyle: ComponentRenderStyle = .physical,
         theme: CanvasTheme,
+        path drawn: WirePath? = nil,
+        currentDirection: CurrentDirection = .conventional,
         in ctx: CGContext
     ) {
         guard points.count >= 2 else { return }
 
         let baseW = max(0.8, min(10.0, wireThickness))
         ctx.saveGState()
-        let path = makeWirePath(points: points, style: style)
+        let shape = drawn ?? WirePath(points: WireGeometry.flatten(points, style: style, corner: .rounded))
+        let path = shape.cgPath
         let strokeColor = (isSimulating ? voltageColor : nil) ?? baseColor
 
         if isSelected {
@@ -3550,14 +3553,15 @@ public enum ComponentRenderer {
 
         // Animated current flow dots scaled by current magnitude & user speed (ONLY while simulating)
         if isSimulating && showCurrentFlow && !isPreview && abs(current) > 1e-6 && currentDotSpeed > 0.01 {
-            let dir: Double = current >= 0 ? 1.0 : -1.0
+            // Positive current is conventional current from the wire's start to its end.
+            let dir: Double = (current >= 0 ? 1.0 : -1.0) * currentDirection.sign
             let speed = min(4.5, max(0.35, log10(1.0 + abs(current) * 1000.0) * 1.4)) * currentDotSpeed
             let spacing: CGFloat = 28.0
-            let samples = samplePointsAlongWire(points: points, style: style, spacing: spacing, phase: animationPhase * speed * dir)
+            let samples = shape.samples(spacing: spacing, offset: CGFloat(animationPhase * speed * dir) * spacing)
             ctx.setLineDash(phase: 0, lengths: [])
-            for sp in samples {
+            for point in samples {
                 // Dark with a light rim: readable on every wire color and unlike the white edit handles.
-                let dot = CGRect(x: sp.point.x - 2.2, y: sp.point.y - 2.2, width: 4.4, height: 4.4)
+                let dot = CGRect(x: point.x - 2.2, y: point.y - 2.2, width: 4.4, height: 4.4)
                 ctx.setFillColor(CGColor(red: 0.05, green: 0.07, blue: 0.10, alpha: 1))
                 ctx.fillEllipse(in: dot)
                 ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
@@ -3567,91 +3571,6 @@ public enum ComponentRenderer {
         }
 
         ctx.restoreGState()
-    }
-
-    public static func makeWirePath(points: [CGPoint], style: WireRoutingStyle) -> CGPath {
-        let path = CGMutablePath()
-        guard let first = points.first else { return path }
-        path.move(to: first)
-
-        if style == .jumperCurved && points.count == 2 {
-            let a = points[0]
-            let b = points[1]
-            let dx = b.x - a.x
-            let dy = b.y - a.y
-            let dist = hypot(dx, dy)
-            let lift = min(56.0, max(16.0, dist * 0.24))
-            let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - lift)
-            path.addQuadCurve(to: b, control: mid)
-            return path
-        }
-
-        if style == .orthogonal && points.count > 2 {
-            let cornerR: CGFloat = 5.0
-            for i in 1..<(points.count - 1) {
-                path.addArc(tangent1End: points[i], tangent2End: points[i + 1], radius: cornerR)
-            }
-            path.addLine(to: points.last!)
-            return path
-        }
-
-        for p in points.dropFirst() {
-            path.addLine(to: p)
-        }
-        return path
-    }
-
-    private struct SamplePoint {
-        let point: CGPoint
-    }
-
-    private static func samplePointsAlongWire(points: [CGPoint], style: WireRoutingStyle, spacing: CGFloat, phase: Double) -> [SamplePoint] {
-        var polyline: [CGPoint] = []
-        if style == .jumperCurved && points.count == 2 {
-            let a = points[0]
-            let b = points[1]
-            let dist = hypot(b.x - a.x, b.y - a.y)
-            let lift = min(56.0, max(16.0, dist * 0.24))
-            let ctrl = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - lift)
-            let steps = 20
-            for i in 0...steps {
-                let t = CGFloat(i) / CGFloat(steps)
-                let mt = 1 - t
-                polyline.append(CGPoint(
-                    x: mt * mt * a.x + 2 * mt * t * ctrl.x + t * t * b.x,
-                    y: mt * mt * a.y + 2 * mt * t * ctrl.y + t * t * b.y
-                ))
-            }
-        } else {
-            polyline = points
-        }
-
-        var lengths: [CGFloat] = [0]
-        var total: CGFloat = 0
-        for i in 1..<polyline.count {
-            total += hypot(polyline[i].x - polyline[i - 1].x, polyline[i].y - polyline[i - 1].y)
-            lengths.append(total)
-        }
-        guard total > 10 else { return [] }
-
-        let offset = CGFloat((phase * Double(spacing)).truncatingRemainder(dividingBy: Double(spacing)))
-        var d = offset >= 0 ? offset : offset + spacing
-        var out: [SamplePoint] = []
-        var segIdx = 0
-        while d < total {
-            while segIdx + 1 < lengths.count && lengths[segIdx + 1] < d {
-                segIdx += 1
-            }
-            if segIdx + 1 < polyline.count {
-                let segLen = max(0.001, lengths[segIdx + 1] - lengths[segIdx])
-                let t = (d - lengths[segIdx]) / segLen
-                let a = polyline[segIdx]
-                let b = polyline[segIdx + 1]
-                out.append(SamplePoint(point: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)))
-            }
-            d += spacing
-        }
-        return out
     }
 
     // MARK: - Wire Endpoint Handles
@@ -3677,34 +3596,43 @@ public enum ComponentRenderer {
 
     // MARK: - Solder Junction Dots
 
-    /// Draws crisp solder junction dots at every `GridPoint` where 3 or more wire endpoints meet.
+    /// Every point where three or more wire ends meet, with the color most of them have.
+    public static func junctions(in document: CircuitDocument) -> [(point: GridPoint, color: WireColor?)] {
+        var counts: [GridPoint: Int] = [:]
+        var colorVotes: [GridPoint: [WireColor: Int]] = [:]
+        for wire in document.wires {
+            for endpoint in [wire.start, wire.end] {
+                guard let point = document.worldPosition(for: endpoint) else { continue }
+                counts[point, default: 0] += 1
+                colorVotes[point, default: [:]][wire.color, default: 0] += 1
+            }
+        }
+        return counts.filter { $0.value >= 3 }.map { point, _ in
+            // Ties go to the first color by name, so the dot does not flicker between redraws.
+            let dominant = colorVotes[point]?.max {
+                $0.value != $1.value ? $0.value < $1.value : $0.key.rawValue > $1.key.rawValue
+            }?.key
+            return (point, dominant)
+        }
+    }
+
+    /// Draws a dot wherever wires join.
     public static func drawSolderJunctionDots(
         for document: CircuitDocument,
         nodeVoltages: [GridPoint: Double] = [:],
         showVoltageColors: Bool = false,
         wireThickness: CGFloat = 2.6,
         isSimulating: Bool = false,
+        size: JunctionDotSize = .medium,
         theme: CanvasTheme,
         in ctx: CGContext
     ) {
-        var counts: [GridPoint: Int] = [:]
-        var colorVotes: [GridPoint: [WireColor: Int]] = [:]
-
-        for wire in document.wires {
-            let endpoints = [wire.start, wire.end]
-            for ep in endpoints {
-                guard let gp = document.worldPosition(for: ep) else { continue }
-                counts[gp, default: 0] += 1
-                colorVotes[gp, default: [:]][wire.color, default: 0] += 1
-            }
-        }
-
-        let radius = max(4.2, min(9.0, wireThickness * 1.48))
-        for (gp, count) in counts where count >= 3 {
+        guard let radius = size.radius(wireWidth: Double(wireThickness)) else { return }
+        for (gp, dominant) in junctions(in: document) {
             let fillColor: CGColor
             if isSimulating && showVoltageColors, let v = nodeVoltages[gp] {
                 fillColor = theme.voltageColor(for: v)
-            } else if let dominant = colorVotes[gp]?.max(by: { $0.value < $1.value })?.key {
+            } else if let dominant {
                 fillColor = theme.color(for: dominant)
             } else {
                 fillColor = theme.textPrimary
@@ -3712,7 +3640,7 @@ public enum ComponentRenderer {
             drawSolderJunctionDot(
                 at: gp.toCanvasPoint(),
                 color: fillColor,
-                radius: radius,
+                radius: CGFloat(radius),
                 theme: theme,
                 in: ctx
             )

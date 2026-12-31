@@ -20,7 +20,7 @@ struct CanvasPill {
 }
 
 extension CircuitCanvasNSView {
-    // MARK: - Auto-routing
+    // MARK: - Tidying
 
     /// Wires that are on screen as wires, i.e. not inside a collapsed bus.
     var looseWires: [Wire] {
@@ -28,79 +28,10 @@ extension CircuitCanvasNSView {
         return bundled.isEmpty ? document.wires : document.wires.filter { !bundled.contains($0.id) }
     }
 
-    /// The corners needed to get from `start` to `end` around bodies; empty when the plain route is clear.
-    func autoRoutedInterior(from start: GridPoint, to end: GridPoint) -> [GridPoint] {
-        if let cache = autoRouteCache, cache.from == start, cache.to == end {
-            return cache.interior
-        }
-        let interior = routedInterior(from: start, to: end, in: document, excluding: [])
-        autoRouteCache = (start, end, interior)
-        return interior
-    }
-
-    private func routedInterior(
-        from start: GridPoint,
-        to end: GridPoint,
-        in document: CircuitDocument,
-        excluding: Set<UUID>
-    ) -> [GridPoint] {
-        let pitch = ComponentRenderer.pitch
-        var obstacles: [RoutingObstacle] = []
-        for component in document.components {
-            guard let descriptor = document.descriptor(for: component.typeID) else { continue }
-            let bounds = ComponentRenderer.componentWorldBounds(component: component, descriptor: descriptor)
-            obstacles.append(RoutingObstacle(
-                minX: Int((bounds.minX / pitch + 0.001).rounded(.down)),
-                minY: Int((bounds.minY / pitch + 0.001).rounded(.down)),
-                maxX: Int((bounds.maxX / pitch - 0.001).rounded(.up)),
-                maxY: Int((bounds.maxY / pitch - 0.001).rounded(.up))
-            ))
-        }
-        for board in document.breadboards {
-            let footprint = RoutingObstacle(
-                minX: board.position.x,
-                minY: board.position.y,
-                maxX: board.position.x + board.spec.gridSize.width - 1,
-                maxY: board.position.y + board.spec.gridSize.height - 1
-            )
-            // Wiring across the board you are wiring to is normal; only other boards are in the way.
-            if !footprint.contains(start) && !footprint.contains(end) {
-                obstacles.append(footprint)
-            }
-        }
-
-        var segments: [RoutingSegment] = []
-        let bundled = document.collapsedWireIDs
-        for wire in document.wires where wire.routingStyle != .jumperCurved
-            && !excluding.contains(wire.id) && !bundled.contains(wire.id) {
-            guard let a = document.worldPosition(for: wire.start),
-                  let b = document.worldPosition(for: wire.end),
-                  // Wires fanning out from the same node are expected to share a stretch.
-                  a != start, a != end, b != start, b != end else { continue }
-            let points = WireRouter.route(from: a, to: b, style: wire.routingStyle, waypoints: wire.waypoints)
-            segments += zip(points, points.dropFirst()).map { RoutingSegment(a: $0, b: $1) }
-        }
-
-        let path = WireRouter.routeAvoidingObstacles(
-            from: start, to: end, obstacles: obstacles, existingSegments: segments
-        )
-        if path == WireRouter.route(from: start, to: end, style: .orthogonal) {
-            return []
-        }
-        return Array(path.dropFirst().dropLast())
-    }
-
-    /// Re-routes the selected orthogonal wires, or every one when none is selected.
-    public func autoRouteSelectedWires() {
+    /// Re-routes the selected right-angled wires neatly, or every one when none is selected.
+    public func tidyWires() {
         var updated = document
-        let targets = selection.wireIDs
-        for index in updated.wires.indices {
-            let wire = updated.wires[index]
-            guard wire.routingStyle == .orthogonal, targets.isEmpty || targets.contains(wire.id),
-                  let start = updated.worldPosition(for: wire.start),
-                  let end = updated.worldPosition(for: wire.end) else { continue }
-            updated.wires[index].waypoints = routedInterior(from: start, to: end, in: updated, excluding: [wire.id])
-        }
+        updated.tidyWires(selection.wireIDs)
         commitWiring(updated)
     }
 
@@ -377,7 +308,8 @@ extension CircuitCanvasNSView {
         func add(_ title: String, _ action: Selector) {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
-        add(selection.wireIDs.count == 1 ? "Auto-Route Wire" : "Auto-Route Wires", #selector(ctxAutoRouteWires))
+        add(selection.wireIDs.isEmpty ? "Tidy All Wires" : selection.wireIDs.count == 1 ? "Tidy Wire" : "Tidy Wires",
+            #selector(ctxTidyWires))
         add("Clean Up All Wires", #selector(ctxCleanUpWires))
         if canBundleSelectedWires {
             add("Bundle into Bus", #selector(ctxBundleWires))
@@ -388,7 +320,7 @@ extension CircuitCanvasNSView {
         }
     }
 
-    @objc private func ctxAutoRouteWires() { autoRouteSelectedWires() }
+    @objc private func ctxTidyWires() { tidyWires() }
     @objc private func ctxCleanUpWires() { cleanUpWires() }
     @objc private func ctxBundleWires() { bundleSelectedWires() }
     @objc private func ctxToggleBus() { if let bus = selectedBus { toggleBus(id: bus.id) } }

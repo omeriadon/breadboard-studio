@@ -342,6 +342,49 @@ struct LuminareSettingsView: View {
             slider("Stroke thickness", $settings.wireThickness, 1.5...4.5, step: 0.1, suffix: " pt",
                    setting: .wireThickness, hint: "How thick wires are drawn on the canvas.")
         }
+        LuminareSection("Routing Mode") {
+            menu("Mode", $settings.wireRoutingMode, Array(WireRoutingMode.allCases),
+                 setting: .routingMode, hint: "Auto-Route leads new wires around parts and other wires.", \.title)
+            RoutingModePreview(mode: settings.wireRoutingMode, look: wiringLook).padding(8)
+        }
+        LuminareSection("Crossings") {
+            menu("Style", $settings.wireCrossingStyle, Array(WireCrossingStyle.allCases),
+                 setting: .crossingStyle, hint: "How wires that cross without connecting are drawn.", \.title)
+            CrossingStylePreview(look: wiringLook).padding(8)
+        }
+        LuminareSection("Junction Dots") {
+            menu("Size", $settings.junctionDotSize, Array(JunctionDotSize.allCases),
+                 setting: .junctionDots, hint: "The dot where wires connect.", \.title)
+            JunctionDotPreview(look: wiringLook).padding(8)
+        }
+        LuminareSection("Corners") {
+            menu("Style", $settings.wireCornerStyle, Array(WireCornerStyle.allCases),
+                 setting: .cornerStyle, hint: "The shape of bends in right-angled wires.", \.title)
+            CornerStylePreview(look: wiringLook).padding(8)
+        }
+        LuminareSection("New Documents") {
+            menu("Units", $settings.defaultLengthUnit, Array(LengthUnit.allCases),
+                 setting: .defaultLengthUnit, hint: "Units new circuits start in.", \.displayName)
+            LuminareCompose {
+                TextField("Grid square", value: $settings.defaultGridSpacing, format: .number.precision(.fractionLength(0...4)))
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 80)
+                Text("mm").foregroundStyle(.secondary)
+            } label: {
+                label("Grid square", "What one grid square stands for in new circuits.", setting: .defaultGridSpacing)
+            }
+        }
+    }
+
+    private var wiringLook: WiringPreviewLook {
+        WiringPreviewLook(
+            theme: canvasTheme(settings.themePreset),
+            appearance: settings.wireAppearance,
+            wireWidth: settings.wireThickness,
+            wireColor: settings.wireColor,
+            cornerRadius: StudioMetrics.paneRadius
+        )
     }
 
     @ViewBuilder private var simulation: some View {
@@ -349,11 +392,18 @@ struct LuminareSettingsView: View {
             slider("Default simulation speed", $settings.defaultSimulationSpeed, 0.25...2.0, step: 0.25, suffix: "×",
                    setting: .simulationSpeed, hint: "How fast simulated time runs. 1× is normal speed.")
         }
+        LuminareSection("Current Direction") {
+            menu("Show", $settings.currentDirection, Array(CurrentDirection.allCases),
+                 setting: .currentDirection, hint: "Which way the dots travel.", \.title)
+            CurrentDirectionPreview(direction: settings.currentDirection, look: wiringLook).padding(8)
+        }
         LuminareSection("Simulate Mode Overlays") {
             toggle("Animated current flow", $settings.showCurrentFlow,
                    setting: .showCurrentFlow, hint: "Moving dots on wires show which way current flows while simulating.")
             slider("Current flow speed", $settings.currentFlowSpeed, 0.5...2.5, step: 0.1, suffix: "×",
                    setting: .currentFlowSpeed, hint: "How fast the dots move. This is visual only and does not change the simulation.")
+            CurrentSpeedPreview(speed: settings.currentFlowSpeed, direction: settings.currentDirection, look: wiringLook)
+                .padding(8)
             toggle("Voltage heat-map", $settings.showVoltageColors,
                    setting: .showVoltageColors, hint: "Tints wires and holes by their voltage while simulating.")
         }
