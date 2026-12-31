@@ -7,7 +7,10 @@ import CircuitCore
 /// emitted light, and the + / − polarity of sources and breadboard rails.
 /// Images are cached by `(subject, isDark)`, so scrolling never redraws a symbol.
 enum SchematicThumbnailRenderer {
+    /// The coordinate space the symbols are drawn in.
     nonisolated static let size = NSSize(width: 40, height: 32)
+    /// How big the sidebars show them.
+    nonisolated static let displaySize = NSSize(width: 60, height: 48)
 
     enum Subject: Hashable, Sendable {
         case component(typeID: String, kind: SymbolKind)
@@ -26,8 +29,9 @@ enum SchematicThumbnailRenderer {
         let key = Key(subject: subject, isDark: isDark)
         if let cached = cache[key] { return cached }
         // A drawing-handler image stays vector, so it is sharp at every backing scale.
-        let image = NSImage(size: size, flipped: true) { @Sendable _ in
+        let image = NSImage(size: displaySize, flipped: true) { @Sendable bounds in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.scaleBy(x: bounds.width / size.width, y: bounds.height / size.height)
             var pen = Pen(context: context, isDark: isDark)
             pen.draw(subject)
             return true
@@ -72,7 +76,8 @@ private struct Pen {
     private func stroke(_ path: CGPath, _ color: NSColor? = nil, width: CGFloat = 1.5) {
         context.addPath(path)
         context.setStrokeColor((color ?? ink).cgColor)
-        context.setLineWidth(width)
+        // Lines grow less than the symbol, so the larger tile stays fine-lined.
+        context.setLineWidth(width * 0.8)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.strokePath()

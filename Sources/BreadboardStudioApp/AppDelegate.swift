@@ -390,7 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 studio("BOM (Markdown)…") { [unowned self] in viewModel.exportBOM(.markdown) },
                 studio("BOM (CSV)…") { [unowned self] in viewModel.exportBOM(.csv) },
             ]),
-            studio("View BOM & SPICE Netlist…") { [unowned self] in viewModel.showEngineering(.bom) },
+            studio("Show Bill of Materials") { [unowned self] in viewModel.showEngineering(.bom) },
         ])
     }
 
