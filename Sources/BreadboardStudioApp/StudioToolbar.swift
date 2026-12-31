@@ -354,11 +354,13 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     @objc private func zoomToFit() { viewModel.zoomToFit() }
 }
 
-/// The vertical tool capsule floating along the canvas's left edge.
+/// The vertical tool pane floating along the canvas's left edge.
 @MainActor
 final class ToolRailView: NSView {
-    /// Five 32pt buttons on a 36pt stride, plus room for the separator above Add Label.
-    static let size = NSSize(width: 40, height: 189)
+    /// Five 36pt buttons, 4pt apart, 8pt in from the edges, plus room for the separator above Add Label.
+    static let size = NSSize(width: 52, height: 217)
+    /// Concentric with the pane's corners.
+    private static let buttonRadius = StudioMetrics.paneRadius - 8
 
     /// Add Label is a one-off action rather than a canvas mode, so the owner performs it.
     var onAddLabel: (() -> Void)?
@@ -382,15 +384,15 @@ final class ToolRailView: NSView {
             button.imagePosition = .imageOnly
             button.refusesFirstResponder = true // The canvas keeps the V / W / H keys.
             button.wantsLayer = true
-            button.layer?.cornerRadius = StudioMetrics.controlRadius
+            button.layer?.cornerRadius = Self.buttonRadius
             button.tag = index
             // Unflipped coordinates: the first tool sits on top.
-            button.frame = NSRect(x: 4, y: Self.size.height - 36 - CGFloat(index) * 36, width: 32, height: 32)
+            button.frame = NSRect(x: 8, y: Self.size.height - 44 - CGFloat(index) * 40, width: 36, height: 36)
             content.addSubview(button)
             buttons.append((tool, button))
         }
 
-        let separator = NSBox(frame: NSRect(x: 10, y: 40, width: 20, height: 1))
+        let separator = NSBox(frame: NSRect(x: 14, y: 48, width: 24, height: 1))
         separator.boxType = .separator
         content.addSubview(separator)
 
@@ -404,10 +406,10 @@ final class ToolRailView: NSView {
         labelButton.refusesFirstResponder = true
         labelButton.contentTintColor = .labelColor
         labelButton.toolTip = "Add Label (T)"
-        labelButton.frame = NSRect(x: 4, y: 4, width: 32, height: 32)
+        labelButton.frame = NSRect(x: 8, y: 8, width: 36, height: 36)
         content.addSubview(labelButton)
 
-        let glass = StudioTheme.glass(content, radius: StudioMetrics.panelRadius)
+        let glass = StudioTheme.glass(content)
         glass.frame = bounds
         glass.autoresizingMask = [.width, .height]
         addSubview(glass)

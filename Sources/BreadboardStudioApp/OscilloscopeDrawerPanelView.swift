@@ -3,11 +3,13 @@ import CircuitCanvas
 import CircuitCore
 import CircuitEngine
 
-/// Collapsible bottom drawer of instruments: the lab scope with channel cards, or the logic analyzer.
+/// The instruments pane: the lab scope with channel cards, or the logic analyzer.
 @MainActor
 final class OscilloscopeDrawerPanelView: FlippedView {
     private let viewModel: StudioViewModel
-    private let tabs = NSSegmentedControl()
+    private let tabs = GlassSegmentedControl(
+        [.init("Oscilloscope"), .init("Logic Analyzer")], controlSize: .small, fillsEqually: false
+    )
     private let time = UI.label("", size: 11, weight: .medium, color: .secondaryLabelColor, mono: true)
     private var clearButton: ActionButton!
 
@@ -18,7 +20,11 @@ final class OscilloscopeDrawerPanelView: FlippedView {
     private var logic: LogicAnalyzerPanelView!
 
     // Trigger, cursor and statistics state.
-    private let triggerModes = NSSegmentedControl()
+    private let triggerModes = GlassSegmentedControl(
+        [.init("Off", toolTip: "Trigger off"), .init("↗", toolTip: "Trigger on a rising edge"),
+         .init("↘", toolTip: "Trigger on a falling edge")],
+        controlSize: .small
+    )
     private let triggerSource = NSPopUpButton()
     private var triggerSlider: ActionSlider!
     private let triggerReadout = UI.label("", size: 10.5, weight: .medium, color: .secondaryLabelColor, mono: true)
@@ -45,32 +51,22 @@ final class OscilloscopeDrawerPanelView: FlippedView {
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
         super.init(frame: .zero)
-        buildHeader()
+        build()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    private func buildHeader() {
-        tabs.segmentCount = 2
-        tabs.trackingMode = .selectOne
-        tabs.controlSize = .small
-        tabs.setLabel("Oscilloscope", forSegment: 0)
-        tabs.setLabel("Logic Analyzer", forSegment: 1)
-        tabs.setWidth(105, forSegment: 0)
-        tabs.setWidth(115, forSegment: 1)
-        tabs.target = self
-        tabs.action = #selector(tabChanged)
+    /// The controls that sit in the pane's top bar.
+    private(set) var headerControls: [NSView] = []
+
+    private func build() {
+        tabs.onSelect = { [weak self] in self?.viewModel.drawerTab = $0 == 0 ? .oscilloscope : .logicAnalyzer }
 
         clearButton = ActionButton("Clear", symbol: "arrow.counterclockwise") { [weak viewModel] in
             viewModel?.clearOscilloscope()
         }
         clearButton.controlSize = .small
-        let close = ActionButton.icon("xmark", label: "Close Drawer", size: 10) { [weak viewModel] in
-            viewModel?.showOscilloscopeDrawer = false
-        }
-        let header = UI.stack([tabs, time, UI.spacer(), clearButton, close], spacing: 10,
-                              insets: NSEdgeInsets(top: 0, left: StudioMetrics.panelHorizontal, bottom: 0, right: StudioMetrics.spaceMD))
-        header.heightAnchor.constraint(equalToConstant: StudioMetrics.drawerHeaderHeight).isActive = true
+        headerControls = [tabs, time, clearButton]
 
         // Scope with probes.
         let cardScroll = UI.scroll(cards)
@@ -99,22 +95,15 @@ final class OscilloscopeDrawerPanelView: FlippedView {
         }
         content.setContentHuggingPriority(.init(1), for: .vertical)
 
-        UI.pin(UI.column([header, UI.divider(), content], spacing: 0), to: self)
+        UI.pin(content, to: self)
     }
 
     private func buildTriggerBar() -> NSView {
-        triggerModes.segmentCount = 3
-        triggerModes.trackingMode = .selectOne
-        triggerModes.controlSize = .small
-        for (index, title) in ["Off", "↗", "↘"].enumerated() {
-            triggerModes.setLabel(title, forSegment: index)
-            triggerModes.setWidth(index == 0 ? 36 : 28, forSegment: index)
-        }
-        triggerModes.selectedSegment = 0
-        triggerModes.toolTip = "Trigger: off, rising edge or falling edge"
         triggerModes.setAccessibilityLabel("Trigger edge")
-        triggerModes.target = self
-        triggerModes.action = #selector(triggerModeChanged)
+        triggerModes.onSelect = { [weak self] in
+            self?.triggerEdge = [nil, .rising, .falling][$0]
+            self?.update()
+        }
 
         triggerSource.controlSize = .small
         triggerSource.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -283,11 +272,6 @@ final class OscilloscopeDrawerPanelView: FlippedView {
         return ScopeTrigger(channel: source.id, level: level, window: window)
     }
 
-    @objc private func triggerModeChanged() {
-        triggerEdge = [nil, .rising, .falling][max(0, triggerModes.selectedSegment)]
-        update()
-    }
-
     @objc private func triggerSourceChanged() {
         guard shownTraces.indices.contains(triggerSource.indexOfSelectedItem) else { return }
         triggerChannel = shownTraces[triggerSource.indexOfSelectedItem].id
@@ -374,11 +358,6 @@ final class OscilloscopeDrawerPanelView: FlippedView {
         cards.addArrangedSubview(add)
         UI.fill(add, in: cards)
     }
-
-    @objc private func tabChanged() {
-        viewModel.drawerTab = tabs.selectedSegment == 0 ? .oscilloscope : .logicAnalyzer
-    }
-
 }
 
 private struct ScopeTrace {

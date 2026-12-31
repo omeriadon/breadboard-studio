@@ -42,7 +42,7 @@ final class SimulationPlaybackPillView: NSView {
                            insets: NSEdgeInsets(top: 0, left: 5, bottom: 0, right: 14))
         row.setHuggingPriority(.required, for: .horizontal)
         row.heightAnchor.constraint(equalToConstant: Self.height).isActive = true
-        UI.pin(StudioTheme.glass(row, radius: Self.height / 2), to: self)
+        UI.pin(StudioTheme.glass(row, radius: min(StudioMetrics.paneRadius, Self.height / 2)), to: self)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }

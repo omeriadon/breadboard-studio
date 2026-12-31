@@ -10,7 +10,10 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
     private var observer: Coalescer?
     private var analyzedDocument: CircuitDocument?
 
-    private let tabs = NSSegmentedControl(labels: ["DC Sweep", "AC Bode", "Truth Table", "FFT", "Parametric", "Monte Carlo", "Logic Analyzer"], trackingMode: .selectOne, target: nil, action: nil)
+    private let tabs = GlassSegmentedControl(
+        ["DC Sweep", "AC Bode", "Truth Table", "FFT", "Parametric", "Monte Carlo", "Logic Analyzer"].map { .init($0) },
+        fillsEqually: false
+    )
     private var pages: [NSView] = []
 
     // DC sweep
@@ -120,9 +123,7 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
 
     private func build() {
         guard let content = window?.contentView else { return }
-        tabs.target = self
-        tabs.action = #selector(tabChanged)
-        tabs.selectedSegment = 0
+        tabs.onSelect = { [weak self] _ in self?.tabChanged() }
 
         sweptPopUp.target = self
         sweptPopUp.action = #selector(sweptChanged)
@@ -169,8 +170,8 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         button.bezelColor = StudioTheme.accent
         button.keyEquivalent = "\r"
         let fields = UI.stack(lines, .vertical, spacing: 8)
-        let row = UI.stack([fields, UI.spacer(), button], spacing: StudioMetrics.spaceLG, insets: StudioMetrics.cardInsets)
-        return StudioTheme.glass(row, radius: StudioTheme.cardRadius)
+        let row = UI.stack([fields, UI.spacer(), button], spacing: StudioMetrics.spaceLG, insets: NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16))
+        return StudioTheme.glass(row, radius: StudioMetrics.paneRadius)
     }
 
     private func page(_ card: NSView, _ main: NSView, _ summary: NSTextField) -> NSView {
@@ -206,7 +207,7 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         ], spacing: StudioMetrics.spaceLG, alignment: .top)
         lists.distribution = .fillEqually
         let body = UI.column([lists, UI.stack([UI.spacer(), generate])], spacing: StudioMetrics.spaceMD, insets: StudioMetrics.cardInsets)
-        let card = StudioTheme.glass(body, radius: StudioTheme.cardRadius)
+        let card = StudioTheme.glass(body, radius: StudioMetrics.paneRadius)
 
         truthTableView.dataSource = self
         truthTableView.delegate = self
@@ -236,7 +237,7 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         return page(card, fftPlot, fftSummary)
     }
 
-    @objc private func tabChanged() {
+    private func tabChanged() {
         for (index, page) in pages.enumerated() {
             page.isHidden = index != tabs.selectedSegment
         }
