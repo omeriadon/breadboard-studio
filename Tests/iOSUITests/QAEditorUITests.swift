@@ -59,8 +59,14 @@ final class QAEditorUITests: QAAppTestCase {
     func testNothingIsUndoableInAFreshCircuit() throws {
         try XCTSkipUnless(isPad)
         openNewCircuit()
-        XCTAssertFalse(require("Undo").isEnabled)
-        XCTAssertFalse(require("Redo").isEnabled)
+        for title in ["Undo", "Redo"] {
+            let first = require(title)
+            // Every button answering to the name, so a failure says which one was enabled.
+            let states = app.buttons.matching(identifier: title).allElementsBoundByIndex.map {
+                "\($0.frame) enabled=\($0.isEnabled) hittable=\($0.isHittable)"
+            }
+            XCTAssertFalse(first.isEnabled, "\(title): \(states)")
+        }
     }
 
     func testSettingsSheetOpensAndCloses() {
