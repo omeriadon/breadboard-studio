@@ -147,6 +147,9 @@ final class CanvasPaneView: FlippedView {
 
     var headerBottom: CGFloat { header?.frame.maxY ?? 0 }
 
+    /// Width the tool rail takes beside the left sidebar in this pane.
+    var leadingToolInset: CGFloat = 0
+
     func setInsets(left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) {
         insets = (left, right, top, bottom)
     }
@@ -157,6 +160,8 @@ final class CanvasPaneView: FlippedView {
             circuit.leftSidebarInset = insets.left
             circuit.rightSidebarInset = insets.right
             circuit.bottomPanelInset = insets.bottom
+            circuit.topPanelInset = insets.top
+            circuit.leadingToolInset = leadingToolInset
         }
 
         let middle = insets.left + max(0, bounds.width - insets.left - insets.right) / 2

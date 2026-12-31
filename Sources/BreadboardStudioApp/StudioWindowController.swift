@@ -827,12 +827,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             issuePill.frame = NSRect(x: maxX - pillWidth, y: pillY, width: pillWidth, height: IssuePillView.height)
         }
 
-        let paneSize = primaryPane.frame.size
-        viewModel.canvasSize = paneSize
-        viewModel.unobstructedCanvasSize = CGSize(
-            width: paneSize.width - leftWidth - (viewModel.isSplitView && !isSplitMinimised ? 0 : rightWidth) - inset * 4,
-            height: bounds.height - top - drawerInset - 60
-        )
     }
 
     // MARK: - Model → Views
@@ -1141,6 +1135,7 @@ extension StudioWindowController {
         let top = root.safeAreaInsets.top + 6 + (split && pills ? 40 : 0)
         canvasSplit.frame = root.bounds
 
+        primaryPane.leadingToolInset = ToolRailView.size.width + 14
         primaryPane.setInsets(left: leftInset, right: split ? 0 : rightInset, top: top, bottom: drawerInset)
         secondaryPane.setInsets(left: 0, right: rightInset, top: top, bottom: drawerInset)
         if split {

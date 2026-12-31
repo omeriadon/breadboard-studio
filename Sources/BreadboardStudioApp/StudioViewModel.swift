@@ -1809,27 +1809,9 @@ public final class StudioViewModel: ObservableObject {
 
     // MARK: - Viewport
 
-    /// Window size and the width of canvas not covered by sidebars, reported by the content view.
-    public var canvasSize: CGSize = .zero
-    public var unobstructedCanvasSize: CGSize = .zero
-
-    /// The canvas fills the window behind the glass panels, so after fitting to the full
-    /// view, step out until the circuit also fits between them.
+    /// Fits the circuit between the floating panels rather than under them.
     public func zoomToFit() {
         canvasController.zoomToFit()
-        // The board canvas fits itself between the panels.
-        guard canvasController.pcbView == nil else { return }
-        let content = CircuitExporter.contentBounds(for: drawnDocument(viewMode)).insetBy(dx: -56, dy: -56)
-        guard content.width > 0, content.height > 0,
-              unobstructedCanvasSize.width > 100, unobstructedCanvasSize.height > 100 else { return }
-        func fit(_ size: CGSize) -> CGFloat {
-            min(1.5, min(size.width / content.width, size.height / content.height))
-        }
-        let ratio = fit(canvasSize) / fit(unobstructedCanvasSize)
-        guard ratio > 1.04 else { return }
-        for _ in 0..<min(4, Int((log(ratio) / log(1.25)).rounded(.up))) {
-            canvasController.zoomOut()
-        }
     }
 
     // MARK: - Native File I/O & Export

@@ -67,7 +67,7 @@ public final class CanvasController: ObservableObject {
 
     public func zoomToFit() {
         if let pcbView { return pcbView.zoomToFit() }
-        canvasView?.zoomToFit()
+        canvasView?.zoomToFitVisibleArea()
     }
 
     public func centerView() {

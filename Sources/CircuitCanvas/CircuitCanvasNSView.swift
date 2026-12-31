@@ -174,6 +174,10 @@ public final class CircuitCanvasNSView: NSView {
 
     public var leftSidebarInset: CGFloat = 0
     public var rightSidebarInset: CGFloat = 0
+    /// The toolbar, and whatever floats along the left edge beside the sidebar such as the tool
+    /// rail. Only fitting uses these.
+    public var topPanelInset: CGFloat = 0
+    public var leadingToolInset: CGFloat = 0
     /// Height covered by bottom panels (the oscilloscope drawer); the mini-map sits above it.
     public var bottomPanelInset: CGFloat = 0 {
         didSet { if bottomPanelInset != oldValue { needsDisplay = true } }
@@ -638,11 +642,12 @@ public final class CircuitCanvasNSView: NSView {
 
     /// Fits the circuit into the part of the view the floating panels leave clear.
     public func zoomToFitVisibleArea() {
+        let leading = leftSidebarInset + leadingToolInset
         let area = CGRect(
-            x: leftSidebarInset,
-            y: 0,
-            width: bounds.width - leftSidebarInset - rightSidebarInset,
-            height: bounds.height - bottomPanelInset
+            x: leading,
+            y: topPanelInset,
+            width: bounds.width - leading - rightSidebarInset,
+            height: bounds.height - topPanelInset - bottomPanelInset
         )
         let content = CircuitExporter.contentBounds(for: document).insetBy(dx: -56, dy: -56)
         guard area.width > 40, area.height > 40, content.width > 0, content.height > 0 else { return }
