@@ -411,6 +411,11 @@ private struct Board3DSceneView: UIViewRepresentable {
         // The field of view follows the narrower side, so the whole board fits.
         coordinator.camera.camera?.projectionDirection = portrait ? .horizontal : .vertical
         preset.place(coordinator.camera, framing: coordinator.model)
+        if portrait {
+            // A margin, so the board's near corner stays clear of the screen edge.
+            let place = coordinator.camera.position
+            coordinator.camera.position = SCNVector3(place.x * 1.15, place.y * 1.15, place.z * 1.15)
+        }
         view.defaultCameraController.target = SCNVector3(0, 0, 0)
     }
 }

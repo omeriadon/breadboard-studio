@@ -85,7 +85,7 @@ public struct PCBBoardScene {
     /// The same thin outline the circuit canvas draws around what is selected, and a ring at `marker`.
     public func drawSelection(components: Set<UUID>, marker: PCBPointMM?, theme: CanvasTheme, in ctx: CGContext) {
         ComponentRenderer.withViewZoom(zoom) {
-            let gap = 3 * ComponentRenderer.screenPoint
+            let gap = 6 * ComponentRenderer.screenPoint
             for marking in copper.markings where components.contains(marking.componentID) {
                 let points = marking.outline.map(Self.canvasPoint)
                 guard let first = points.first else { continue }
