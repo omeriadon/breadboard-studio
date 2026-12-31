@@ -225,7 +225,7 @@ public enum PCBFootprintLibrary {
             return "LED-5MM"
         case .npnTransistor, .pnpTransistor, .tmp36, .tl431:
             return "TO-92"
-        case .nMosfet, .lm7805, .ams1117, .lm317:
+        case .nMosfet, .pMosfet, .lm7805, .ams1117, .lm317:
             return "TO-220"
         case .pushbutton:
             return "BUTTON-6MM"

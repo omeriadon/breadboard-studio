@@ -145,6 +145,7 @@ public enum SymbolKind: String, Codable, Hashable, Sendable {
     case npnTransistor
     case pnpTransistor
     case nMosfet
+    case pMosfet
     case opAmp
     case timer555
     case raspberryPiHeader
