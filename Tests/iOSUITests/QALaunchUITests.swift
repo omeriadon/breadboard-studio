@@ -50,6 +50,15 @@ final class QALaunchUITests: QAAppTestCase {
         try app.performAccessibilityAudit()
     }
 
+    func testOpeningAFileWhileTheAppIsClosedShowsTheCircuit() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ColdOpen.breadboard")
+        let circuit = #"{"schemaVersion":1,"title":"ColdOpen","notes":"","breadboards":[],"components":[],"wires":[],"subcircuits":[]}"#
+        try Data(circuit.utf8).write(to: file)
+        app.terminate()
+        app.open(file)
+        require("Zoom to Fit", timeout: 60)
+    }
+
     func testColdLaunchTime() {
         measure(metrics: [XCTApplicationLaunchMetric()]) {
             XCUIApplication().launch()

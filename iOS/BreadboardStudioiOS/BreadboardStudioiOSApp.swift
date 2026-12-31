@@ -12,6 +12,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     private var adoptedSceneDelegates: [String: SceneDelegate] = [:]
     private var willConnectObserver: NSObjectProtocol?
     private var didDisconnectObserver: NSObjectProtocol?
+    /// A file that came with a connection request, in case the scene has to be adopted.
+    private var pendingFile: UIOpenURLContext?
 
     func application(
         _ application: UIApplication,
@@ -53,6 +55,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         configurationForConnecting connectingSceneSession: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
+        pendingFile = options.urlContexts.first
         let config = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
         config.delegateClass = SceneDelegate.self
         return config
@@ -61,10 +64,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     @MainActor
     private func adoptSceneIfNeeded(_ windowScene: UIWindowScene) {
         guard !(windowScene.delegate is SceneDelegate) else { return }
-        let delegate = SceneDelegate()
-        adoptedSceneDelegates[windowScene.session.persistentIdentifier] = delegate
-        windowScene.delegate = delegate
-        delegate.configureWindow(for: windowScene, opening: nil)
+        // UIKit may still be about to make the delegate itself and hand it the file the app was
+        // opened with. Taking its place at once would lose that file, so wait a turn.
+        DispatchQueue.main.async { [weak self, weak windowScene] in
+            guard let self, let windowScene, !(windowScene.delegate is SceneDelegate) else { return }
+            let delegate = SceneDelegate()
+            adoptedSceneDelegates[windowScene.session.persistentIdentifier] = delegate
+            windowScene.delegate = delegate
+            delegate.configureWindow(for: windowScene, opening: pendingFile)
+            pendingFile = nil
+        }
     }
 }
 
