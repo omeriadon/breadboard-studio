@@ -63,6 +63,10 @@ public final class StudioViewModel: ObservableObject {
     @Published var pcbTraceSelection: Set<UUID> = []
     @Published var pcbViaSelection: Set<UUID> = []
     @Published var pcbRouteLayer: PCBCopperLayer = .frontCopper
+    /// What the board's results panel is showing, if it is open.
+    @Published var pcbPanel: PCBPanelContent?
+    @Published var isAutoRouting = false
+    var autoRouteTask: Task<Void, Never>?
     /// A net picked in the outline, for cross-probing.
     @Published var probedNetID: Int?
     /// The view in the pane that last had the keyboard; commands that move parts act on it.

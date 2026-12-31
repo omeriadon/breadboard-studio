@@ -68,6 +68,22 @@ public enum LabelPlacer {
         return result
     }
 
+    /// Picks one of each item's candidate rectangles, earlier ones preferred, so that no label
+    /// covers an obstacle, another label or another item's body. `nil` when none is free.
+    /// An item's own body does not block it: callers only offer inside positions that are safe.
+    public static func free(
+        _ items: [(body: CGRect, candidates: [CGRect])], obstacles: [CGRect]
+    ) -> [CGRect?] {
+        var grid = RectGrid()
+        for item in items { grid.insert(item.body) }
+        for obstacle in obstacles { grid.insert(obstacle) }
+        return items.enumerated().map { index, item in
+            let choice = item.candidates.first { !grid.intersects($0.insetBy(dx: 0.5, dy: 0.5), excluding: index) }
+            if let choice { grid.insert(choice) }
+            return choice
+        }
+    }
+
     private struct RectGrid {
         private static let cell: CGFloat = 96
         private var rects: [CGRect] = []
@@ -87,6 +103,13 @@ public enum LabelPlacer {
 
         func intersects(_ rect: CGRect) -> Bool {
             keys(rect).contains { key in cells[key]?.contains { rects[$0].intersects(rect) } ?? false }
+        }
+
+        /// Whether anything but the rectangle inserted at position `excluded` covers `rect`.
+        func intersects(_ rect: CGRect, excluding excluded: Int) -> Bool {
+            keys(rect).contains { key in
+                cells[key]?.contains { $0 != excluded && rects[$0].intersects(rect) } ?? false
+            }
         }
 
         func overlapArea(_ rect: CGRect) -> CGFloat {

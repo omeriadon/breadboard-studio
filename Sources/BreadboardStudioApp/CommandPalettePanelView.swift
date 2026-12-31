@@ -243,8 +243,20 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Check Lab Work…", "graduationcap", keywords: "guided lab objectives grade verify") {
                 LabCheckSheetController.present(viewModel: viewModel)
             },
-            action("PCB Sync, DRC & Gerber Export…", "cpu", keywords: "eco layout ratsnest footprint fabrication manufacture") {
-                PCBSyncSheetController.present(viewModel: viewModel)
+            action("Update Board from Circuit", "arrow.triangle.2.circlepath", keywords: "pcb eco sync footprint layout") {
+                viewModel.updateBoardFromCircuit()
+            },
+            action("Auto-Route Board", "point.topleft.down.to.point.bottomright.curvepath", keywords: "pcb tracks traces copper ratsnest") {
+                viewModel.toggleAutoRoute()
+            },
+            action("Arrange Board Parts", "square.grid.2x2", keywords: "pcb place footprints layout") {
+                viewModel.arrangeBoardParts()
+            },
+            action("Check Board", "checkmark.circle", keywords: "pcb drc design rules clearance problems") {
+                viewModel.checkBoard()
+            },
+            action("Export for Manufacturing…", "square.and.arrow.up", keywords: "pcb gerber drill fabrication svg") {
+                viewModel.exportForManufacturing()
             },
             action("3D PCB Preview", "cube", keywords: "board render scenekit three dimensional") {
                 PCB3DPreviewWindowController.present(viewModel: viewModel)

@@ -1171,14 +1171,19 @@ extension StudioWindowController {
         secondaryPane.onMinimise = { [weak self] in self?.setSplitMinimised(true) }
         for pane in [primaryPane, secondaryPane] {
             pane.pcbBar.onPickLayer = { [weak self] layer in self?.activeViewModel.pcbRouteLayer = layer }
-            pane.pcbBar.onSync = { [weak self] in
+            pane.pcbBar.onAction = { [weak self] action in
                 guard let self else { return }
-                PCBSyncSheetController.present(viewModel: activeViewModel)
+                switch action {
+                case .autoRoute: activeViewModel.toggleAutoRoute()
+                case .updateFromCircuit: activeViewModel.updateBoardFromCircuit()
+                case .check: activeViewModel.checkBoard()
+                case .export: activeViewModel.exportForManufacturing()
+                case .preview: PCB3DPreviewWindowController.present(viewModel: activeViewModel)
+                case .arrange: activeViewModel.arrangeBoardParts()
+                case .fit: activeViewModel.fitBoardOutline()
+                }
             }
-            pane.pcbBar.onPreview = { [weak self] in
-                guard let self else { return }
-                PCB3DPreviewWindowController.present(viewModel: activeViewModel)
-            }
+            pane.boardPanel.onClose = { [weak self] in self?.activeViewModel.pcbPanel = nil }
         }
     }
 
@@ -1272,8 +1277,9 @@ extension StudioWindowController {
             pane.pcbBar.update(
                 layer: viewModel.pcbRouteLayer,
                 openConnections: board.airwires.count,
-                completion: board.completionPercentage
+                isRouting: viewModel.isAutoRouting
             )
+            pane.showBoardPanel(viewModel.pcbPanel, document: viewModel.document)
         } else {
             let circuit = tab.circuitCanvas(secondary: pane.isSecondary)
             content = circuit
