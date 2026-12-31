@@ -105,13 +105,10 @@ struct AdaptiveWorkspaceView: View {
     }
 
     private func adopt(_ new: WorkspaceMode, fitsBoth: Bool) {
-        let isFirst = mode == nil
         mode = new
         model.canEdit = new == .fullEditor
         showsLibrary = new == .fullEditor
         showsInspector = new == .fullEditor && fitsBoth
-        // A viewer opens running; an editor opens ready to edit.
-        if isFirst, new == .viewOnly { model.play() }
     }
 
     private func topBar(mode: WorkspaceMode) -> some View {
