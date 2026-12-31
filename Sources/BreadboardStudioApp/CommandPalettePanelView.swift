@@ -234,6 +234,12 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Circuit Analyzer…", "chart.xyaxis.line", "⌥⌘A", keywords: "dc sweep bode frequency truth table parametric monte carlo tolerance logic timing pwm uart spi i2c") {
                 viewModel.showCircuitAnalyzer()
             },
+            action("Testbench…", "checklist", keywords: "test assert check pass fail measure") {
+                TestbenchSheetController.present(viewModel: viewModel)
+            },
+            action("Check Lab Work…", "graduationcap", keywords: "guided lab objectives grade verify") {
+                LabCheckSheetController.present(viewModel: viewModel)
+            },
             action("PCB Sync, DRC & Gerber Export…", "cpu", keywords: "eco layout ratsnest footprint fabrication manufacture") {
                 PCBSyncSheetController.present(viewModel: viewModel)
             },

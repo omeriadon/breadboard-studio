@@ -593,6 +593,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             command("Circuit Analyzer…", "a", [.command, .option], available: { [unowned self] in isUnblocked }) {
                 [unowned self] in viewModel.showCircuitAnalyzer()
             },
+            studio("Testbench…") { [unowned self] in TestbenchSheetController.present(viewModel: viewModel) },
+            studio("Check Lab Work…") { [unowned self] in LabCheckSheetController.present(viewModel: viewModel) },
             studio("Run Electrical Rules Check (ERC)") { [unowned self] in viewModel.runRulesCheck() },
             studio("Clear Oscilloscope") { [unowned self] in viewModel.clearOscilloscope() },
         ])

@@ -114,6 +114,10 @@ public final class StudioViewModel: ObservableObject {
     @Published public var drawerTab: DrawerTab = .oscilloscope
     @Published public var showTemplatesSheet: Bool = false
     @Published public var showCreateICSheet: Bool = false
+    /// The checks being built in the testbench sheet. Saved to its own file, not the document.
+    var testbench = CircuitTestbench(name: "Testbench", assertions: [])
+    /// The guided lab the open circuit was started from.
+    private(set) var activeLabID: String?
     @Published public var showCommandPalette: Bool = false
     /// The `?` shortcut overlay.
     @Published public var showCheatSheet: Bool = false
@@ -1583,6 +1587,7 @@ public final class StudioViewModel: ObservableObject {
             + lab.hints.map { "• \($0)" }).joined(separator: "\n")
         Self.applyFinish(settings.breadboardFinish, to: &newDoc)
         replaceDocument(newDoc, url: nil)
+        activeLabID = lab.id
         if settings.zoomToFitOnLoad { scheduleZoomToFit() }
         showToast("Started lab “\(lab.title)”. Objectives are in the inspector notes.")
         return true
@@ -1594,6 +1599,8 @@ public final class StudioViewModel: ObservableObject {
         isReplacingDocument = true
         document = newDocument
         isReplacingDocument = false
+        activeLabID = nil
+        testbench.assertions = []
         savedDocument = isSaved ? newDocument : nil
         currentFileURL = url
         isRenamed = false
