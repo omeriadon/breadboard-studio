@@ -239,8 +239,10 @@ struct QAAssistantTests {
 
     @Test func turningOffCircuitContextIsHonoured() {
         let settings = AISettings(includeCircuitContext: false)
-        withKnownIssue("BUG: AISettings ignores includeCircuitContext: false and always sends the circuit") {
-            #expect(!settings.includeCircuitContext)
-        }
+        #expect(!settings.includeCircuitContext)
+        let defaults = UserDefaults(suiteName: "tests.ai.context.\(UUID().uuidString)")!
+        #expect(AISettings.load(from: defaults).includeCircuitContext, "shared unless turned off")
+        settings.save(to: defaults)
+        #expect(!AISettings.load(from: defaults).includeCircuitContext)
     }
 }

@@ -282,7 +282,11 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
 
     private func save() {
         chat.updated = Date()
-        store.save(chat)
+        let merged = store.save(chat)
+        // Another window may have added to this chat in the meantime.
+        let changed = merged.messages.map(\.id) != chat.messages.map(\.id)
+        chat = merged
+        if changed { rebuildMessages() }
     }
 
     // MARK: - Sending
@@ -309,7 +313,7 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
 
         let history = chat.messages
         let files = chat.attachments
-        let context = circuitContextProvider?()
+        let context = settings.includeCircuitContext ? circuitContextProvider?() : nil
         let target = viewModelProvider?()
         target?.beginAIRequest()
         requestTarget = target
@@ -321,11 +325,13 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         chat.messages.append(reply)
         liveID = reply.id
         transcript = AITranscript()
-        let mcp = AIMCPServer.current(document: target?.bridgeID)
+        // The tools can read the circuit, so they go too when it is not to be shared.
+        let shared = settings.includeCircuitContext ? document : CircuitDocument()
+        let mcp = settings.includeCircuitContext ? AIMCPServer.current(document: target?.bridgeID) : nil
         request = Task { [weak self, weak target, client] in
             do {
                 try await client.send(messages: history, attachments: files, circuitContext: context,
-                                      settings: settings, document: document, mcp: mcp) { event in
+                                      settings: settings, document: shared, mcp: mcp) { event in
                     self?.receive(event, for: reply.id)
                 }
                 guard !Task.isCancelled else { return }
@@ -404,13 +410,14 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         requestTarget = nil
         transcript.close(note: note)
         if transcript.isEmpty, outcome == nil {
-            chat.messages.remove(at: index)
-            if chat.messages.last?.role == .user { chat.messages.removeLast() }
-            if composer.string.isEmpty { composer.string = draft }
-            if chat.messages.isEmpty {
-                store.delete(chat.id)
-                chat.title = ""
+            var removed: Set<UUID> = [chat.messages.remove(at: index).id]
+            // The question this reply was for, which sits just above it.
+            if index > 0, chat.messages[index - 1].role == .user {
+                removed.insert(chat.messages.remove(at: index - 1).id)
             }
+            if composer.string.isEmpty { composer.string = draft }
+            if chat.messages.isEmpty { chat.title = "" }
+            store.remove(messages: removed, from: chat.id)
         } else {
             chat.messages[index].parts = transcript.parts
             chat.messages[index].text = transcript.text
@@ -587,6 +594,7 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         let remove = ActionButton.icon("xmark", label: "Remove \(attachment.filename)", size: 9) { [weak self] in
             guard let self else { return }
             chat.attachments.removeAll { $0.id == id }
+            store.remove(attachment: id, from: chat.id)
             if !chat.messages.isEmpty { save() }
             rebuildPills()
             refreshControls()

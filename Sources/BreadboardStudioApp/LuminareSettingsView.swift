@@ -896,6 +896,11 @@ struct LuminareSettingsView: View {
                         if listed != nil { fitEffort() }
                     }
                 },
+                SettingItem("Share the circuit", words: "privacy send context assistant") {
+                    LuminareToggle(isOn: aiValue(\.includeCircuitContext)) {
+                        label("Share the circuit", "Send the open circuit with your messages.")
+                    }
+                },
             ]),
             SettingGroup(title: "Model", items: model),
             SettingGroup(title: "Connection", items: connection),

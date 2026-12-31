@@ -124,7 +124,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         self.apiKey = apiKey
         self.customBaseURL = customBaseURL
         self.cliPath = cliPath
-        self.includeCircuitContext = true
+        self.includeCircuitContext = includeCircuitContext
     }
 
     /// Loads the stored settings, for `provider` if given or else the selected one.
@@ -140,7 +140,7 @@ public struct AISettings: Codable, Equatable, Sendable {
             apiKey: defaults.string(forKey: prefix + "apiKey." + selected.rawValue) ?? "",
             customBaseURL: defaults.string(forKey: prefix + "baseURL") ?? defaultBaseURL,
             cliPath: defaults.string(forKey: prefix + "cliPath." + selected.rawValue) ?? "",
-            includeCircuitContext: true
+            includeCircuitContext: defaults.object(forKey: prefix + "includeCircuitContext") as? Bool ?? true
         )
     }
 
@@ -151,7 +151,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         defaults.set(apiKey, forKey: Self.prefix + "apiKey." + provider.rawValue)
         defaults.set(customBaseURL, forKey: Self.prefix + "baseURL")
         defaults.set(cliPath, forKey: Self.prefix + "cliPath." + provider.rawValue)
-        defaults.set(true, forKey: Self.prefix + "includeCircuitContext")
+        defaults.set(includeCircuitContext, forKey: Self.prefix + "includeCircuitContext")
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 }
