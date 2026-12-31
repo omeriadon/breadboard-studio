@@ -268,42 +268,9 @@ public final class StudioViewModel: ObservableObject {
 
     /// The canvas options the settings currently describe.
     private func optionsFromSettings() -> CanvasDisplayOptions {
-        var options = CanvasDisplayOptions()
-        options.showGrid = settings.gridStyle != .hidden
-        options.gridStyle = settings.gridStyle
-        options.gridOpacity = settings.gridOpacity
-        options.majorGridInterval = settings.majorGridInterval
-        options.snapToGrid = settings.snapToGrid
-        options.showCurrentFlow = settings.showCurrentFlow
-        options.showVoltageColors = settings.showVoltageColors
-        options.showPinLabels = settings.showPinLabels
-        options.showReferenceDesignators = settings.showReferenceDesignators
-        options.showComponentValues = settings.showComponentValues
-        options.showHoverTooltips = settings.showHoverTooltips
-        options.highlightConnectedNet = settings.highlightConnectedNet
-        options.zoomSensitivity = settings.zoomSensitivity
-        options.invertScrollZoom = settings.invertScrollZoom
-        options.autoWireOnNodeClick = settings.autoWireOnNodeClick
-        options.wireColor = settings.wireColor
-        options.wireRoutingStyle = settings.wireRoutingStyle
-        options.wireThickness = settings.wireThickness
-        options.routingMode = settings.wireRoutingMode
-        options.wireAppearance = settings.wireAppearance
-        options.currentDirection = settings.currentDirection
-        options.currentDotSpeed = settings.currentFlowSpeed
-        options.appearanceOverride = settings.canvasOverride
-        options.accentHex = settings.accentHex
-        options.themePreset = settings.themePreset
-        options.renderStyle = settings.renderStyle
+        var options = settings.canvasOptions
         options.isSimulating = isSimulating
-        options.showMiniMap = settings.showMiniMap
-        options.allowFreeFormPlacement = settings.allowFreeFormPlacement
         options.crosshairMode = crosshairMode
-        options.mouseWheelZooms = settings.mouseWheelZooms
-        options.boxSelection = settings.boxSelection
-        options.hapticFeedback = settings.hapticFeedback
-        options.wireToolStaysActive = settings.wireToolStaysActive
-        options.pcbRules = settings.pcbRules
         return options
     }
 

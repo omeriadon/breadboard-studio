@@ -583,6 +583,16 @@ public final class CircuitCanvasNSView: NSView {
         )
     }
 
+    /// Frames `area` and draws as if the pointer rested at `hover`, for a still preview.
+    func showStill(of area: CGRect, hover: CGPoint?) {
+        zoom = max(minZoom, min(maxZoom, min(bounds.width / area.width, bounds.height / area.height)))
+        panOffset = CGPoint(x: bounds.midX - area.midX * zoom, y: bounds.midY - area.midY * zoom)
+        guard let hover else { return }
+        hoverWorldPoint = hover
+        hoverViewPoint = worldToView(hover)
+        updateHoverState(at: hover)
+    }
+
     public func resetZoom() {
         let anchor = CGPoint(x: bounds.midX, y: bounds.midY)
         let worldBefore = viewToWorld(anchor)

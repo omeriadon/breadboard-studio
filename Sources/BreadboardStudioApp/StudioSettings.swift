@@ -239,6 +239,45 @@ public final class StudioSettings: ObservableObject {
         didSet { if !isResetting { defaults.set(shareDeviceName, forKey: DeviceIdentity.customNameKey) } }
     }
 
+    /// What a canvas draws with, apart from the per-document simulation state and pointer guides.
+    var canvasOptions: CanvasDisplayOptions {
+        var options = CanvasDisplayOptions()
+        options.showGrid = gridStyle != .hidden
+        options.gridStyle = gridStyle
+        options.gridOpacity = gridOpacity
+        options.majorGridInterval = majorGridInterval
+        options.snapToGrid = snapToGrid
+        options.showCurrentFlow = showCurrentFlow
+        options.showVoltageColors = showVoltageColors
+        options.showPinLabels = showPinLabels
+        options.showReferenceDesignators = showReferenceDesignators
+        options.showComponentValues = showComponentValues
+        options.showHoverTooltips = showHoverTooltips
+        options.highlightConnectedNet = highlightConnectedNet
+        options.zoomSensitivity = zoomSensitivity
+        options.invertScrollZoom = invertScrollZoom
+        options.autoWireOnNodeClick = autoWireOnNodeClick
+        options.wireColor = wireColor
+        options.wireRoutingStyle = wireRoutingStyle
+        options.wireThickness = wireThickness
+        options.routingMode = wireRoutingMode
+        options.wireAppearance = wireAppearance
+        options.currentDirection = currentDirection
+        options.currentDotSpeed = currentFlowSpeed
+        options.appearanceOverride = canvasOverride
+        options.accentHex = accentHex
+        options.themePreset = themePreset
+        options.renderStyle = renderStyle
+        options.showMiniMap = showMiniMap
+        options.allowFreeFormPlacement = allowFreeFormPlacement
+        options.mouseWheelZooms = mouseWheelZooms
+        options.boxSelection = boxSelection
+        options.hapticFeedback = hapticFeedback
+        options.wireToolStaysActive = wireToolStaysActive
+        options.pcbRules = pcbRules
+        return options
+    }
+
     /// Xcode Blue is the one accent, whatever the canvas theme.
     public var accentHex: String { "007AFF" }
 
