@@ -28,8 +28,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         return browser
     }()
     private var workspaceHost: UIHostingController<AdaptiveWorkspaceView>?
-    var editorModel: EditorModel?
-    var chromeController: WorkspaceChromeController?
+    private var editorModel: EditorModel?
+    private var chromeController: WorkspaceChromeController?
     private var workspaceObservers: Set<AnyCancellable> = []
     /// Popovers hang from these.
     private weak var syncItem: UIBarButtonItem?
@@ -400,7 +400,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         presentAttached(host, to: syncItem, size: CGSize(width: 380, height: 520))
     }
 
-    func presentSettings() {
+    private func presentSettings() {
         guard let model = editorModel else { return }
         let host = UIHostingController(rootView: LuminareIOSSettingsView(
             model: model, settings: model.settings,

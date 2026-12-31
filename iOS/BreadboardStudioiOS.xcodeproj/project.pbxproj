@@ -1,44 +1,317 @@
 // !$*UTF8*$!
 {
 	archiveVersion = 1;
-	classes = {};
+	classes = {
+	};
 	objectVersion = 77;
 	objects = {
-		BB1050000000000000000002 = {isa = PBXBuildFile; productRef = BB1050000000000000000001;};
-		BB1050000000000000000001 = {isa = XCSwiftPackageProductDependency; package = BB1050000000000000000003; productName = CircuitCore;};
-		BB1050000000000000000005 = {isa = PBXBuildFile; productRef = BB1050000000000000000004;};
-		BB1050000000000000000004 = {isa = XCSwiftPackageProductDependency; package = BB1050000000000000000003; productName = CircuitEngine;};
-		BB1050000000000000000007 = {isa = PBXBuildFile; productRef = BB1050000000000000000006;};
-		BB1050000000000000000006 = {isa = XCSwiftPackageProductDependency; package = BB1050000000000000000003; productName = CircuitCanvas;};
-		BB1050000000000000000009 = {isa = PBXBuildFile; productRef = BB1050000000000000000008;};
-		BB1050000000000000000008 = {isa = XCSwiftPackageProductDependency; package = BB1050000000000000000003; productName = CircuitSync;};
-		BB105000000000000000000A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSettings.swift; sourceTree = "<group>";};
-		BB105000000000000000000B = {isa = PBXBuildFile; fileRef = BB105000000000000000000A;};
-		BB105000000000000000000C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncedSettingsStore.swift; sourceTree = "<group>";};
-		BB105000000000000000000D = {isa = PBXBuildFile; fileRef = BB105000000000000000000C;};
-		BB1050000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsVisualPickers.swift; sourceTree = "<group>";};
-		BB1050000000000000000021 = {isa = PBXBuildFile; fileRef = BB1050000000000000000020;};
-		BB1050000000000000000003 = {isa = XCLocalSwiftPackageReference; relativePath = "..";};
-		BB1050000000000000000022 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Version.xcconfig; path = ../Version.xcconfig; sourceTree = "<group>";};
-		BB1050000000000000000023 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/../scripts/version.sh"); name = "Stamp Build Number"; outputPaths = ("$(DERIVED_FILE_DIR)/BuildNumber.h"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "set -euo pipefail\nnumber=\"$(\"$SRCROOT/../scripts/version.sh\" build)\"\nline=\"#define BREADBOARD_BUILD_NUMBER $number\"\n# Rewritten only on change, so Info.plist is reprocessed (and re-signed) only then.\n[[ -f \"$SCRIPT_OUTPUT_FILE_0\" && \"$(<\"$SCRIPT_OUTPUT_FILE_0\")\" == \"$line\" ]] || echo \"$line\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";};
-		BB105000000000000000000E = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BreadboardStudioiOS.app; sourceTree = BUILT_PRODUCTS_DIR;};
-		BB105000000000000000000F = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>";};
-		BB1050000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BreadboardStudioiOS.entitlements; sourceTree = "<group>";};
-		BB1050000000000000000011 = {isa = PBXFileSystemSynchronizedRootGroup; path = BreadboardStudioiOS; sourceTree = "<group>";};
-		BB1050000000000000000012 = {isa = PBXGroup; children = (BB105000000000000000000A, BB105000000000000000000C, BB1050000000000000000020); name = "Shared with Mac"; path = ../Sources/BreadboardStudioApp; sourceTree = "<group>";};
-		BB1050000000000000000013 = {isa = PBXGroup; children = (BB105000000000000000000E); name = Products; sourceTree = "<group>";};
-		BB1050000000000000000014 = {isa = PBXGroup; children = (BB1050000000000000000011, BB1050000000000000000012, BB105000000000000000000F, BB1050000000000000000010, BB1050000000000000000022, BB1050000000000000000013); sourceTree = "<group>";};
-		BB1050000000000000000015 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BB105000000000000000000B, BB105000000000000000000D, BB1050000000000000000021); runOnlyForDeploymentPostprocessing = 0;};
-		BB1050000000000000000016 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (BB1050000000000000000002, BB1050000000000000000005, BB1050000000000000000007, BB1050000000000000000009); runOnlyForDeploymentPostprocessing = 0;};
-		BB1050000000000000000017 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
-		BB1050000000000000000019 = {isa = PBXNativeTarget; buildConfigurationList = BB1050000000000000000018; buildPhases = (BB1050000000000000000023, BB1050000000000000000015, BB1050000000000000000016, BB1050000000000000000017); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (BB1050000000000000000011); name = BreadboardStudioiOS; packageProductDependencies = (BB1050000000000000000001, BB1050000000000000000004, BB1050000000000000000006, BB1050000000000000000008); productName = BreadboardStudioiOS; productReference = BB105000000000000000000E; productType = "com.apple.product-type.application";};
-		BB105000000000000000001B = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2730; LastUpgradeCheck = 2730;}; buildConfigurationList = BB105000000000000000001A; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = BB1050000000000000000014; minimizedProjectReferenceProxies = 1; packageReferences = (BB1050000000000000000003); preferredProjectObjectVersion = 77; productRefGroup = BB1050000000000000000013; projectDirPath = ""; projectRoot = ""; targets = (BB1050000000000000000019);};
-		BB105000000000000000001C = {isa = XCBuildConfiguration; baseConfigurationReference = BB1050000000000000000022; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 6.0; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = NO; DEBUG_INFORMATION_FORMAT = dwarf; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; ONLY_ACTIVE_ARCH = YES; ENABLE_TESTABILITY = YES;}; name = Debug;};
-		BB105000000000000000001D = {isa = XCBuildConfiguration; baseConfigurationReference = BB1050000000000000000022; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 6.0; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = NO; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES;}; name = Release;};
-		BB105000000000000000001E = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = com.breadboardstudio.app; INFOPLIST_PREPROCESS = YES; INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/BuildNumber.h"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; CODE_SIGN_ENTITLEMENTS = BreadboardStudioiOS.entitlements; CODE_SIGN_STYLE = Automatic; LM_SKIP_METADATA_EXTRACTION = YES; TARGETED_DEVICE_FAMILY = "1,2"; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");}; name = Debug;};
-		BB105000000000000000001F = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = com.breadboardstudio.app; INFOPLIST_PREPROCESS = YES; INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/BuildNumber.h"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; CODE_SIGN_ENTITLEMENTS = BreadboardStudioiOS.entitlements; CODE_SIGN_STYLE = Automatic; LM_SKIP_METADATA_EXTRACTION = YES; TARGETED_DEVICE_FAMILY = "1,2"; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");}; name = Release;};
-		BB105000000000000000001A = {isa = XCConfigurationList; buildConfigurations = (BB105000000000000000001C, BB105000000000000000001D); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
-		BB1050000000000000000018 = {isa = XCConfigurationList; buildConfigurations = (BB105000000000000000001E, BB105000000000000000001F); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+
+/* Begin PBXBuildFile section */
+		BB1050000000000000000002 /* CircuitCore in Frameworks */ = {isa = PBXBuildFile; productRef = BB1050000000000000000001 /* CircuitCore */; };
+		BB1050000000000000000005 /* CircuitEngine in Frameworks */ = {isa = PBXBuildFile; productRef = BB1050000000000000000004 /* CircuitEngine */; };
+		BB1050000000000000000007 /* CircuitCanvas in Frameworks */ = {isa = PBXBuildFile; productRef = BB1050000000000000000006 /* CircuitCanvas */; };
+		BB1050000000000000000009 /* CircuitSync in Frameworks */ = {isa = PBXBuildFile; productRef = BB1050000000000000000008 /* CircuitSync */; };
+		BB105000000000000000000B /* StudioSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB105000000000000000000A /* StudioSettings.swift */; };
+		BB105000000000000000000D /* SyncedSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB105000000000000000000C /* SyncedSettingsStore.swift */; };
+		BB1050000000000000000021 /* SettingsVisualPickers.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1050000000000000000020 /* SettingsVisualPickers.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		BB105000000000000000000A /* StudioSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSettings.swift; sourceTree = "<group>"; };
+		BB105000000000000000000C /* SyncedSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncedSettingsStore.swift; sourceTree = "<group>"; };
+		BB105000000000000000000E /* BreadboardStudioiOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BreadboardStudioiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB105000000000000000000F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BB1050000000000000000010 /* BreadboardStudioiOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BreadboardStudioiOS.entitlements; sourceTree = "<group>"; };
+		BB1050000000000000000020 /* SettingsVisualPickers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsVisualPickers.swift; sourceTree = "<group>"; };
+		BB1050000000000000000022 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Version.xcconfig; path = ../Version.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		BB1050000000000000000011 /* BreadboardStudioiOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BreadboardStudioiOS;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BB1050000000000000000016 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB1050000000000000000002 /* CircuitCore in Frameworks */,
+				BB1050000000000000000005 /* CircuitEngine in Frameworks */,
+				BB1050000000000000000007 /* CircuitCanvas in Frameworks */,
+				BB1050000000000000000009 /* CircuitSync in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		BB1050000000000000000012 /* Shared with Mac */ = {
+			isa = PBXGroup;
+			children = (
+				BB105000000000000000000A /* StudioSettings.swift */,
+				BB105000000000000000000C /* SyncedSettingsStore.swift */,
+				BB1050000000000000000020 /* SettingsVisualPickers.swift */,
+			);
+			name = "Shared with Mac";
+			path = ../Sources/BreadboardStudioApp;
+			sourceTree = "<group>";
+		};
+		BB1050000000000000000013 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BB105000000000000000000E /* BreadboardStudioiOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		BB1050000000000000000014 = {
+			isa = PBXGroup;
+			children = (
+				BB1050000000000000000011 /* BreadboardStudioiOS */,
+				BB1050000000000000000012 /* Shared with Mac */,
+				BB105000000000000000000F /* Info.plist */,
+				BB1050000000000000000010 /* BreadboardStudioiOS.entitlements */,
+				BB1050000000000000000022 /* Version.xcconfig */,
+				BB1050000000000000000013 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		BB1050000000000000000019 /* BreadboardStudioiOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BB1050000000000000000018 /* Build configuration list for PBXNativeTarget "BreadboardStudioiOS" */;
+			buildPhases = (
+				BB1050000000000000000023 /* Stamp Build Number */,
+				BB1050000000000000000015 /* Sources */,
+				BB1050000000000000000016 /* Frameworks */,
+				BB1050000000000000000017 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				BB1050000000000000000011 /* BreadboardStudioiOS */,
+			);
+			name = BreadboardStudioiOS;
+			packageProductDependencies = (
+				BB1050000000000000000001 /* CircuitCore */,
+				BB1050000000000000000004 /* CircuitEngine */,
+				BB1050000000000000000006 /* CircuitCanvas */,
+				BB1050000000000000000008 /* CircuitSync */,
+			);
+			productName = BreadboardStudioiOS;
+			productReference = BB105000000000000000000E /* BreadboardStudioiOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		BB105000000000000000001B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2730;
+				LastUpgradeCheck = 2730;
+			};
+			buildConfigurationList = BB105000000000000000001A /* Build configuration list for PBXProject "BreadboardStudioiOS" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = BB1050000000000000000014;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				BB1050000000000000000003 /* XCLocalSwiftPackageReference ".." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = BB1050000000000000000013 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				BB1050000000000000000019 /* BreadboardStudioiOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BB1050000000000000000017 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		BB1050000000000000000023 /* Stamp Build Number */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../scripts/version.sh",
+			);
+			name = "Stamp Build Number";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/BuildNumber.h",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -euo pipefail\nnumber=\"$(\"$SRCROOT/../scripts/version.sh\" build)\"\nline=\"#define BREADBOARD_BUILD_NUMBER $number\"\n# Rewritten only on change, so Info.plist is reprocessed (and re-signed) only then.\n[[ -f \"$SCRIPT_OUTPUT_FILE_0\" && \"$(<\"$SCRIPT_OUTPUT_FILE_0\")\" == \"$line\" ]] || echo \"$line\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BB1050000000000000000015 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB105000000000000000000B /* StudioSettings.swift in Sources */,
+				BB105000000000000000000D /* SyncedSettingsStore.swift in Sources */,
+				BB1050000000000000000021 /* SettingsVisualPickers.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		BB105000000000000000001C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = BB1050000000000000000022 /* Version.xcconfig */;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		BB105000000000000000001D /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = BB1050000000000000000022 /* Version.xcconfig */;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		BB105000000000000000001E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = BreadboardStudioiOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/BuildNumber.h";
+				INFOPLIST_PREPROCESS = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.breadboardstudio.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BB105000000000000000001F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = BreadboardStudioiOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/BuildNumber.h";
+				INFOPLIST_PREPROCESS = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.breadboardstudio.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		BB1050000000000000000018 /* Build configuration list for PBXNativeTarget "BreadboardStudioiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB105000000000000000001E /* Debug */,
+				BB105000000000000000001F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BB105000000000000000001A /* Build configuration list for PBXProject "BreadboardStudioiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB105000000000000000001C /* Debug */,
+				BB105000000000000000001D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		BB1050000000000000000003 /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BB1050000000000000000001 /* CircuitCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BB1050000000000000000003 /* XCLocalSwiftPackageReference ".." */;
+			productName = CircuitCore;
+		};
+		BB1050000000000000000004 /* CircuitEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BB1050000000000000000003 /* XCLocalSwiftPackageReference ".." */;
+			productName = CircuitEngine;
+		};
+		BB1050000000000000000006 /* CircuitCanvas */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BB1050000000000000000003 /* XCLocalSwiftPackageReference ".." */;
+			productName = CircuitCanvas;
+		};
+		BB1050000000000000000008 /* CircuitSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BB1050000000000000000003 /* XCLocalSwiftPackageReference ".." */;
+			productName = CircuitSync;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
-	rootObject = BB105000000000000000001B;
+	rootObject = BB105000000000000000001B /* Project object */;
 }
