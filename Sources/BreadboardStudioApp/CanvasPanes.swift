@@ -253,7 +253,7 @@ final class PCBOverlayBar: NSView {
         more.controlSize = .small
         more.bezelStyle = .push
         more.addItem(withTitle: "")
-        more.item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "More board actions")
+        more.item(at: 0)?.image = SFGiantIconBridge.image(named: "ellipsis", description: "More board actions")
         for (tag, action) in PCBBarAction.allCases.enumerated() where action == .arrange || action == .fit {
             more.addItem(withTitle: action.title)
             more.lastItem?.tag = tag
@@ -285,8 +285,8 @@ final class PCBOverlayBar: NSView {
             button.toolTip = action == .preview ? "3D Preview" : title
             button.setAccessibilityLabel(title)
         }
-        buttons[.autoRoute]?.image = NSImage(
-            systemSymbolName: isRouting ? "stop.circle" : PCBBarAction.autoRoute.symbol, accessibilityDescription: nil
+        buttons[.autoRoute]?.image = SFGiantIconBridge.image(
+            named: isRouting ? "stop.circle" : PCBBarAction.autoRoute.symbol
         )
     }
 

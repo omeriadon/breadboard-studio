@@ -3,6 +3,7 @@ import AppKit
 #else
 import UIKit
 #endif
+import CircuitCanvas
 import CircuitCore
 import CircuitEngine
 import SwiftUI
