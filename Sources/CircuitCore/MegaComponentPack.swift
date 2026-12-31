@@ -211,7 +211,7 @@ public struct MegaComponentPack: ComponentPack {
                 symbol: .tmp36, model: "sensor_tmp36", isInteractive: true
             ),
             Self.part(
-                "sensor_hall", "Hall Effect Sensor", "HALL", .switches,
+                "sensor_hall", "Hall Effect Module", "HALL", .switches,
                 "Magnetic switch: OUT is pulled up to VCC and goes low while a magnet is present.",
                 size: (4, 4), pins: modulePins,
                 properties: [Self.toggle("magnetPresent", "Magnet")],

@@ -63,13 +63,7 @@ struct QAAssistantActionTests {
     func everyPartCanBeAskedForByItsDisplayName(typeID: String) throws {
         let descriptor = try #require(ComponentCatalog.shared.descriptor(for: typeID))
         let found = AICircuitActionExecutor.resolveType(descriptor.displayName, in: CircuitDocument())
-        if typeID == "sensor_hall" {
-            withKnownIssue("BUG: two parts share the display name \(descriptor.displayName), so one cannot be asked for by name") {
-                #expect(found?.typeID == typeID)
-            }
-        } else {
-            #expect(found?.displayName == descriptor.displayName)
-        }
+        #expect(found?.displayName == descriptor.displayName)
     }
 
     @Test(arguments: [("LED", "led_red"), ("555", "timer_555"), ("NE555", "timer_555"), ("1N4148", "diode"), ("opamp", "op_amp"), ("2N2222", "npn_bjt"), ("GND", "ground"), ("ac source", "function_generator"), ("Pot", "potentiometer"), ("7805", "regulator_lm7805")])

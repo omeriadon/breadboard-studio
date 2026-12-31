@@ -185,9 +185,6 @@ struct QASICase: Sendable {
         QASICase(text: "1.2.3", value: nil), QASICase(text: "inf", value: nil), QASICase(text: "nan", value: nil),
         QASICase(text: "0x10", value: nil), QASICase(text: "1e999", value: nil), QASICase(text: "5 apples", value: nil)
     ]
-
-    /// Inline notations that engineers write and the editor does not accept yet.
-    static let unsupported: Set<String> = ["4k7", "2R2", "1,000", "3.3v"]
 }
 
 @Suite("QA: typed values and net names")
@@ -202,11 +199,7 @@ struct QAValueAndNetTests {
                 #expect(parsed == nil, "\(row.text) parsed as \(String(describing: parsed))")
             }
         }
-        if QASICase.unsupported.contains(row.text) {
-            withKnownIssue("GAP: the value editor rejects the common notation \(row.text)", check)
-        } else {
-            check()
-        }
+        check()
     }
 
     @Test(arguments: [("VCC", "vcc"), ("GND", "gnd"), ("+5V", "+5v"), ("+3.3V", "+3.3v"), ("VBAT", "vbat")])
