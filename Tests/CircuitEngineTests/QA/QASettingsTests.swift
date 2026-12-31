@@ -65,4 +65,11 @@ struct QASettingsSyncTests {
         second.pullRemoteChanges(notify: false)
         #expect(second.isFavorite(typeID) == first.isFavorite(typeID))
     }
+
+    @Test(arguments: [(-1.0, 0.0), (0, 0), (0.4, 0.4), (1, 1), (7, 1)])
+    func gridOpacityIsClamped(row: (Double, Double)) {
+        let settings = qaSettings()
+        settings.gridOpacity = row.0
+        #expect(settings.gridOpacity == row.1)
+    }
 }
