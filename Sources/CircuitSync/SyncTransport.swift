@@ -15,10 +15,13 @@ public struct SyncAdvertisement: Equatable, Sendable {
     public var deviceName: String?
     public var documentTitle: String?
     public var acceptsJoin: Bool
+    /// Like the name, published only while join requests are accepted.
+    public var deviceID: UUID?
 
     public init(
         instanceID: UUID, documentHash: String, protocolVersion: Int = Int(SyncFrame.protocolVersion),
-        deviceName: String? = nil, documentTitle: String? = nil, acceptsJoin: Bool = false
+        deviceName: String? = nil, documentTitle: String? = nil, acceptsJoin: Bool = false,
+        deviceID: UUID? = nil
     ) {
         self.instanceID = instanceID
         self.documentHash = documentHash
@@ -26,6 +29,7 @@ public struct SyncAdvertisement: Equatable, Sendable {
         self.acceptsJoin = acceptsJoin
         self.deviceName = acceptsJoin ? deviceName.map(Self.truncated) : nil
         self.documentTitle = acceptsJoin ? documentTitle.map(Self.truncated) : nil
+        self.deviceID = acceptsJoin ? deviceID : nil
     }
 
     public init?(txtRecord: [String: String]) {
@@ -35,12 +39,14 @@ public struct SyncAdvertisement: Equatable, Sendable {
         self.init(
             instanceID: peer, documentHash: hash, protocolVersion: proto,
             deviceName: txtRecord["name"], documentTitle: txtRecord["docTitle"],
-            acceptsJoin: txtRecord["join"] == "1")
+            acceptsJoin: txtRecord["join"] == "1",
+            deviceID: txtRecord["device"].flatMap(UUID.init(uuidString:)))
     }
 
     public var txtRecord: [String: String] {
         var record = ["docHash": documentHash, "proto": String(protocolVersion), "peer": instanceID.uuidString]
         if acceptsJoin { record["join"] = "1" }
+        record["device"] = deviceID?.uuidString
         record["name"] = deviceName
         record["docTitle"] = documentTitle
         return record
@@ -66,6 +72,7 @@ public struct NearbyPeer: Hashable, Sendable, Identifiable {
     public var documentIDHash: String
     public var isSameDocument: Bool
     public var acceptsRequests: Bool
+    public var deviceID: UUID
     public var id: UUID { peerID }
 }
 
@@ -78,6 +85,21 @@ public enum SyncTransportEvent: Sendable {
     case failed(SyncError)
     /// Every compatible device currently visible, on any document.
     case nearbyChanged([SyncAdvertisement])
+}
+
+/// How patient a session is with one connection. A connection through iCloud answers in
+/// seconds rather than milliseconds.
+public struct SyncLinkTiming: Equatable, Sendable {
+    public var heartbeatInterval: TimeInterval
+    public var staleTimeout: TimeInterval
+    public var handshakeRetryInterval: TimeInterval
+    public var handshakeAttempts: Int
+    public var gapGracePeriod: TimeInterval
+    public var resyncRetryInterval: TimeInterval
+
+    public static let relayed = SyncLinkTiming(
+        heartbeatInterval: 15, staleTimeout: 60, handshakeRetryInterval: 5,
+        handshakeAttempts: 12, gapGracePeriod: 3, resyncRetryInterval: 10)
 }
 
 /// Moves frames between peers. A transport owns discovery and reconnection.
@@ -97,12 +119,24 @@ public protocol SyncTransport: AnyObject {
     /// `.connected` follows later, never from inside this call.
     func connect(to peer: UUID) -> SyncConnectionID?
     func abandon(_ peer: UUID)
+    /// Stops dialling a device until `connect(to:)` or the next `start`.
+    func ignore(_ peer: UUID)
+    /// Nil uses the session's configuration.
+    func timing(for connection: SyncConnectionID) -> SyncLinkTiming?
+    /// Whether the connection goes through iCloud rather than straight to the device.
+    func isRemote(_ connection: SyncConnectionID) -> Bool
+    /// The device at the other end of `connection` has proven who it is.
+    func peerConnected(_ peerID: UUID, on connection: SyncConnectionID)
 }
 
 extension SyncTransport {
     public func update(advertising advertisement: SyncAdvertisement) {}
     public func connect(to peer: UUID) -> SyncConnectionID? { nil }
     public func abandon(_ peer: UUID) {}
+    public func ignore(_ peer: UUID) {}
+    public func timing(for connection: SyncConnectionID) -> SyncLinkTiming? { nil }
+    public func isRemote(_ connection: SyncConnectionID) -> Bool { false }
+    public func peerConnected(_ peerID: UUID, on connection: SyncConnectionID) {}
 }
 
 public struct ReconnectBackoff: Sendable, Equatable {

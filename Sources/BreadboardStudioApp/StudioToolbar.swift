@@ -31,9 +31,8 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     private let zoomMenu = NSMenu()
 
     var onShowDocumentPopover: (() -> Void)?
-    var onShowLiveSync: ((NSView) -> Void)?
+    var onShowLiveSync: ((NSToolbarItem?) -> Void)?
     private var liveSyncStatus = LiveSyncStatus()
-    private weak var liveSyncButton: NSButton?
     private weak var documentTitleLabel: NSTextField?
     /// Anchors the rename and move popover.
     var documentItem: NSToolbarItem? { items[.documentMenu] }
@@ -90,7 +89,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         case .documentMenu:
             item = documentChevron(identifier)
         case .liveSync:
-            item = liveSyncItem(identifier)
+            item = button(identifier, "Live Share", Self.liveShareSymbol, "Live Share", #selector(showLiveSync))
         case .addBoard:
             let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
             menuItem.label = "Add Breadboard"
@@ -190,45 +189,19 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         return item
     }
 
-    /// An icon that grows a green dot and a peer count while other devices are connected.
-    private func liveSyncItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let button = NSButton(title: "", target: self, action: #selector(showLiveSync))
-        button.bezelStyle = .accessoryBarAction
-        button.showsBorderOnlyWhileMouseInside = true
-        button.imageScaling = .scaleNone
-        button.font = .systemFont(ofSize: 11, weight: .semibold)
-        liveSyncButton = button
+    private static let liveShareSymbol = "dot.radiowaves.left.and.right"
 
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Live Sync"
-        item.view = button
-        item.isBordered = false
-        let overflow = NSMenuItem(title: "Live Sync…", action: #selector(showLiveSync), keyEquivalent: "")
-        overflow.target = self
-        item.menuFormRepresentation = overflow
-        return item
-    }
+    var liveShareItem: NSToolbarItem? { items[.liveSync] }
 
+    /// The whole button is tinted while a device is connected or asking to be.
     func updateLiveSync(_ status: LiveSyncStatus) {
         liveSyncStatus = status
-        guard let button = liveSyncButton else { return }
-        let connected = !status.peers.isEmpty
-        let symbol = status.errorMessage != nil && !connected ? "exclamationmark.triangle" : "dot.radiowaves.left.and.right"
-        button.image = StudioTheme.symbol(symbol, size: 13, description: "Live Sync")
-        button.title = connected ? "● \(status.indicatorTitle)" : ""
-        button.imagePosition = connected ? .imageLeading : .imageOnly
-        if connected {
-            let title = NSMutableAttributedString(string: button.title, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.labelColor,
-            ])
-            title.addAttribute(.foregroundColor, value: NSColor.systemGreen, range: NSRange(location: 0, length: 1))
-            button.attributedTitle = title
-        }
-        button.contentTintColor = !status.isEnabled || status.isPaused ? .tertiaryLabelColor
-            : connected ? .labelColor : .secondaryLabelColor
-        button.toolTip = status.summary
-        button.setAccessibilityLabel("Live Sync: \(status.summary)")
-        button.sizeToFit()
+        guard let item = items[.liveSync] else { return }
+        let symbol = status.errorMessage != nil && status.devices.isEmpty
+            ? "exclamationmark.triangle" : Self.liveShareSymbol
+        item.image = StudioTheme.symbol(symbol, size: 14, description: "Live Share")
+        item.toolTip = status.errorMessage ?? "Live Share"
+        highlight(.liveSync, status.isActive, symbol: symbol)
     }
 
     private func button(
@@ -321,9 +294,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     // MARK: - Actions
 
     @objc private func showDocumentPopover() { onShowDocumentPopover?() }
-    @objc private func showLiveSync() {
-        if let liveSyncButton { onShowLiveSync?(liveSyncButton) }
-    }
+    @objc private func showLiveSync() { onShowLiveSync?(items[.liveSync]) }
     @objc private func toggleLibrary() { viewModel.showLeftSidebar.toggle() }
     @objc private func toggleInspector() { viewModel.showRightSidebar.toggle() }
     @objc private func toggleSimulation() { viewModel.setSimulating(!viewModel.isSimulating) }

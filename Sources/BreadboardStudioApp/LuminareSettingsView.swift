@@ -1,6 +1,7 @@
 import AppKit
 import CircuitCanvas
 import CircuitCore
+import CircuitSync
 import Haze
 import Luminare
 import SwiftUI
@@ -89,6 +90,7 @@ private struct SyncOverrideBadge: View {
 struct LuminareSettingsView: View {
     @ObservedObject var settings: StudioSettings
     @ObservedObject private var syncedStore = SyncedSettingsStore.shared
+    @AppStorage(CloudSyncPreference.key) private var syncAnywhere = true
     @State private var tab = LuminareSettingsView.takeRequestedTab() ?? .general
     @State private var ai = AISettings.load()
     /// Resolved binary per provider. A missing key means not checked yet.
@@ -358,14 +360,21 @@ struct LuminareSettingsView: View {
     }
 
     @ViewBuilder private var liveSync: some View {
-        LuminareSection("Live Sync") {
+        LuminareSection("Live Share") {
             LuminareToggle(isOn: $settings.liveLANSync) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Live LAN Sync")
-                    Text("Keeps a circuit that is open on your other devices in step over the local network.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Text("Live Share")
+            }
+            if SyncTransports.canSyncAnywhere {
+                LuminareToggle(isOn: $syncAnywhere) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Share Anywhere")
+                        Text("Uses your private iCloud when your devices aren’t nearby.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .disabled(!settings.liveLANSync)
+                .accessibilityLabel("Share Anywhere")
             }
         }
     }

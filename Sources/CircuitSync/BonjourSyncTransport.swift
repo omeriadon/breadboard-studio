@@ -30,6 +30,7 @@ public final class BonjourSyncTransport: SyncTransport {
     /// Every compatible device.
     private var nearby: [UUID: (endpoint: NWEndpoint, advertisement: SyncAdvertisement)] = [:]
     private var wanted: Set<UUID> = []
+    private var ignored: Set<UUID> = []
     private var results: Set<NWBrowser.Result> = []
     private var backoffs: [UUID: ReconnectBackoff] = [:]
     private var pendingRedials: [UUID: Task<Void, Never>] = [:]
@@ -105,6 +106,7 @@ public final class BonjourSyncTransport: SyncTransport {
 
     public func connect(to peer: UUID) -> SyncConnectionID? {
         wanted.insert(peer)
+        ignored.remove(peer)
         backoffs[peer] = nil
         guard let endpoint = nearby[peer]?.endpoint else { return nil }
         return adopt(NWConnection(to: endpoint, using: parameters), dialled: peer, explicit: true)
@@ -117,6 +119,12 @@ public final class BonjourSyncTransport: SyncTransport {
             links[id] = nil
             link.connection.cancel()
         }
+    }
+
+    public func ignore(_ peer: UUID) {
+        ignored.insert(peer)
+        wanted.remove(peer)
+        pendingRedials.removeValue(forKey: peer)?.cancel()
     }
 
     private func servicesFailed(_ error: NWError) {
@@ -150,6 +158,7 @@ public final class BonjourSyncTransport: SyncTransport {
         endpoints = [:]
         nearby = [:]
         wanted = []
+        ignored = []
         results = []
         backoffs = [:]
     }
@@ -182,7 +191,8 @@ public final class BonjourSyncTransport: SyncTransport {
 
     /// Only the side with the smaller identifier dials, so a pair shares one connection.
     private func dial(_ peer: UUID) {
-        guard let advertisement, !links.values.contains(where: { $0.dialled == peer }) else { return }
+        guard let advertisement, !ignored.contains(peer),
+              !links.values.contains(where: { $0.dialled == peer }) else { return }
         let explicit = wanted.contains(peer)
         guard let endpoint = explicit ? nearby[peer]?.endpoint : endpoints[peer],
               explicit || advertisement.instanceID.uuidString < peer.uuidString else { return }

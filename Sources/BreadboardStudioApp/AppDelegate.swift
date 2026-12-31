@@ -373,6 +373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Save As…", "s", [.command, .shift]) { [unowned self] in viewModel.saveDocumentAs() },
             studio("Rename…") { [unowned self] in windowController?.showDocumentPopover() },
             studio("Move To…") { [unowned self] in viewModel.chooseFolderAndMoveDocument() },
+            studio("Live Share…") { [unowned self] in windowController?.showLiveShare() },
             studio("Revert to Saved", when: { [unowned self] in viewModel.canRevert }) { [unowned self] in
                 viewModel.revertToSaved()
             },
