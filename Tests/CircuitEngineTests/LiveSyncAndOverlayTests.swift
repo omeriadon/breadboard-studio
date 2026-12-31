@@ -122,7 +122,7 @@ struct LiveSyncAndOverlayTests {
 
     @Test func editsReachThePeerWithoutEchoing() {
         let (first, a, second, b) = pair()
-        #expect(first.status(for: a).indicatorTitle == "1 Peer")
+        #expect(first.status(for: a).indicatorTitle == "1 Device")
         add(label("from A", 2), to: a)
         hub.pump()
         #expect(texts(b) == ["base", "from A"])
