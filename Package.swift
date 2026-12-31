@@ -123,6 +123,7 @@ let package = Package(
         .testTarget(
             name: "CircuitEngineTests",
             dependencies: ["CircuitCore", "CircuitEngine", "CircuitSync", "BreadboardStudioApp", "BreadboardStudioMCP"],
+            exclude: ["Fixtures"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

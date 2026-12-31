@@ -1,0 +1,873 @@
+{
+  "breadboards" : [
+
+  ],
+  "components" : [
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "0F7ECC9C-E0C6-4D3C-BD0B-7E1A175449C9",
+      "label" : "V1",
+      "position" : {
+        "x" : 2,
+        "y" : 4
+      },
+      "properties" : {
+        "voltage" : {
+          "double" : {
+            "_0" : 5
+          }
+        }
+      },
+      "rotation" : 0,
+      "typeID" : "dc_voltage_source"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+      "label" : "U1",
+      "position" : {
+        "x" : 12,
+        "y" : 4
+      },
+      "properties" : {
+
+      },
+      "rotation" : 0,
+      "typeID" : "timer_555"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "9BD71FBC-2645-4D08-882F-837883BC377E",
+      "label" : "R1",
+      "position" : {
+        "x" : 23,
+        "y" : 1
+      },
+      "properties" : {
+        "resistance" : {
+          "double" : {
+            "_0" : 1000
+          }
+        }
+      },
+      "rotation" : 90,
+      "typeID" : "resistor"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "BF047C83-85EE-4400-B911-EFFB7CC67152",
+      "label" : "R2",
+      "position" : {
+        "x" : 23,
+        "y" : 8
+      },
+      "properties" : {
+        "resistance" : {
+          "double" : {
+            "_0" : 47000
+          }
+        }
+      },
+      "rotation" : 90,
+      "typeID" : "resistor"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "DA0B4095-C001-4C9A-824B-C2FCD6CEB537",
+      "label" : "C1",
+      "position" : {
+        "x" : 23,
+        "y" : 15
+      },
+      "properties" : {
+        "capacitance" : {
+          "double" : {
+            "_0" : 1e-05
+          }
+        }
+      },
+      "rotation" : 90,
+      "typeID" : "capacitor_electrolytic"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "AD1A64FB-8ADD-4DF0-AB7E-10DB1B6025EA",
+      "label" : "R3",
+      "position" : {
+        "x" : 10,
+        "y" : 11
+      },
+      "properties" : {
+        "resistance" : {
+          "double" : {
+            "_0" : 330
+          }
+        }
+      },
+      "rotation" : 90,
+      "typeID" : "resistor"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "CD484C59-D7EB-4CBA-84A7-D736B3F267BD",
+      "label" : "LED1",
+      "position" : {
+        "x" : 10,
+        "y" : 17
+      },
+      "properties" : {
+        "color" : {
+          "string" : {
+            "_0" : "Red"
+          }
+        },
+        "forwardVoltage" : {
+          "double" : {
+            "_0" : 2
+          }
+        },
+        "maxCurrent" : {
+          "double" : {
+            "_0" : 0.03
+          }
+        }
+      },
+      "rotation" : 90,
+      "typeID" : "led_red"
+    }
+  ],
+  "customParts" : [
+
+  ],
+  "labels" : [
+
+  ],
+  "netLabels" : [
+    {
+      "id" : "599A814A-2C52-41A4-88C0-C5F4C4EF45EC",
+      "isGlobalPower" : true,
+      "name" : "GND",
+      "position" : {
+        "x" : 2,
+        "y" : 5
+      },
+      "style" : "ground"
+    },
+    {
+      "id" : "EE6700BD-3940-4D9C-88DC-006170D52287",
+      "isGlobalPower" : true,
+      "name" : "GND",
+      "position" : {
+        "x" : 12,
+        "y" : 5
+      },
+      "style" : "ground"
+    },
+    {
+      "id" : "B4794495-B67A-4209-9CFA-4B20C990FB87",
+      "isGlobalPower" : true,
+      "name" : "GND",
+      "position" : {
+        "x" : 22,
+        "y" : 19
+      },
+      "style" : "ground"
+    },
+    {
+      "id" : "1891239A-AE1F-4897-9781-AC149B87D2FD",
+      "isGlobalPower" : true,
+      "name" : "GND",
+      "position" : {
+        "x" : 9,
+        "y" : 20
+      },
+      "style" : "ground"
+    }
+  ],
+  "notes" : "NE555 astable: LED1 blinks at about 1.5 Hz, set by R1, R2 and C1. The board below the schematic is already placed and routed — check it with DRC, view it in 3D or export Gerbers.",
+  "pcbBoards" : [
+    {
+      "hasGroundPlane" : false,
+      "id" : "A9733078-137D-4B13-8B78-83267E94C3E8",
+      "label" : "PCB1",
+      "mountingHoles" : true,
+      "position" : {
+        "x" : 0,
+        "y" : 0
+      },
+      "size" : {
+        "height" : 14,
+        "width" : 20
+      },
+      "solderMask" : "classicGreen"
+    }
+  ],
+  "pcbFootprints" : [
+    {
+      "boardID" : "A9733078-137D-4B13-8B78-83267E94C3E8",
+      "componentID" : "0F7ECC9C-E0C6-4D3C-BD0B-7E1A175449C9",
+      "footprintID" : "HEADER-1x2",
+      "id" : "0F7ECC9C-E0C6-4D3C-BD0B-7E1A175449C9",
+      "pads" : [
+        {
+          "drillMM" : 1,
+          "heightMM" : 1.7,
+          "netName" : "Net-(R1-1)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "pos",
+          "shape" : "round",
+          "widthMM" : 1.7
+        },
+        {
+          "drillMM" : 1,
+          "heightMM" : 1.7,
+          "netName" : "GND",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 2.54,
+            "y" : 0
+          },
+          "pinID" : "neg",
+          "shape" : "round",
+          "widthMM" : 1.7
+        }
+      ],
+      "positionMM" : {
+        "x" : 7.62,
+        "y" : 2.54
+      },
+      "reference" : "V1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "5 V"
+    },
+    {
+      "boardID" : "A9733078-137D-4B13-8B78-83267E94C3E8",
+      "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+      "footprintID" : "DIP-8",
+      "id" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+      "pads" : [
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "GND",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "gnd",
+          "shape" : "round",
+          "widthMM" : 1.6
+        },
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "Net-(C1-+)",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 2.54
+          },
+          "pinID" : "trig",
+          "shape" : "round",
+          "widthMM" : 1.6
+        },
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "Net-(R3-1)",
+          "number" : "3",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 5.08
+          },
+          "pinID" : "out",
+          "shape" : "round",
+          "widthMM" : 1.6
+        },
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "Net-(R1-1)",
+          "number" : "4",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 7.62
+          },
+          "pinID" : "rst",
+          "shape" : "round",
+          "widthMM" : 1.6
+        },
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "",
+          "number" : "5",
+          "offsetMM" : {
+            "x" : 7.62,
+            "y" : 7.62
+          },
+          "pinID" : "ctrl",
+          "shape" : "round",
+          "widthMM" : 1.6
+        },
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "Net-(C1-+)",
+          "number" : "6",
+          "offsetMM" : {
+            "x" : 7.62,
+            "y" : 5.08
+          },
+          "pinID" : "thr",
+          "shape" : "round",
+          "widthMM" : 1.6
+        },
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "Net-(R1-2)",
+          "number" : "7",
+          "offsetMM" : {
+            "x" : 7.62,
+            "y" : 2.54
+          },
+          "pinID" : "dis",
+          "shape" : "round",
+          "widthMM" : 1.6
+        },
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "Net-(R1-1)",
+          "number" : "8",
+          "offsetMM" : {
+            "x" : 7.62,
+            "y" : 0
+          },
+          "pinID" : "vcc",
+          "shape" : "round",
+          "widthMM" : 1.6
+        }
+      ],
+      "positionMM" : {
+        "x" : 15.24,
+        "y" : 2.54
+      },
+      "reference" : "U1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "555 Timer IC"
+    },
+    {
+      "boardID" : "A9733078-137D-4B13-8B78-83267E94C3E8",
+      "componentID" : "9BD71FBC-2645-4D08-882F-837883BC377E",
+      "footprintID" : "AXIAL-0.4",
+      "id" : "9BD71FBC-2645-4D08-882F-837883BC377E",
+      "pads" : [
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(R1-1)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "a",
+          "shape" : "round",
+          "widthMM" : 1.8
+        },
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(R1-2)",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 10.16,
+            "y" : 0
+          },
+          "pinID" : "b",
+          "shape" : "round",
+          "widthMM" : 1.8
+        }
+      ],
+      "positionMM" : {
+        "x" : 27.94,
+        "y" : 2.54
+      },
+      "reference" : "R1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "1 kΩ"
+    },
+    {
+      "boardID" : "A9733078-137D-4B13-8B78-83267E94C3E8",
+      "componentID" : "BF047C83-85EE-4400-B911-EFFB7CC67152",
+      "footprintID" : "AXIAL-0.4",
+      "id" : "BF047C83-85EE-4400-B911-EFFB7CC67152",
+      "pads" : [
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(R1-2)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "a",
+          "shape" : "round",
+          "widthMM" : 1.8
+        },
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(C1-+)",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 10.16,
+            "y" : 0
+          },
+          "pinID" : "b",
+          "shape" : "round",
+          "widthMM" : 1.8
+        }
+      ],
+      "positionMM" : {
+        "x" : 27.94,
+        "y" : 7.62
+      },
+      "reference" : "R2",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "47 kΩ"
+    },
+    {
+      "boardID" : "A9733078-137D-4B13-8B78-83267E94C3E8",
+      "componentID" : "DA0B4095-C001-4C9A-824B-C2FCD6CEB537",
+      "footprintID" : "RADIAL-5MM",
+      "id" : "DA0B4095-C001-4C9A-824B-C2FCD6CEB537",
+      "pads" : [
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "Net-(C1-+)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "pos",
+          "shape" : "round",
+          "widthMM" : 1.6
+        },
+        {
+          "drillMM" : 0.8,
+          "heightMM" : 1.6,
+          "netName" : "GND",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 5,
+            "y" : 0
+          },
+          "pinID" : "neg",
+          "shape" : "round",
+          "widthMM" : 1.6
+        }
+      ],
+      "positionMM" : {
+        "x" : 2.54,
+        "y" : 7.62
+      },
+      "reference" : "C1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "10 µF"
+    },
+    {
+      "boardID" : "A9733078-137D-4B13-8B78-83267E94C3E8",
+      "componentID" : "AD1A64FB-8ADD-4DF0-AB7E-10DB1B6025EA",
+      "footprintID" : "AXIAL-0.4",
+      "id" : "AD1A64FB-8ADD-4DF0-AB7E-10DB1B6025EA",
+      "pads" : [
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(R3-1)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "a",
+          "shape" : "round",
+          "widthMM" : 1.8
+        },
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(LED1-+)",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 10.16,
+            "y" : 0
+          },
+          "pinID" : "b",
+          "shape" : "round",
+          "widthMM" : 1.8
+        }
+      ],
+      "positionMM" : {
+        "x" : 27.94,
+        "y" : 12.7
+      },
+      "reference" : "R3",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "330 Ω"
+    },
+    {
+      "boardID" : "A9733078-137D-4B13-8B78-83267E94C3E8",
+      "componentID" : "CD484C59-D7EB-4CBA-84A7-D736B3F267BD",
+      "footprintID" : "LED-5MM",
+      "id" : "CD484C59-D7EB-4CBA-84A7-D736B3F267BD",
+      "pads" : [
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(LED1-+)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "anode",
+          "shape" : "round",
+          "widthMM" : 1.8
+        },
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "GND",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 2.54,
+            "y" : 0
+          },
+          "pinID" : "cathode",
+          "shape" : "round",
+          "widthMM" : 1.8
+        }
+      ],
+      "positionMM" : {
+        "x" : 43.18,
+        "y" : 5.08
+      },
+      "reference" : "LED1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "Red LED"
+    }
+  ],
+  "pcbTraces" : [
+
+  ],
+  "pcbVias" : [
+
+  ],
+  "schemaVersion" : 1,
+  "subcircuits" : [
+
+  ],
+  "title" : "NE555 LED Blinker (PCB)",
+  "wireBuses" : [
+
+  ],
+  "wires" : [
+    {
+      "color" : "Red",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "9BD71FBC-2645-4D08-882F-837883BC377E",
+          "pinID" : "a"
+        }
+      },
+      "id" : "27E88375-681E-4DB8-A4FE-2A3F99898E62",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "0F7ECC9C-E0C6-4D3C-BD0B-7E1A175449C9",
+          "pinID" : "pos"
+        }
+      },
+      "waypoints" : [
+        {
+          "x" : 8,
+          "y" : 5
+        },
+        {
+          "x" : 8,
+          "y" : 1
+        }
+      ]
+    },
+    {
+      "color" : "Red",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+          "pinID" : "vcc"
+        }
+      },
+      "id" : "B7394721-5FD4-40F6-B9A9-5C2648C1F33B",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "9BD71FBC-2645-4D08-882F-837883BC377E",
+          "pinID" : "a"
+        }
+      },
+      "waypoints" : [
+        {
+          "x" : 18,
+          "y" : 1
+        },
+        {
+          "x" : 18,
+          "y" : 5
+        }
+      ]
+    },
+    {
+      "color" : "Red",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+          "pinID" : "vcc"
+        }
+      },
+      "id" : "D85684C0-27E1-4206-B2FD-75411FD1315B",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+          "pinID" : "rst"
+        }
+      },
+      "waypoints" : [
+        {
+          "x" : 11,
+          "y" : 8
+        },
+        {
+          "x" : 11,
+          "y" : 3
+        },
+        {
+          "x" : 17,
+          "y" : 3
+        },
+        {
+          "x" : 17,
+          "y" : 5
+        }
+      ]
+    },
+    {
+      "color" : "Yellow",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "9BD71FBC-2645-4D08-882F-837883BC377E",
+          "pinID" : "b"
+        }
+      },
+      "id" : "FB0BDAEE-8338-431D-ACE4-2EBF822C8F97",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+          "pinID" : "dis"
+        }
+      },
+      "waypoints" : [
+        {
+          "x" : 20,
+          "y" : 6
+        },
+        {
+          "x" : 20,
+          "y" : 5
+        }
+      ]
+    },
+    {
+      "color" : "Yellow",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "BF047C83-85EE-4400-B911-EFFB7CC67152",
+          "pinID" : "a"
+        }
+      },
+      "id" : "D71E3FB0-ABC6-4318-A0B4-4FFDF7FE3D74",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "9BD71FBC-2645-4D08-882F-837883BC377E",
+          "pinID" : "b"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    },
+    {
+      "color" : "Blue",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "BF047C83-85EE-4400-B911-EFFB7CC67152",
+          "pinID" : "b"
+        }
+      },
+      "id" : "EDBD1421-CDF3-44DD-9E43-0CAA156AB8F4",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+          "pinID" : "thr"
+        }
+      },
+      "waypoints" : [
+        {
+          "x" : 19,
+          "y" : 7
+        },
+        {
+          "x" : 19,
+          "y" : 12
+        }
+      ]
+    },
+    {
+      "color" : "Blue",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "DA0B4095-C001-4C9A-824B-C2FCD6CEB537",
+          "pinID" : "pos"
+        }
+      },
+      "id" : "D87DCB05-55E4-49CB-93E1-89EA8F2FF0F4",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "BF047C83-85EE-4400-B911-EFFB7CC67152",
+          "pinID" : "b"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    },
+    {
+      "color" : "Blue",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+          "pinID" : "thr"
+        }
+      },
+      "id" : "154A9ADA-E8B9-4613-9E08-ABE5FC395522",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+          "pinID" : "trig"
+        }
+      },
+      "waypoints" : [
+        {
+          "x" : 10,
+          "y" : 6
+        },
+        {
+          "x" : 10,
+          "y" : 10
+        },
+        {
+          "x" : 18,
+          "y" : 10
+        },
+        {
+          "x" : 18,
+          "y" : 7
+        }
+      ]
+    },
+    {
+      "color" : "Green",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "AD1A64FB-8ADD-4DF0-AB7E-10DB1B6025EA",
+          "pinID" : "a"
+        }
+      },
+      "id" : "F19C6A87-EB30-42A6-A3C8-248F7C14AA61",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "028BB64B-11BF-4BA3-BDC2-E45D3CE94073",
+          "pinID" : "out"
+        }
+      },
+      "waypoints" : [
+        {
+          "x" : 9,
+          "y" : 7
+        }
+      ]
+    },
+    {
+      "color" : "Green",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "CD484C59-D7EB-4CBA-84A7-D736B3F267BD",
+          "pinID" : "anode"
+        }
+      },
+      "id" : "8F98A356-AE3D-4669-9D37-A23F251C278A",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "AD1A64FB-8ADD-4DF0-AB7E-10DB1B6025EA",
+          "pinID" : "b"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    }
+  ]
+}

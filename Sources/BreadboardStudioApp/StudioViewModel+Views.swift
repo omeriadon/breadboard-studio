@@ -52,9 +52,13 @@ extension StudioViewModel {
     /// Makes a board and places footprints the first time the layout is looked at.
     func preparePCB() {
         var updated = document
-        guard PCBSyncEngine.prepareBoard(document: &updated) else { return }
-        applyDocumentChange(updated)
-        showToast("Placed \(updated.pcbFootprints.count) footprint\(updated.pcbFootprints.count == 1 ? "" : "s") on the board")
+        if PCBSyncEngine.prepareBoard(document: &updated) {
+            applyDocumentChange(updated)
+            showToast("Placed \(updated.pcbFootprints.count) footprint\(updated.pcbFootprints.count == 1 ? "" : "s") on the board")
+        } else if PCBSyncEngine.rearrangeLegacyBoardOnce(document: &updated, defaults: settings.defaults) {
+            applyDocumentChange(updated)
+            showToast("Laid out this older board again. Undo brings the old layout back.")
+        }
     }
 
     func leavePCBViewToPlaceParts() {

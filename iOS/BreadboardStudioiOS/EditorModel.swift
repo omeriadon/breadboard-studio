@@ -218,8 +218,10 @@ final class EditorModel: ObservableObject {
     /// Makes a board and places footprints the first time the layout is looked at.
     private func prepareBoard() {
         var updated = document
-        guard PCBSyncEngine.prepareBoard(document: &updated) else { return }
-        apply(updated)
+        if PCBSyncEngine.prepareBoard(document: &updated)
+            || PCBSyncEngine.rearrangeLegacyBoardOnce(document: &updated, defaults: .standard) {
+            apply(updated)
+        }
     }
 
     /// The document the board views draw. A view-only window lays the board out without saving it.
