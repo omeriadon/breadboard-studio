@@ -6,13 +6,16 @@ public struct SyncPeerInfo: Hashable, Sendable, Identifiable {
     /// Identifies one session; a new one after every relaunch.
     public var id: UUID
     public var deviceName: String
-    /// Identifies the installation, and stays the same across sessions and relaunches.
+    /// Identifies the installation, and stays the same across sessions, relaunches and routes.
     public var deviceID: UUID
+    /// Reached through iCloud rather than directly.
+    public var isRemote: Bool
 
-    public init(id: UUID, deviceName: String, deviceID: UUID? = nil) {
+    public init(id: UUID, deviceName: String, deviceID: UUID? = nil, isRemote: Bool = false) {
         self.id = id
         self.deviceName = deviceName
         self.deviceID = deviceID ?? id
+        self.isRemote = isRemote
     }
 }
 
@@ -149,10 +152,14 @@ public final class DocumentSyncSession {
     public var document: CircuitDocument { merger.document }
     public var syncState: DocumentSyncState { merger.state }
     public var stateDigest: Data { merger.state.digest() }
-    /// One entry per connected device, however many connections it has.
+    /// One entry per connected device, however many connections and routes it has. A device
+    /// with a direct connection counts as direct.
     public var peers: [SyncPeerInfo] {
         var byDevice: [UUID: SyncPeerInfo] = [:]
-        for link in links.values.filter(\.isReady).sorted(by: { $0.lastReceived > $1.lastReceived }) {
+        let ready = links.values.filter(\.isReady).sorted {
+            $0.isRemote == $1.isRemote ? $0.lastReceived > $1.lastReceived : !$0.isRemote
+        }
+        for link in ready {
             guard let info = link.info, info.deviceID != deviceID, byDevice[info.deviceID] == nil else { continue }
             byDevice[info.deviceID] = info
         }
@@ -161,6 +168,9 @@ public final class DocumentSyncSession {
 
     private struct Link {
         let id: SyncConnectionID
+        /// Set by the transport for connections slower than the usual ones.
+        var timing: SyncLinkTiming?
+        var isRemote = false
         let myNonce = SyncAuth.randomBytes(SyncAuth.nonceLength)
         var peerNonce: Data?
         /// A join request is unanswered on this connection; no handshake runs meanwhile.
@@ -199,7 +209,7 @@ public final class DocumentSyncSession {
 
         var device: UUID? { deviceID ?? peerID }
         var info: SyncPeerInfo? {
-            peerID.map { SyncPeerInfo(id: $0, deviceName: deviceName, deviceID: deviceID) }
+            peerID.map { SyncPeerInfo(id: $0, deviceName: deviceName, deviceID: deviceID, isRemote: isRemote) }
         }
     }
 
@@ -347,11 +357,11 @@ public final class DocumentSyncSession {
                 onJoinRequestWithdrawn?(request.info)
                 continue
             }
-            if let peer = link.peerID { transport.ignore(peer) }
             if link.isReady {
                 send(.error, NoticeMessage(removed: true), on: id)
                 if let info = link.info { onSyncEvent?(.peerLeft(info)) }
             }
+            if let peer = link.peerID { transport.ignore(peer) }
             // Lingers just long enough for the notice to leave.
             links[id]?.isReady = false
             links[id]?.closingSince = now()
@@ -467,6 +477,8 @@ public final class DocumentSyncSession {
     /// Host side. Nothing about the document leaves until the user agrees.
     private func receiveJoinRequest(_ message: JoinRequestMessage, on id: SyncConnectionID) {
         guard let link = links[id], !link.isReady, !link.awaitingApproval else { return }
+        // Joining is for people nearby; iCloud only ever carries the user's own devices.
+        guard !link.isRemote else { return drop(id) }
         guard message.peerID != peerID else { return drop(id) }
         links[id]?.lastReceived = now()
         guard acceptsJoinRequests, let handler = onIncomingJoinRequest else {
@@ -480,10 +492,7 @@ public final class DocumentSyncSession {
         let device = message.deviceID ?? message.peerID
         // A device asking again replaces its earlier question.
         for (other, earlier) in links where other != id && earlier.request?.info.deviceID == device {
-            if let info = earlier.request?.info {
-                drop(other)
-                onJoinRequestWithdrawn?(info)
-            }
+            if earlier.request != nil { drop(other) }
         }
         let requests = links.values.compactMap { $0.request?.info }
         // Nobody may borrow the identifier of a device that is already connected.
@@ -647,8 +656,9 @@ public final class DocumentSyncSession {
 
         for id in Array(links.keys) {
             guard var link = links[id] else { continue }
+            let retryInterval = link.timing?.handshakeRetryInterval ?? configuration.handshakeRetryInterval
             if let since = link.closingSince {
-                if time - since >= configuration.handshakeRetryInterval { drop(id) }
+                if time - since >= retryInterval { drop(id) }
                 continue
             }
             if link.awaitingApproval {
@@ -658,8 +668,8 @@ public final class DocumentSyncSession {
                 continue
             }
             if !link.isReady {
-                guard time - link.lastHandshake >= configuration.handshakeRetryInterval else { continue }
-                if link.handshakeAttempts >= configuration.handshakeAttempts {
+                guard time - link.lastHandshake >= retryInterval else { continue }
+                if link.handshakeAttempts >= link.timing?.handshakeAttempts ?? configuration.handshakeAttempts {
                     drop(id, error: .stalePeer)
                     continue
                 }
@@ -670,21 +680,23 @@ public final class DocumentSyncSession {
                 if link.verified, let echo = link.peerNonce { send(.authOK, AuthOKMessage(echo: echo), on: id) }
                 continue
             }
-            if time - link.lastReceived >= configuration.staleTimeout {
+            if time - link.lastReceived >= link.timing?.staleTimeout ?? configuration.staleTimeout {
                 drop(id, error: .stalePeer)
                 continue
             }
-            if time - link.lastHeartbeat >= configuration.heartbeatInterval {
+            if time - link.lastHeartbeat >= link.timing?.heartbeatInterval ?? configuration.heartbeatInterval {
                 links[id]?.lastHeartbeat = time
                 // Pending edits would make the digest look divergent to the peer.
                 flush()
                 send(.heartbeat, HeartbeatMessage(digest: stateDigest), on: id)
             }
-            if link.missing.values.contains(where: { time - $0 >= configuration.gapGracePeriod }) {
+            let gapGrace = link.timing?.gapGracePeriod ?? configuration.gapGracePeriod
+            if link.missing.values.contains(where: { time - $0 >= gapGrace }) {
                 links[id]?.missing = [:]
                 requestResync(on: id, reason: .sequenceGap)
             }
-            if let resync = links[id]?.resync, time - resync.sentAt >= configuration.resyncRetryInterval {
+            if let resync = links[id]?.resync,
+               time - resync.sentAt >= link.timing?.resyncRetryInterval ?? configuration.resyncRetryInterval {
                 links[id]?.resync = (resync.reason, time)
                 send(.resyncRequest, EmptyMessage(), on: id)
             }
@@ -699,11 +711,12 @@ public final class DocumentSyncSession {
     /// A device that reconnected leaves its old connection behind. Once that one falls
     /// silent there is no reason to wait for it to time out.
     private func dropSupersededLinks(at time: TimeInterval) {
-        let quiet = configuration.heartbeatInterval * 1.5
+        func isQuiet(_ link: Link) -> Bool {
+            time - link.lastReceived >= (link.timing?.heartbeatInterval ?? configuration.heartbeatInterval) * 1.5
+        }
         let ready = links.values.filter(\.isReady)
-        for link in ready where time - link.lastReceived >= quiet {
-            if ready.contains(where: { $0.id != link.id && $0.device == link.device
-                && time - $0.lastReceived < quiet }) {
+        for link in ready where isQuiet(link) {
+            if ready.contains(where: { $0.id != link.id && $0.device == link.device && !isQuiet($0) }) {
                 drop(link.id)
             }
         }
@@ -718,7 +731,9 @@ public final class DocumentSyncSession {
             onSyncEvent?(.peerDiscovered(id))
         case .connected(let id):
             let time = now()
-            links[id] = Link(id: id, lastReceived: time, lastHeartbeat: time, lastHandshake: time)
+            links[id] = Link(
+                id: id, timing: transport.timing(for: id), isRemote: transport.isRemote(id),
+                lastReceived: time, lastHeartbeat: time, lastHandshake: time)
             if let join = pendingJoin, join.connection == id {
                 links[id]?.awaitingApproval = true
                 send(.joinRequest, JoinRequestMessage(
@@ -954,6 +969,8 @@ public final class DocumentSyncSession {
         guard let link = links[id], link.verified, link.accepted, !link.isReady, let info = link.info else { return }
         // A reconnect can arrive before the old connection is noticed to be gone.
         for other in links.values where other.id != id && other.isReady && other.peerID == info.id {
+            // A direct connection is never given up for one through iCloud.
+            if link.isRemote && !other.isRemote { return drop(id) }
             drop(other.id)
         }
         links[id]?.isReady = true
@@ -962,6 +979,7 @@ public final class DocumentSyncSession {
             links[id]?.joiningDocumentID = nil
             adoptHostDocument(joined, on: id)
         }
+        transport.peerConnected(info.id, on: id)
         onSyncEvent?(.peerJoined(info))
         refreshState()
         sendFullState(on: id, isReply: false)
@@ -996,6 +1014,7 @@ public final class DocumentSyncSession {
             apply(message.records, from: id)
             if let join = pendingJoin, join.connection == id {
                 pendingJoin = nil
+                lastGoodDocument = merger.document
                 refreshAdvertisement()
                 joinStatus = .joined(join.peerID)
             }

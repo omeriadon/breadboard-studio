@@ -58,7 +58,7 @@ final class MockTransport: SyncTransport {
     private(set) var ignored: Set<UUID> = []
     func ignore(_ peer: UUID) {
         ignored.insert(peer)
-        network.abandon(self, peer)
+        network.unwant(self, peer)
     }
 
     func send(_ frame: Data, to connection: SyncConnectionID) { network.route(frame, from: self, on: connection) }
@@ -196,8 +196,13 @@ final class MockSyncNetwork {
         return id
     }
 
-    func abandon(_ from: MockTransport, _ peer: UUID) {
+    /// Stops redialling without touching the open connection.
+    func unwant(_ from: MockTransport, _ peer: UUID) {
         wanted.removeAll { $0.from === from && $0.peer == peer }
+    }
+
+    func abandon(_ from: MockTransport, _ peer: UUID) {
+        unwant(from, peer)
         for link in links where link.explicit && link.a === from && link.b.advertisement?.instanceID == peer {
             close(link.aID, by: from)
         }

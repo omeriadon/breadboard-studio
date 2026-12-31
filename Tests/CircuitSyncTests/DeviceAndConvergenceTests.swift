@@ -175,14 +175,17 @@ import Testing
     @Test func devicesThatForgotADeletionAtDifferentTimesShowTheSameWires() {
         var a = DocumentSyncMerger(document: Fixture.document(), peerID: fixedID(1))
         var b = DocumentSyncMerger(document: Fixture.document(), peerID: fixedID(2))
+        var c = DocumentSyncMerger(document: Fixture.document(), peerID: fixedID(3))
         var removed = a.document
         removed.removeComponents(ids: [fixedID(3)])
         _ = b.merge(a.applyLocal(removed, now: .distantPast).compactMap { a.state.record(for: $0) })
-        var added = b.document
+        // A third device, which hasn't heard of the deletion, wires to that part.
+        var added = c.document
         added.wires.append(Fixture.wire(12, from: 1, to: 3))
-        let records = b.applyLocal(added).compactMap { b.state.record(for: $0) }
+        let records = c.applyLocal(added).compactMap { c.state.record(for: $0) }
         a.pruneTombstones(ttl: 1)
         _ = a.merge(records)
+        _ = b.merge(records)
         #expect(a.document.wires.map(\.id) == b.document.wires.map(\.id))
     }
 
@@ -235,10 +238,14 @@ import Testing
                 ? Data([0]) : frame.data
         }
         pad.move(2, to: 99)
-        #expect(network.advance(upTo: 30) { mac.gaveUp })
-        let lastGood = try #require(mac.lastGood)
-        #expect(lastGood == agreed)
-        #expect(mac.session.state == .stopped)
-        #expect(mac.events.count { $0 == .errorOccurred(.divergedState) } == 1)
+        // Either side may notice first; it stops, so the other just loses a device.
+        #expect(network.advance(upTo: 30) { mac.gaveUp || pad.gaveUp })
+        network.advance(by: 10)
+        let noticed = [mac, pad].filter(\.gaveUp)
+        #expect(noticed.count == 1)
+        let peer = try #require(noticed.first)
+        #expect(peer.lastGood == agreed)
+        #expect(peer.session.state == .stopped)
+        #expect(peer.events.count { $0 == .errorOccurred(.divergedState) } == 1)
     }
 }

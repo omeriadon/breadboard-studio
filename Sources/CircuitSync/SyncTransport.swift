@@ -87,6 +87,21 @@ public enum SyncTransportEvent: Sendable {
     case nearbyChanged([SyncAdvertisement])
 }
 
+/// How patient a session is with one connection. A connection through iCloud answers in
+/// seconds rather than milliseconds.
+public struct SyncLinkTiming: Equatable, Sendable {
+    public var heartbeatInterval: TimeInterval
+    public var staleTimeout: TimeInterval
+    public var handshakeRetryInterval: TimeInterval
+    public var handshakeAttempts: Int
+    public var gapGracePeriod: TimeInterval
+    public var resyncRetryInterval: TimeInterval
+
+    public static let relayed = SyncLinkTiming(
+        heartbeatInterval: 15, staleTimeout: 60, handshakeRetryInterval: 5,
+        handshakeAttempts: 12, gapGracePeriod: 3, resyncRetryInterval: 10)
+}
+
 /// Moves frames between peers. A transport owns discovery and reconnection.
 @MainActor
 public protocol SyncTransport: AnyObject {
@@ -106,6 +121,12 @@ public protocol SyncTransport: AnyObject {
     func abandon(_ peer: UUID)
     /// Stops dialling a device until `connect(to:)` or the next `start`.
     func ignore(_ peer: UUID)
+    /// Nil uses the session's configuration.
+    func timing(for connection: SyncConnectionID) -> SyncLinkTiming?
+    /// Whether the connection goes through iCloud rather than straight to the device.
+    func isRemote(_ connection: SyncConnectionID) -> Bool
+    /// The device at the other end of `connection` has proven who it is.
+    func peerConnected(_ peerID: UUID, on connection: SyncConnectionID)
 }
 
 extension SyncTransport {
@@ -113,6 +134,9 @@ extension SyncTransport {
     public func connect(to peer: UUID) -> SyncConnectionID? { nil }
     public func abandon(_ peer: UUID) {}
     public func ignore(_ peer: UUID) {}
+    public func timing(for connection: SyncConnectionID) -> SyncLinkTiming? { nil }
+    public func isRemote(_ connection: SyncConnectionID) -> Bool { false }
+    public func peerConnected(_ peerID: UUID, on connection: SyncConnectionID) {}
 }
 
 public struct ReconnectBackoff: Sendable, Equatable {
