@@ -3,20 +3,6 @@ import CircuitCanvas
 import CircuitCore
 import CircuitEngine
 
-private enum MeterMode: String, CaseIterable {
-    case dcVoltage = "DC V"
-    case nodes = "Nodes"
-    case resistance = "Ω"
-
-    var accessibilityName: String {
-        switch self {
-        case .dcVoltage:  return "DC Voltage"
-        case .nodes:      return "Differential and Node Info"
-        case .resistance: return "Continuity and Resistance"
-        }
-    }
-}
-
 /// Benchtop meter, shown in a pane. Readings are V(red) − V(black) from the live solver.
 @MainActor
 final class MultimeterHUDPanelView: FlippedView {
@@ -163,68 +149,34 @@ final class MultimeterHUDPanelView: FlippedView {
         onSizeChange?()
     }
 
-    private func formatVolts(_ volts: Double) -> String {
-        abs(volts) < 0.005 ? "0.00 V" : String(format: "%+.2f V", volts)
-    }
-
     func update() {
-        var circuit = MeterCircuit(document: viewModel.document)
         let red = probes.redEndpoint
         let black = probes.blackEndpoint
-        let redV = red.flatMap { circuit.voltage(at: $0, in: viewModel.snapshot) }
-        let blackV = black.flatMap { circuit.voltage(at: $0, in: viewModel.snapshot) }
-
-        var reading = "– – –"
-        var note = ""
-        var tag: (String, NSColor)?
-
-        if let red, let black {
-            if viewModel.document.worldPosition(for: red) == nil || viewModel.document.worldPosition(for: black) == nil {
-                note = "A probed part was removed"
-            } else {
-                switch mode {
-                case .dcVoltage, .nodes:
-                    if let a = redV, let b = blackV {
-                        reading = formatVolts(a - b)
-                        note = viewModel.isSimulating ? "V(red) − V(black)" : "DC operating point"
-                    } else {
-                        note = "Floating node: nothing connected"
-                    }
-                    if mode == .nodes, circuit.resistance(from: red, to: black) == 0 {
-                        tag = ("SAME NET", .systemYellow)
-                    }
-                case .resistance:
-                    if let ohms = circuit.resistance(from: red, to: black) {
-                        if ohms < 1 {
-                            reading = "SHORT"
-                            tag = ("CONTINUITY", .systemGreen)
-                        } else {
-                            reading = EngineeringFormatter.format(ohms, unit: "Ω")
-                        }
-                    } else {
-                        reading = "OPEN"
-                        tag = ("OL", .systemOrange)
-                    }
-                    note = "Passive parts only"
-                }
-            }
-        } else {
-            note = "Place both probes"
-        }
+        let meter = MeterReading(
+            document: viewModel.document, snapshot: viewModel.snapshot, mode: mode,
+            red: red, black: black, isSimulating: viewModel.isSimulating
+        )
+        let redV = meter.redVolts
+        let blackV = meter.blackVolts
 
         modeControl.selectedSegment = MeterMode.allCases.firstIndex(of: mode) ?? 0
         modeName.stringValue = mode.accessibilityName.uppercased()
-        display.stringValue = reading
-        caption.stringValue = note
-        badge.stringValue = tag?.0 ?? ""
-        badge.textColor = tag?.1 ?? .clear
+        display.stringValue = meter.value
+        caption.stringValue = meter.note
+        badge.stringValue = meter.tag?.text ?? ""
+        badge.textColor = switch meter.tag {
+        case .sameNet: .systemYellow
+        case .continuity: .systemGreen
+        case .overload: .systemOrange
+        case nil: .clear
+        }
 
         for (label, volts, endpoint, value, name) in [
             (redNode, redVolts, red, redV, "Red"), (blackNode, blackVolts, black, blackV, "Black"),
         ] {
             label.stringValue = endpoint.map(viewModel.document.probeDescription) ?? "\(name) not placed"
             label.textColor = endpoint == nil ? .secondaryLabelColor : .labelColor
-            volts.stringValue = value.map(formatVolts) ?? "–"
+            volts.stringValue = value.map { MeterReading.format(volts: $0) } ?? "–"
         }
         nodeRows.forEach { $0.isHidden = mode != .nodes }
 
