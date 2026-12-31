@@ -147,6 +147,7 @@ public final class CircuitSimulator {
         var wires: [Wire]
         var breadboards: [BreadboardInstance]
         var subcircuits: [SubcircuitDefinition]
+        var customParts: [CustomPartDefinition]
         var netLabels: [NetLabel]
 
         var netlist: Netlist
@@ -165,6 +166,7 @@ public final class CircuitSimulator {
                 && wires == document.wires
                 && breadboards == document.breadboards
                 && subcircuits == document.subcircuits
+                && customParts == document.customParts
                 && netLabels == document.netLabels
         }
     }
@@ -251,6 +253,7 @@ public final class CircuitSimulator {
             wires: document.wires,
             breadboards: document.breadboards,
             subcircuits: document.subcircuits,
+            customParts: document.customParts,
             netLabels: document.netLabels,
             netlist: netlist,
             baseDiagnostics: baseDiagnostics,

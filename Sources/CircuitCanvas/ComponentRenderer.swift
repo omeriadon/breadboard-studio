@@ -1395,6 +1395,11 @@ public enum ComponentRenderer {
         let h = CGFloat(descriptor.bodySize.height) * pitch
         let rect = CGRect(x: 0, y: 0, width: w, height: h)
 
+        if let artwork = descriptor.artwork {
+            CustomPartRenderer.draw(artwork, component: component, in: ctx, theme: theme)
+            return
+        }
+
         switch descriptor.symbolKind {
         case .voltageSource:
             drawDCPowerSupply(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
@@ -1519,6 +1524,11 @@ public enum ComponentRenderer {
         let stroke = theme.textPrimary
         let cy = pitch
         let cx = rect.midX
+
+        if let artwork = descriptor.artwork {
+            CustomPartRenderer.draw(artwork, component: component, in: ctx, theme: theme)
+            return
+        }
 
         ctx.saveGState()
         ctx.setLineCap(.round)

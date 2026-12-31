@@ -545,6 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Package Selection as Custom IC…", when: { [unowned self] in
                 !viewModel.selection.componentIDs.isEmpty
             }) { [unowned self] in viewModel.showCreateICSheet = true },
+            studio("Part Designer…") { [unowned self] in PartDesignerSheetController.present(viewModel: viewModel) },
             studio("PCB Sync, DRC & Gerber Export…") { [unowned self] in
                 PCBSyncSheetController.present(viewModel: viewModel)
             },

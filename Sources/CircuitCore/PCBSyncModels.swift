@@ -214,6 +214,9 @@ public enum PCBFootprintLibrary {
 
     /// The default footprint of a component, or `nil` for the ground symbol, which is not a part.
     public static func defaultFootprintID(for descriptor: ComponentDescriptor) -> String? {
+        if let chosen = descriptor.artwork?.footprintID, footprint(id: chosen) != nil {
+            return chosen
+        }
         switch descriptor.symbolKind {
         case .ground:
             return nil

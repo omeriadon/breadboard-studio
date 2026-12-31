@@ -234,6 +234,8 @@ public struct ComponentDescriptor: Hashable, Codable, Sendable, Identifiable {
     public var symbolKind: SymbolKind
     public var simulationModelID: String
     public var isInteractive: Bool
+    /// Vector artwork for a part drawn in the part designer. `nil` for every other part.
+    public var artwork: PartArtwork? = nil
 
     public init(
         typeID: String,

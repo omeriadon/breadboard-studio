@@ -52,6 +52,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var components: [ComponentInstance]
     public var wires: [Wire]
     public var subcircuits: [SubcircuitDefinition]
+    /// Parts drawn in the part designer and stored with this document.
+    public var customParts: [CustomPartDefinition] = []
     public var pcbBoards: [PCBBoardInstance] = []
     public var pcbTraces: [PCBTrace] = []
     public var pcbVias: [PCBVia] = []
@@ -75,7 +77,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbFootprints: [PCBFootprintPlacement] = [],
         netLabels: [NetLabel] = [],
         id: UUID? = nil,
-        wireBuses: [WireBus] = []
+        wireBuses: [WireBus] = [],
+        customParts: [CustomPartDefinition] = []
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -92,11 +95,12 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         self.pcbFootprints = pcbFootprints
         self.netLabels = netLabels
         self.wireBuses = wireBuses
+        self.customParts = customParts
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
-        case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels, wireBuses
+        case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels, wireBuses, customParts
     }
 
     /// Files saved before labels, net labels or PCB layout existed lack those keys; they decode as empty.
@@ -117,6 +121,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         pcbFootprints = try values.decodeIfPresent([PCBFootprintPlacement].self, forKey: .pcbFootprints) ?? []
         netLabels = try values.decodeIfPresent([NetLabel].self, forKey: .netLabels) ?? []
         wireBuses = try values.decodeIfPresent([WireBus].self, forKey: .wireBuses) ?? []
+        customParts = try values.decodeIfPresent([CustomPartDefinition].self, forKey: .customParts) ?? []
     }
 
     public func encodeJSON() throws -> Data {
@@ -136,6 +141,11 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
 
     public func breadboard(id: UUID) -> BreadboardInstance? {
         breadboards.first { $0.id == id }
+    }
+
+    /// Descriptors for the parts that live in this document: custom ICs, then designed parts.
+    public var localDescriptors: [ComponentDescriptor] {
+        subcircuits.map { $0.makeDescriptor() } + customParts.map { $0.makeDescriptor() }
     }
 
     public func subcircuit(typeID: String) -> SubcircuitDefinition? {
@@ -167,6 +177,9 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         }
         if let sub = subcircuits.first(where: { $0.typeID == typeID }) {
             return sub.makeDescriptor()
+        }
+        if let part = customParts.first(where: { $0.typeID == typeID }) {
+            return part.makeDescriptor()
         }
         return SPICEPrimitives.descriptor(for: typeID)
     }
@@ -335,6 +348,7 @@ extension CircuitDocument {
         apply(\.components)
         apply(\.wires)
         apply(\.subcircuits)
+        apply(\.customParts)
         apply(\.pcbBoards)
         apply(\.pcbTraces)
         apply(\.pcbVias)
