@@ -61,6 +61,13 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var labels: [CanvasLabel]
     public var netLabels: [NetLabel] = []
     public var wireBuses: [WireBus] = []
+    /// Scale and units; `nil` means `DocumentUnits.standard`, so files that never set them are unchanged.
+    public private(set) var units: DocumentUnits?
+
+    public var resolvedUnits: DocumentUnits {
+        get { units ?? .standard }
+        set { units = newValue == .standard ? nil : newValue }
+    }
 
     public init(
         schemaVersion: Int = CircuitDocument.currentSchemaVersion,
@@ -100,7 +107,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
-        case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels, wireBuses, customParts
+        case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels, wireBuses, customParts, units
     }
 
     /// Files saved before labels, net labels or PCB layout existed lack those keys; they decode as empty.
@@ -122,6 +129,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         netLabels = try values.decodeIfPresent([NetLabel].self, forKey: .netLabels) ?? []
         wireBuses = try values.decodeIfPresent([WireBus].self, forKey: .wireBuses) ?? []
         customParts = try values.decodeIfPresent([CustomPartDefinition].self, forKey: .customParts) ?? []
+        units = try values.decodeIfPresent(DocumentUnits.self, forKey: .units)
     }
 
     public func encodeJSON() throws -> Data {
@@ -330,6 +338,7 @@ extension CircuitDocument {
         if old.title != new.title { result.title = new.title }
         if old.notes != new.notes { result.notes = new.notes }
         if old.schemaVersion != new.schemaVersion { result.schemaVersion = new.schemaVersion }
+        if old.units != new.units { result.units = new.units }
 
         func apply<T: Identifiable & Equatable>(_ path: WritableKeyPath<CircuitDocument, [T]>) where T.ID == UUID {
             let before = old[keyPath: path], after = new[keyPath: path]
