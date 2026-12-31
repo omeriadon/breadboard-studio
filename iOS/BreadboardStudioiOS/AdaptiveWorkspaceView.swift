@@ -321,7 +321,7 @@ private struct LiveSyncSheet: View {
                         value: "\(sync.diagnostics.deltasSent) / \(sync.diagnostics.deltasReceived)")
                 }
             }
-            .navigationTitle("Live LAN Sync")
+            .navigationTitle("Live Sync")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

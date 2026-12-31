@@ -323,11 +323,11 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
     private func joinNetworkItem() -> UIBarButtonItem {
         let item = UIBarButtonItem(
-            title: "Join Network",
+            title: "Join a Circuit",
             image: nil,
-            primaryAction: UIAction(title: "Join Network") { [weak self] _ in self?.presentJoinNetwork() }
+            primaryAction: UIAction(title: "Join a Circuit") { [weak self] _ in self?.presentJoinNetwork() }
         )
-        item.accessibilityLabel = "Join Network"
+        item.accessibilityLabel = "Join a Circuit"
         return item
     }
 

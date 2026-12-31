@@ -20,15 +20,22 @@ struct LiveSyncStatus: Equatable {
 
     /// Empty unless a peer is connected.
     var indicatorTitle: String {
-        peers.isEmpty ? "" : "\(peers.count) Peer\(peers.count == 1 ? "" : "s")"
+        peers.isEmpty ? "" : "\(peers.count) Device\(peers.count == 1 ? "" : "s")"
     }
 
     var summary: String {
-        if !isEnabled { return "Live LAN Sync is off in Settings" }
+        if !isEnabled { return "Live Sync is off in Settings" }
         if isPaused { return "Paused for this document" }
         if !isActive { return "Sync starts once the circuit has content" }
         if isResyncing { return "Catching up…" }
         return peers.isEmpty ? "Looking for your devices…" : "Connected to \(indicatorTitle.lowercased())"
+    }
+}
+
+extension SyncPeerInfo {
+    var displayName: String {
+        let name = deviceName.isEmpty ? "Unnamed device" : deviceName
+        return isRemote ? "\(name) · through iCloud" : name
     }
 }
 
@@ -42,8 +49,11 @@ extension SyncError {
         case .joinDenied: "The request to join was declined."
         case .joinTimedOut: "The other device didn't answer in time."
         case .invalidPublicKey: "The secure connection couldn't be set up."
-        case .transport(let detail): "Network problem: \(detail). Check Local Network access in System Settings."
-        default: "Sync problem: \(String(describing: self))"
+        case .transport:
+            "Couldn’t connect to nearby devices. Check that Wi-Fi is on and that Breadboard Studio is allowed to find devices in System Settings."
+        case .cloudUnavailable:
+            "Couldn’t reach iCloud, so only nearby devices are syncing. Check that you’re signed in and online."
+        default: "Something went wrong while syncing. Breadboard Studio will keep trying."
         }
     }
 }
@@ -76,6 +86,7 @@ final class LiveSyncManager {
 
     private var links: [ObjectIdentifier: Link] = [:]
     private let makeSession: SessionFactory
+    private let makeJoiner: SessionFactory
     private(set) var isEnabled: Bool
     /// Fired when a status may have changed.
     var onStatusChange: (() -> Void)?
@@ -90,16 +101,27 @@ final class LiveSyncManager {
     private var joiner: DocumentSyncSession?
 
     static let liveSession: SessionFactory = { document in
+        session(for: document, transport: SyncTransports.live())
+    }
+
+    /// Joining someone else's circuit only reaches devices nearby.
+    static let joinerSession: SessionFactory = { document in
+        session(for: document, transport: BonjourSyncTransport())
+    }
+
+    private static func session(for document: CircuitDocument, transport: any SyncTransport) -> DocumentSyncSession {
         DocumentSyncSession(
             document: document,
-            transport: BonjourSyncTransport(),
+            transport: transport,
             deviceName: Host.current().localizedName ?? ProcessInfo.processInfo.hostName
         )
     }
 
-    init(isEnabled: Bool, makeSession: @escaping SessionFactory = LiveSyncManager.liveSession) {
+    /// - Parameter makeSession: replaces both kinds of session, for tests.
+    init(isEnabled: Bool, makeSession: SessionFactory? = nil) {
         self.isEnabled = isEnabled
-        self.makeSession = makeSession
+        self.makeSession = makeSession ?? LiveSyncManager.liveSession
+        makeJoiner = makeSession ?? LiveSyncManager.joinerSession
     }
 
     // MARK: - Documents
@@ -203,7 +225,7 @@ final class LiveSyncManager {
 
     func beginBrowsing() {
         guard isEnabled, joiner == nil else { return }
-        let session = makeSession(CircuitDocument(id: UUID()))
+        let session = makeJoiner(CircuitDocument(id: UUID()))
         session.allowNearbyRequests = false
         session.onNearbyPeersChange = { [weak self] _ in self?.onStatusChange?() }
         session.onStateChange = { [weak self] _ in self?.onStatusChange?() }
@@ -256,7 +278,7 @@ final class LiveSyncManager {
         if let session = link.session {
             status.isActive = true
             status.isGuest = session.isGuest
-            status.peers = session.peers.map { $0.deviceName.isEmpty ? "Unnamed device" : $0.deviceName }
+            status.peers = session.peers.map(\.displayName)
             status.isResyncing = session.state == .syncing
             status.diagnostics = session.diagnostics
             status.roundTrip = session.lastRoundTrip

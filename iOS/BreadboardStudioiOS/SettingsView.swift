@@ -1,5 +1,6 @@
 import CircuitCanvas
 import CircuitCore
+import CircuitSync
 import SwiftUI
 
 /// The settings that apply to this app. Each syncs through iCloud unless overridden here.
@@ -7,6 +8,7 @@ struct SettingsView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var settings: StudioSettings
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(CloudSyncPreference.key) private var syncAnywhere = true
 
     var body: some View {
         NavigationStack {
@@ -68,10 +70,14 @@ struct SettingsView: View {
                     row(.showVoltageColors) { Toggle("Voltage Heat Map", isOn: $settings.showVoltageColors) }
                 }
                 Section {
-                    Toggle("Live LAN Sync", isOn: $settings.liveLANSync)
+                    Toggle("Live Sync", isOn: $settings.liveLANSync)
+                    Toggle("Sync Anywhere", isOn: $syncAnywhere)
+                        .disabled(!settings.liveLANSync || !SyncTransports.canSyncAnywhere)
+                        .accessibilityHint("Keeps your devices in step through iCloud when they aren’t near each other")
                 } header: {
                     Text("This Device")
                 } footer: {
+                    Text("Sync Anywhere uses your private iCloud storage when your devices aren’t near each other.")
                     Text("iCloud settings: \(settings.syncedStore.status.label). Turn on “This device only” under a setting to keep it from syncing.")
                 }
                 if settings.overriddenSettingCount > 0 {
