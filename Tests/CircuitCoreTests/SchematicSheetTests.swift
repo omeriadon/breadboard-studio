@@ -253,3 +253,20 @@ struct SchematicSheetTests {
         #expect(seconds < 20)
     }
 }
+
+struct SavedPartSchematicTests {
+    @Test func aSavedPartForgetsHowItSatOnTheSchematic() {
+        var component = ComponentInstance(typeID: "resistor", label: "R1", position: GridPoint(x: 3, y: 4))
+        component.schematicPosition = GridPoint(x: 9, y: 9)
+        component.schematicFlippedHorizontal = true
+        component.schematicFlippedVertical = true
+        component.schematicLabelOffset = GridPoint(x: 1, y: 2)
+
+        let template = SavedPart(name: "Pull-up", component: component, in: CircuitDocument()).template
+
+        #expect(template.schematicPosition == nil)
+        #expect(template.schematicFlippedHorizontal == nil)
+        #expect(template.schematicFlippedVertical == nil)
+        #expect(template.schematicLabelOffset == nil)
+    }
+}

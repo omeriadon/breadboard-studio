@@ -20,6 +20,9 @@ public struct SavedPart: Hashable, Codable, Sendable, Identifiable {
         template.labelOffset = nil
         template.schematicPosition = nil
         template.schematicRotation = nil
+        template.schematicFlippedHorizontal = nil
+        template.schematicFlippedVertical = nil
+        template.schematicLabelOffset = nil
         // A part saved while blown comes back whole.
         template.properties["blown"] = nil
         self.template = template
