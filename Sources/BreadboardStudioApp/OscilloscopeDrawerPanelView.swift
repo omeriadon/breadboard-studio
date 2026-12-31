@@ -83,7 +83,7 @@ final class OscilloscopeDrawerPanelView: FlippedView {
         let empty = UI.stack([
             UI.image(StudioTheme.oscilloscopeSymbol, size: 26),
             fullWidthLabel("Nothing probed yet", size: 13, weight: .semibold),
-            fullWidthLabel("While simulating, ⌥-click a wire or pin (or use the Probe tool, P), or add an Oscilloscope Probe.", size: 11.5, color: .secondaryLabelColor),
+            fullWidthLabel("No probes. ⌥-click a wire or pin.", size: 11.5, color: .secondaryLabelColor),
             add,
         ], .vertical, spacing: 8, alignment: .centerX)
         emptyScope = centred(empty)

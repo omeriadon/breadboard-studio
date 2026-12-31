@@ -9,7 +9,7 @@ final class SavedPartsPanelView: FlippedView, ScrollEdgeExtending {
     private let search = NSSearchField()
     private let list = UI.stack([], .vertical, spacing: 2,
                                 insets: NSEdgeInsets(top: 4, left: 8, bottom: 8, right: 8))
-    private let empty = UI.wrapping("Right-click a part on the board and choose Save Part.", size: 11.5)
+    private let empty = UI.wrapping("No saved parts", size: 11.5)
     private var scroll: NSScrollView!
     private(set) var rows: [SavedPartRowView] = []
     private var shown: [SavedPart]?
@@ -55,7 +55,7 @@ final class SavedPartsPanelView: FlippedView, ScrollEdgeExtending {
         }
         empty.isHidden = !parts.isEmpty
         if !store.parts.isEmpty { empty.stringValue = "No matches" }
-        else { empty.stringValue = "Right-click a part on the board and choose Save Part." }
+        else { empty.stringValue = "No saved parts" }
         guard parts != shown else { return }
         shown = parts
 

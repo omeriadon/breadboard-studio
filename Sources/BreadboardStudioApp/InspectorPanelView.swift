@@ -209,8 +209,6 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                 if initial.typeID == "buzzer" {
                     form.value("Buzzer") { telemetry().isActive ? "Active" : "Silent" }
                 }
-            } else {
-                form.note("Press Play in Simulate mode for live readings.", size: 11)
             }
 
             let status = UI.label("", weight: .semibold, color: .systemRed)
@@ -491,12 +489,10 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             form.onUpdate { field.refresh(current().label) }
         }
 
-        form.section(viewModel.isSimulating ? "Telemetry" : "Electrical") {
-            if viewModel.isSimulating {
+        if viewModel.isSimulating {
+            form.section("Telemetry") {
                 form.value("Voltage") { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.voltage ?? 0, unit: "V") }
                 form.value("Current") { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.current ?? 0, unit: "A") }
-            } else {
-                form.note("Press Play in Simulate mode for live readings.", size: 11)
             }
         }
 
@@ -652,7 +648,6 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             form.onUpdate { style.select(current().style) }
 
             form.value("Position") { "X \(current().position.x), Y \(current().position.y)" }
-            form.note("Labels with the same name are connected. GND and 0 are always ground.")
         }
     }
 

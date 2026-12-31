@@ -49,7 +49,6 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
         labels: ["Parts", "Connections"], trackingMode: .selectOne, target: nil, action: nil
     )
     /// Says what a connection is, for anyone who has not met the word "net".
-    private let help = UI.wrapping("Joined pins and wires, all at one voltage.")
     private let search = NSSearchField()
     private let table = OutlineTableView()
     private let empty = UI.wrapping("", size: 11.5)
@@ -109,7 +108,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
 
         empty.alignment = .center
 
-        let top = UI.column([sectionControl, help, search], spacing: StudioMetrics.spaceMD,
+        let top = UI.column([sectionControl, search], spacing: StudioMetrics.spaceMD,
                             insets: NSEdgeInsets(top: StudioMetrics.panelVertical, left: StudioMetrics.panelHorizontal,
                                                  bottom: StudioMetrics.spaceSM, right: StudioMetrics.panelHorizontal))
         UI.pin(ScrollEdgeBarsView(scroll: scroll, top: top), to: self)
@@ -169,7 +168,6 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
     private func rebuild() {
         let query = search.stringValue.trimmingCharacters(in: .whitespaces)
         search.placeholderString = section == .parts ? "Filter parts and boards" : "Filter connections"
-        help.isHidden = section == .parts
 
         let updated = section == .parts ? partRows(query) : netRows(query)
         let isBlank = section == .parts
