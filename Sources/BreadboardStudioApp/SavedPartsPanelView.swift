@@ -51,7 +51,7 @@ final class SavedPartsPanelView: FlippedView, ScrollEdgeExtending {
     func update() {
         let query = search.stringValue.trimmingCharacters(in: .whitespaces)
         let parts = store.parts.filter {
-            query.isEmpty || $0.name.localizedStandardContains(query) || subtitle(for: $0).localizedStandardContains(query)
+            query.isEmpty || $0.name.localizedStandardContains(query) || $0.summary(in: viewModel().document).localizedStandardContains(query)
         }
         empty.isHidden = !parts.isEmpty
         if !store.parts.isEmpty { empty.stringValue = "No matches" }
@@ -77,17 +77,9 @@ final class SavedPartsPanelView: FlippedView, ScrollEdgeExtending {
         row.beginRenaming()
     }
 
-    private func subtitle(for part: SavedPart) -> String {
-        guard let descriptor = part.installingDefinitions(in: viewModel().document).descriptor(for: part.typeID) else {
-            return "Unknown part"
-        }
-        let value = descriptor.valueText(for: part.template)
-        return value.isEmpty ? descriptor.displayName : "\(descriptor.displayName) · \(value)"
-    }
-
     private func makeRow(_ part: SavedPart) -> SavedPartRowView {
         let descriptor = part.installingDefinitions(in: viewModel().document).descriptor(for: part.typeID)
-        let row = SavedPartRowView(part: part, subtitle: subtitle(for: part), kind: descriptor?.symbolKind)
+        let row = SavedPartRowView(part: part, subtitle: part.summary(in: viewModel().document), kind: descriptor?.symbolKind)
         row.onClick = { [weak self] in self?.viewModel().placeSavedPart(part) }
         row.onRename = { [weak self] name in
             self?.store.rename(id: part.id, to: name)

@@ -167,14 +167,16 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         library = ComponentLibraryPanelView(viewModel: viewModel)
         inspector = InspectorPanelView(viewModel: viewModel)
         statusBar = StatusBarPanelView(viewModel: viewModel)
+        func page(_ tab: SidebarTab, _ view: NSView?) -> (String, String, NSView?) { (tab.symbol, tab.title, view) }
         libraryGlass = SidebarContainerView([
-            ("square.grid.2x2", "Components", library),
-            ("bookmark", "Saved Parts", nil),
-            ("list.bullet.indent", "Outline & Connections", nil),
+            page(.components, library),
+            page(.savedParts, nil),
+            page(.outline, nil),
         ])
         inspectorGlass = SidebarContainerView([
-            ("slider.horizontal.3", "Properties", inspector),
-            ("list.bullet.rectangle", "Bill of Materials", nil),
+            page(.properties, inspector),
+            page(.billOfMaterials, nil),
+            page(.netlist, nil),
             ("sparkles", "AI Assistant", nil),
         ])
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)

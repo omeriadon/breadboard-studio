@@ -3,63 +3,14 @@ import CircuitCore
 import CircuitEngine
 import SwiftUI
 
-// MARK: - Liquid Glass Surface Helpers
-
-extension Color {
-    static let studioAccent = Color(red: 0, green: 0.478, blue: 1.0)
-}
-
-extension View {
-    /// Floating Liquid Glass rounded panel on iOS 26+, with an ultra-thin material fallback on iOS 17–25.
-    @ViewBuilder
-    func liquidGlassPanel(cornerRadius: CGFloat = 20) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(iOS 26.0, *) {
-            self
-                .clipShape(shape)
-                .glassEffect(.regular, in: shape)
-        } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .clipShape(shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.16), radius: 14, y: 6)
-        }
-    }
-
-    /// Floating Liquid Glass capsule on iOS 26+, with an ultra-thin material fallback on iOS 17–25.
-    @ViewBuilder
-    func liquidGlassCapsule() -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: Capsule())
-        } else {
-            self
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
-        }
-    }
-
-    /// Native iOS 26+ `.safeAreaBar` + soft scroll edge effect, with `.safeAreaInset` fallback on iOS 17–25.
-    @ViewBuilder
-    func sidebarTopBar<BarContent: View>(@ViewBuilder content: () -> BarContent) -> some View {
-        if #available(iOS 26.0, *) {
-            self
-                .safeAreaBar(edge: .top, spacing: 0, content: content)
-                .scrollEdgeEffectStyle(.soft, for: .all)
-        } else {
-            self.safeAreaInset(edge: .top, spacing: 0, content: content)
-        }
-    }
-}
-
 // MARK: - Component Library Sidebar
 
 struct ComponentLibraryView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var store: SyncedSettingsStore
     @State private var query = ""
-    @State private var collapsedSections: Set<String> = []
+    /// Groups start closed, as on the Mac.
+    @State private var openSections: Set<String> = []
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -142,7 +93,6 @@ struct ComponentLibraryView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.top, 4)
             .padding(.bottom, 12)
         }
         .scrollContentBackground(.hidden)
@@ -153,67 +103,21 @@ struct ComponentLibraryView: View {
     }
 
     private var libraryHeader: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "cpu")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text("Components")
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text("\(ComponentCatalog.shared.allDescriptors.count)")
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
-            }
-
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-                TextField("Search parts, MCUs…", text: $query)
-                    .font(.subheadline)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
-                }
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
-            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-            )
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        SearchField(prompt: "Search parts, MCUs…", query: $query)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
     }
 
     private func isExpanded(_ id: String) -> Bool {
-        !trimmedQuery.isEmpty || !collapsedSections.contains(id)
+        !trimmedQuery.isEmpty || openSections.contains(id)
     }
 
     private func toggleSection(_ id: String) {
         withAnimation(.snappy(duration: 0.2)) {
-            if collapsedSections.contains(id) {
-                collapsedSections.remove(id)
+            if openSections.contains(id) {
+                openSections.remove(id)
             } else {
-                collapsedSections.insert(id)
+                openSections.insert(id)
             }
         }
     }
@@ -246,7 +150,7 @@ struct ComponentLibraryView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .padding(.horizontal, 6)
-                .padding(.vertical, 5)
+                .frame(minHeight: StudioUI.touch)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -327,6 +231,7 @@ struct ComponentLibraryView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
+        .frame(minHeight: StudioUI.touch)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(isSelected ? Color.studioAccent.opacity(0.18) : Color.clear)
@@ -419,9 +324,8 @@ struct InspectorView: View {
                     .background(Color.primary.opacity(0.08), in: Capsule())
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder
@@ -437,11 +341,25 @@ struct InspectorView: View {
                     document.components[index].label = label
                 }
             }
+            .disabled(!model.canEdit)
             ForEach(descriptor.properties) { property in
                 Divider().opacity(0.45)
                 PropertyRow(model: model, component: component, property: property)
+                    // A view-only window still works the knobs and switches.
+                    .disabled(!model.canEdit && !property.isInteractive)
             }
         }
+
+        Button {
+            model.savePart(componentID: id)
+        } label: {
+            Label("Save Part", systemImage: "bookmark")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: StudioUI.touch)
+                .background(Color.primary.opacity(0.07), in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
 
         if model.isSimulating, let temperature = model.snapshot.temperatureLabel(for: id) {
             // Refreshed by the model's readingsRevision.
@@ -493,6 +411,7 @@ struct InspectorView: View {
                 .tint(Color.studioAccent)
             }
         }
+        .disabled(!model.canEdit)
     }
 
     @ViewBuilder
@@ -509,6 +428,7 @@ struct InspectorView: View {
             CommitField(title: "Notes", value: model.document.notes, placeholder: "Add circuit notes…") { notes in
                 edit { $0.notes = notes }
             }
+            .disabled(!model.canEdit)
         }
     }
 
@@ -592,8 +512,8 @@ private struct CommitField: View {
                 .autocorrectionDisabled()
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .frame(minHeight: StudioUI.touch)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .focused($focused)
                 .onSubmit(submit)
                 .frame(maxWidth: 132)
@@ -686,25 +606,23 @@ struct ScopeView: View {
         let _ = model.readingsRevision
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Image(systemName: "waveform.path.ecg")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text("Scope").font(.headline)
-                    Spacer()
-                    Button("Close", systemImage: "xmark.circle.fill") { model.showsProbe = false }
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(.secondary)
+                if model.recorder.channels.isEmpty {
+                    EmptyNote(text: "Tap a wire, pin or part to probe it.")
                 }
                 ForEach(model.recorder.channels) { channel in
                     trace(channel)
                     knobs(channel.quantity)
                 }
             }
-            .padding(14)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
         .scrollContentBackground(.hidden)
         .background(Color.clear)
+        .sidebarTopBar {
+            PanelHeader(title: "Scope", symbol: "waveform.path.ecg") { model.showsProbe = false }
+                .padding(.horizontal, 12)
+        }
     }
 
     private func trace(_ channel: ProbeChannel) -> some View {
@@ -719,10 +637,10 @@ struct ScopeView: View {
                 Spacer()
                 Text(values.last.map { EngineeringFormatter.format($0, unit: channel.quantity.unit) } ?? "—")
                     .monospacedDigit()
-                if model.canEdit {
-                    Button("Remove", systemImage: "minus.circle") { model.removeProbe(channel.id) }
-                        .labelStyle(.iconOnly)
-                }
+                Button("Remove", systemImage: "minus.circle") { model.removeProbe(channel.id) }
+                    .labelStyle(.iconOnly)
+                    .frame(width: StudioUI.touch, height: StudioUI.touch)
+                    .contentShape(.rect)
             }
             .font(.callout)
             Canvas { context, size in
@@ -766,50 +684,12 @@ struct ScopeView: View {
     }
 }
 
-struct OutlineView: View {
-    @ObservedObject var model: EditorModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var tab = 0
-
-    var body: some View {
-        NavigationStack {
-            List {
-                switch tab {
-                case 0:
-                    ForEach(model.document.components) { component in
-                        LabeledContent(
-                            component.label,
-                            value: model.document.descriptor(for: component.typeID)?.displayName ?? component.typeID
-                        )
-                    }
-                case 1:
-                    Text(BOMExporter.exportMarkdown(document: model.document))
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                default:
-                    ForEach(CircuitSimulator.applyingVoltages(
-                        to: CircuitSimulator.electricalNets(document: model.document),
-                        snapshot: model.snapshot
-                    ), id: \.id) { net in
-                        LabeledContent(
-                            net.name,
-                            value: net.voltage.map { EngineeringFormatter.format($0, unit: "V") } ?? "\(net.pinCount) pins"
-                        )
-                    }
-                }
-            }
-            .safeAreaInset(edge: .top) {
-                Picker("Section", selection: $tab) {
-                    Text("Outline").tag(0)
-                    Text("BOM").tag(1)
-                    Text("Nets").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-            }
-            .navigationTitle(model.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+private extension PropertySpec {
+    /// What a person works by hand on the bench: a knob or a switch.
+    var isInteractive: Bool {
+        switch control {
+        case .slider, .toggle: true
+        default: false
         }
     }
 }

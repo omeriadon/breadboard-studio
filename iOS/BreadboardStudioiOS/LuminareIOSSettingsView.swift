@@ -24,72 +24,128 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
 }
 
 /// The iPhone and iPad counterpart of the Mac's Luminare settings window: a sidebar of categories
-/// beside cards of controls, collapsing to a drill-down list when narrow.
+/// beside cards of controls, or a drill-down list when narrow.
 struct LuminareIOSSettingsView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var settings: StudioSettings
     @ObservedObject private var syncedStore: SyncedSettingsStore
-    /// The size class of the window behind the sheet. A sheet on iPad can report compact.
-    private let presenterSizeClass: UserInterfaceSizeClass?
+    private let isTwoColumn: Bool
 
-    @Environment(\.horizontalSizeClass) private var sheetSizeClass
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @AppStorage(JoinPreferences.allowsRequestsKey) private var allowsNearbyRequests = true
     @AppStorage(CloudSyncPreference.key) private var syncAnywhere = true
+    /// `nil` shows the list on a narrow screen.
     @State private var selection: SettingsCategory?
     @State private var detailWidth: CGFloat = 0
     @State private var confirmsReset = false
 
-    init(model: EditorModel, settings: StudioSettings, presenterSizeClass: UserInterfaceSizeClass?) {
+    init(model: EditorModel, settings: StudioSettings, isWide: Bool) {
         self.model = model
         self.settings = settings
         self.syncedStore = settings.syncedStore
-        self.presenterSizeClass = presenterSizeClass
-    }
-
-    private var sizeClass: UserInterfaceSizeClass? {
-        presenterSizeClass == .regular ? .regular : sheetSizeClass
+        self.isTwoColumn = isWide
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: .constant(.all)) {
-            List(SettingsCategory.allCases, selection: $selection) { category in
-                NavigationLink(value: category) {
-                    Label {
-                        Text(category.rawValue)
-                    } icon: {
-                        Image(systemName: category.symbol)
-                            .foregroundStyle(SettingsPalette.accent)
+        Group {
+            if isTwoColumn {
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        header("Settings", leading: nil, showsClose: false)
+                        categoryList
+                    }
+                    .frame(width: 230)
+                    Divider()
+                    VStack(spacing: 0) {
+                        header(current.rawValue, leading: nil, showsClose: true)
+                        detail(current)
                     }
                 }
+            } else if let selection {
+                VStack(spacing: 0) {
+                    header(selection.rawValue, leading: { self.selection = nil }, showsClose: true)
+                    detail(selection)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    header("Settings", leading: nil, showsClose: true)
+                    categoryList
+                }
             }
-            .navigationTitle("Settings")
-            .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 280)
-            .toolbar(removing: .sidebarToggle)
-            .toolbar {
-                // Beside a detail pane, its Done button is enough.
-                if sizeClass != .regular { doneButton }
-            }
-        } detail: {
-            detail(selection ?? .general)
         }
-        .navigationSplitViewStyle(.balanced)
-        .environment(\.horizontalSizeClass, sizeClass)
+        .background(Color(.systemGroupedBackground))
         .tint(SettingsPalette.accent)
         .preferredColorScheme(preferredScheme)
-        .onChange(of: sizeClass, initial: true) { _, new in
-            if new == .regular, selection == nil { selection = .general }
-        }
         .confirmationDialog("Reset all settings to their defaults?", isPresented: $confirmsReset, titleVisibility: .visible) {
             Button("Reset All Settings", role: .destructive, action: reset)
         }
     }
 
-    private var doneButton: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }
-                .fontWeight(.semibold)
+    private var current: SettingsCategory { selection ?? .general }
+
+    private func header(_ title: String, leading: (() -> Void)?, showsClose: Bool) -> some View {
+        HStack(spacing: 4) {
+            if let leading {
+                Button("Back", systemImage: "chevron.backward", action: leading)
+                    .labelStyle(.iconOnly)
+                    .font(.body.weight(.semibold))
+                    .frame(width: StudioUI.touch, height: StudioUI.touch)
+                    .contentShape(.rect)
+            }
+            Text(title)
+                .font(.title2.weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, leading == nil ? 16 : 0)
+            Spacer(minLength: 0)
+            if showsClose {
+                Button("Close", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly)
+                    .font(.body.weight(.semibold))
+                    .frame(width: StudioUI.touch, height: StudioUI.touch)
+                    .contentShape(.rect)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .foregroundStyle(.primary)
+        .buttonStyle(.plain)
+        .frame(minHeight: StudioUI.touch)
+        .padding(.horizontal, 8)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
+    }
+
+    private var categoryList: some View {
+        ScrollView {
+            VStack(spacing: 4) {
+                ForEach(SettingsCategory.allCases) { category in
+                    let isSelected = isTwoColumn && category == current
+                    Button {
+                        selection = category
+                    } label: {
+                        HStack(spacing: 10) {
+                            SettingsIcon(symbol: category.symbol)
+                            Text(category.rawValue)
+                            Spacer(minLength: 0)
+                            if !isTwoColumn {
+                                Image(systemName: "chevron.forward")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: StudioUI.touch)
+                        .background(isSelected ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 12))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 10)
         }
     }
 
@@ -119,13 +175,9 @@ struct LuminareIOSSettingsView: View {
         // A new category starts at the top.
         .id(category)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle(category.rawValue)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { doneButton }
     }
 
-    private var isWide: Bool { detailWidth >= 500 }
+    private var isWide: Bool { detailWidth >= 440 }
 
     // MARK: - General
 
@@ -258,12 +310,12 @@ struct LuminareIOSSettingsView: View {
         }
         SettingsCard("Grid", symbol: "squareshape.split.3x3") {
             settingHeader("Major Grid Interval", .majorGridInterval)
-            Picker("Major Grid Interval", selection: $settings.majorGridInterval) {
-                ForEach(choices([4, 5, 8, 10], including: settings.majorGridInterval), id: \.self) {
-                    Text("\($0)").tag($0)
-                }
-            }
-            .pickerStyle(.segmented)
+            GlassSegmented(
+                label: "Major Grid Interval",
+                segments: choices([4, 5, 8, 10], including: settings.majorGridInterval)
+                    .map { .init(value: $0, title: "\($0)") },
+                selection: $settings.majorGridInterval
+            )
             Divider()
             VStack(spacing: 4) {
                 settingHeader("Grid Opacity", .gridOpacity, value: "\(Int((settings.gridOpacity * 100).rounded()))%")
@@ -325,7 +377,7 @@ struct LuminareIOSSettingsView: View {
                         .overlay { Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 1) }
                         .padding(5)
                         .overlay { Circle().strokeBorder(isSelected ? SettingsPalette.accent : .clear, lineWidth: 2.5) }
-                        .frame(width: 38, height: 38)
+                        .frame(width: StudioUI.touch, height: StudioUI.touch)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -340,12 +392,15 @@ struct LuminareIOSSettingsView: View {
     @ViewBuilder private var simulation: some View {
         SettingsCard("Playback", symbol: "play.circle") {
             settingHeader("Simulation Speed", .simulationSpeed)
-            Picker("Simulation Speed", selection: $settings.defaultSimulationSpeed) {
-                ForEach(choices([0.1, 0.25, 0.5, 1, 2, 5, 10], including: settings.defaultSimulationSpeed), id: \.self) {
-                    Text("\($0.formatted())×").tag($0)
+            GlassSegmented(
+                label: "Simulation Speed",
+                segments: choices([0.1, 0.25, 0.5, 1, 2, 5, 10], including: settings.defaultSimulationSpeed)
+                    .map { .init(value: $0, title: "\($0.formatted())×") },
+                selection: Binding(get: { settings.defaultSimulationSpeed }) { speed in
+                    settings.defaultSimulationSpeed = speed
+                    model.simulationSpeed = speed
                 }
-            }
-            .pickerStyle(.segmented)
+            )
             // Matches `EditorModel.stepDuration`: 60 steps a second, each scaled by the speed.
             caption("Time step: \((max(0.05, min(10, settings.defaultSimulationSpeed)) / 60 * 1000).formatted(.number.precision(.fractionLength(0...1)))) ms of circuit time, 60 times a second.")
         }
@@ -472,6 +527,23 @@ struct LuminareIOSSettingsView: View {
     }
 }
 
+/// A grey symbol in a subtle rounded square, as in the Mac's settings.
+private struct SettingsIcon: View {
+    let symbol: String
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 28
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: side * 0.28, style: .continuous)
+        Image(systemName: symbol)
+            .font(.system(size: side * 0.5, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: side, height: side)
+            .background(Color.primary.opacity(0.06), in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1) }
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Card
 
 /// A titled group of controls on a softly filled, hairline-bordered rounded rectangle.
@@ -480,8 +552,6 @@ private struct SettingsCard<Content: View, Accessory: View>: View {
     private let symbol: String
     private let content: Content
     private let accessory: Accessory
-
-    @Environment(\.displayScale) private var displayScale
 
     init(
         _ title: String,
@@ -497,9 +567,8 @@ private struct SettingsCard<Content: View, Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .accessibilityHidden(true)
+            HStack(spacing: 8) {
+                SettingsIcon(symbol: symbol)
                 Text(title)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
@@ -511,12 +580,12 @@ private struct SettingsCard<Content: View, Accessory: View>: View {
             .padding(.horizontal, 4)
 
             VStack(alignment: .leading, spacing: 10) { content }
-                .padding(14)
+                .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14, style: .continuous))
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: StudioUI.panelRadius, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color(.separator), lineWidth: 1 / displayScale)
+                    RoundedRectangle(cornerRadius: StudioUI.panelRadius, style: .continuous)
+                        .strokeBorder(Color(.separator), lineWidth: 1.5)
                 }
         }
     }
@@ -548,7 +617,7 @@ private struct SyncOverrideMenu: View {
                 .font(.footnote)
                 .foregroundStyle(isOverridden ? SettingsPalette.accent : .secondary)
                 // A fixed frame keeps the row still when the symbol changes.
-                .frame(width: 32, height: 28)
+                .frame(width: StudioUI.touch, height: 32)
                 .contentShape(.rect)
         }
         .accessibilityLabel("iCloud sync for \(title)")

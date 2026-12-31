@@ -10,16 +10,6 @@ struct OutlineNetEntry: Equatable, Sendable {
     var voltage: String? = nil
 }
 
-extension NetLabelStyle {
-    var title: String {
-        switch self {
-        case .local: return "Local"
-        case .globalPower: return "Global Power"
-        case .ground: return "Ground"
-        }
-    }
-}
-
 /// The left sidebar's outline: a searchable list of everything on the canvas, and of the
 /// circuit's connections (its electrical nets).
 @MainActor
@@ -212,50 +202,32 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
     }
 
     private func partRows(_ query: String) -> [Row] {
-        let boards = document.breadboards.map { board in
-            Row(target: .breadboard(board.id), title: board.label, subtitle: board.kind.displayName,
-                symbol: StudioTheme.breadboardSymbol)
+        CircuitOutline.groups(of: document, matching: query).flatMap { group in
+            [Row(target: .header(group.name), title: group.name, trailing: "\(group.entries.count)")]
+                + group.entries.map(row)
         }
-        let components = document.components
-            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
-            .map { component in
-                let descriptor = document.descriptor(for: component.typeID)
-                return Row(
-                    target: .component(component.id),
-                    title: component.label,
-                    subtitle: descriptor?.displayName ?? component.typeID,
-                    trailing: descriptor?.valueText(for: component) ?? "",
-                    symbol: descriptor.map { StudioTheme.symbolName(for: $0.symbolKind) } ?? "questionmark.square.dashed"
-                )
-            }
-        let labels = document.labels.map { label in
-            Row(target: .label(label.id),
-                title: label.text.replacingOccurrences(of: "\n", with: " "),
-                symbol: "textformat")
-        }
+    }
 
-        let netLabels = document.netLabels
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            .map { label in
-                let style: NetLabelStyle = label.isGround ? .ground
-                    : label.isGlobalPower ? .globalPower : label.style
-                let symbol: String
-                switch style {
-                case .local: symbol = "tag"
-                case .globalPower: symbol = "bolt.fill"
-                case .ground: symbol = "arrow.down.to.line"
-                }
-                return Row(target: .netLabel(label.id),
-                           title: label.normalizedName.isEmpty ? "?" : label.normalizedName,
-                           subtitle: style.title, symbol: symbol)
-            }
-
-        let groups = [("Boards", boards), ("Components", components), ("Labels", labels), ("Net Labels", netLabels)]
-        return groups.flatMap { name, group in
-            let matches = group.filter { Self.matches($0, query) }
-            guard !matches.isEmpty else { return [Row]() }
-            return [Row(target: .header(name), title: name, trailing: "\(matches.count)")] + matches
+    private func row(_ entry: CircuitOutline.Entry) -> Row {
+        let target: Target
+        let symbol: String
+        switch entry.target {
+        case .breadboard(let id):
+            target = .breadboard(id)
+            symbol = StudioTheme.breadboardSymbol
+        case .component(let id):
+            target = .component(id)
+            let descriptor = document.component(id: id).flatMap { document.descriptor(for: $0.typeID) }
+            symbol = descriptor.map { StudioTheme.symbolName(for: $0.symbolKind) } ?? "questionmark.square.dashed"
+        case .label(let id):
+            target = .label(id)
+            symbol = "textformat"
+        case .netLabel(let id):
+            target = .netLabel(id)
+            symbol = entry.netLabelStyle?.symbol ?? "tag"
         }
+        return Row(target: target, title: entry.title, subtitle: entry.subtitle,
+                   trailing: entry.trailing, symbol: symbol)
     }
 
     private func netRows(_ query: String) -> [Row] {

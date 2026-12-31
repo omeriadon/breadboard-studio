@@ -1,17 +1,17 @@
-import CircuitCore
+import Combine
 import Foundation
 
 /// Saved parts, shared by every document and kept in Application Support.
 @MainActor
-final class SavedPartsStore: ObservableObject {
-    static let shared = SavedPartsStore(
+public final class SavedPartsStore: ObservableObject {
+    public static let shared = SavedPartsStore(
         url: URL.applicationSupportDirectory.appending(path: "BreadboardStudio/SavedParts.json")
     )
 
-    @Published private(set) var parts: [SavedPart] = []
+    @Published public private(set) var parts: [SavedPart] = []
     private let url: URL
 
-    init(url: URL) {
+    public init(url: URL) {
         self.url = url
         guard let data = try? Data(contentsOf: url) else { return }
         if let stored = try? JSONDecoder().decode([SavedPart].self, from: data) {
@@ -23,13 +23,13 @@ final class SavedPartsStore: ObservableObject {
         }
     }
 
-    func part(id: UUID) -> SavedPart? {
+    public func part(id: UUID) -> SavedPart? {
         parts.first { $0.id == id }
     }
 
     /// Adds the part under a name no other saved part has.
     @discardableResult
-    func add(_ part: SavedPart) -> SavedPart {
+    public func add(_ part: SavedPart) -> SavedPart {
         var part = part
         part.name = uniqueName(part.name)
         parts.append(part)
@@ -38,14 +38,14 @@ final class SavedPartsStore: ObservableObject {
     }
 
     /// An empty name keeps the old one.
-    func rename(id: UUID, to name: String) {
+    public func rename(id: UUID, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let index = parts.firstIndex(where: { $0.id == id }), parts[index].name != name else { return }
         parts[index].name = uniqueName(name, except: id)
         write()
     }
 
-    func delete(id: UUID) {
+    public func delete(id: UUID) {
         parts.removeAll { $0.id == id }
         write()
     }
