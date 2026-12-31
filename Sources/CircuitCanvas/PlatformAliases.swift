@@ -3,5 +3,6 @@
 import UIKit
 
 public typealias NSFont = UIFont
+public typealias NSFontDescriptor = UIFontDescriptor
 public typealias NSImage = UIImage
 #endif

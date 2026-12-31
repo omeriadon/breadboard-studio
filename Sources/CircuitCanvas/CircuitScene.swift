@@ -36,6 +36,8 @@ public struct CircuitScene {
     public var wirePreview: (start: PinEndpoint, to: CGPoint)?
     /// Spots with a scope probe on them.
     public var probePoints: [CGPoint] = []
+    /// The scale the caller applied to the context, so outlines and markers keep their screen size.
+    public var zoom: CGFloat = 1
 
     public init(
         document: CircuitDocument,
@@ -180,6 +182,11 @@ public struct CircuitScene {
     // MARK: - Drawing
 
     public func draw(in ctx: CGContext) {
+        // Outlines and markers need the zoom the caller scaled the context by.
+        ComponentRenderer.withViewZoom(zoom) { drawContent(in: ctx) }
+    }
+
+    private func drawContent(in ctx: CGContext) {
         let simulating = options.isSimulating
         let live = simulating ? snapshot : .empty
         let showVoltage = simulating && options.showVoltageColors
@@ -228,6 +235,11 @@ public struct CircuitScene {
         )
 
         let connected = Set(document.wires.flatMap { [$0.start, $0.end] })
+        let labelSides = ComponentRenderer.componentLabelSides(
+            in: document, telemetry: live.componentTelemetry, isSimulating: simulating,
+            showReferenceDesignators: options.showReferenceDesignators,
+            showComponentValues: options.showComponentValues
+        )
         for component in document.components {
             guard let descriptor = document.descriptor(for: component.typeID) else { continue }
             let telemetry = live.componentTelemetry[component.id]
@@ -249,7 +261,8 @@ public struct CircuitScene {
                 overload: simulating ? OverloadDetector.overload(
                     for: component, symbolKind: descriptor.symbolKind,
                     telemetry: telemetry, power: live.componentPowers[component.id]
-                ) : nil
+                ) : nil,
+                labelSide: labelSides[component.id] ?? .above
             )
         }
 
