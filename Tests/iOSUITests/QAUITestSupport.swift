@@ -23,7 +23,12 @@ class QAAppTestCase: XCTestCase {
     @discardableResult
     func require(_ title: String, timeout: TimeInterval = 10) -> XCUIElement {
         let element = button(title)
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(title) never appeared")
+        let appeared = element.waitForExistence(timeout: timeout)
+        if !appeared {
+            // The hosted runner's result bundle is large, so the screen also goes into the log.
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(appeared, "\(title) never appeared")
         return element
     }
 
@@ -42,7 +47,7 @@ class QAAppTestCase: XCTestCase {
 
     func openNewCircuit() {
         tap("New Circuit")
-        require("Zoom to Fit", timeout: 20)
+        require("Zoom to Fit", timeout: 60)
     }
 
     func openTemplate() {

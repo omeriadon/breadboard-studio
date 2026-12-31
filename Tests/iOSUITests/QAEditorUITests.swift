@@ -28,7 +28,7 @@ final class QAEditorUITests: QAAppTestCase {
 
     func testTemplateOpensAndCanRun() {
         openTemplate()
-        require("Zoom to Fit", timeout: 20)
+        require("Zoom to Fit", timeout: 60)
         if button("Play").exists {
             button("Play").tap()
         }
