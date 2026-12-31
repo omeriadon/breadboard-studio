@@ -129,6 +129,19 @@ public final class CanvasSettingPreviewView: NSView {
                  color: index == 2 ? .black : .green, routingStyle: .orthogonal)
         }
 
+        // Lighting a net only shows when the net has more than the wire under the pointer.
+        if scene == .wireUnderPointer {
+            let second = ComponentInstance(
+                id: id(4), typeID: "resistor", label: "R2", position: GridPoint(x: 7, y: 5),
+                properties: ["resistance": .double(1_000)]
+            )
+            document.components.append(second)
+            document.wires += [
+                Wire(id: id(13), start: pin(battery, 0), end: pin(second, 0), color: .green, routingStyle: .orthogonal),
+                Wire(id: id(14), start: pin(second, 1), end: pin(led, 0), color: .green, routingStyle: .orthogonal),
+            ]
+        }
+
         let bounds = CircuitScene.contentBounds(of: document) ?? .zero
         var area = bounds.insetBy(dx: -30, dy: -36)
         var hover: CGPoint?
