@@ -55,13 +55,14 @@ jobs:
 
       - name: Pick a simulator
         run: |
+          xcrun simctl list runtimes
           udid=$(xcrun simctl list devices available --json | jq -r --arg family "$DEVICE_FAMILY" '
             [.devices | to_entries[]
               | select(.key | contains("SimRuntime.iOS"))
               | .key as $runtime
               | .value[]
               | select(.name | startswith($family))
-              | {udid, name, version: ($runtime | split("iOS-")[1] | split("-") | map(tonumber))}]
+              | {udid, name, version: ($runtime | [scan("[0-9]+") | tonumber])}]
             | sort_by(.version)
             | last
             | .udid // empty')
