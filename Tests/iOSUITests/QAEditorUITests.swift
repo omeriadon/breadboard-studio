@@ -2,11 +2,17 @@ import XCTest
 
 @MainActor
 final class QAEditorUITests: QAAppTestCase {
+    /// The library button on a wide window, the panels button on a narrow one.
+    private var panelsTitle: String { isPad ? "Library" : "Panels" }
+
     func testNewCircuitShowsTheControlsForThisDevice() {
         openNewCircuit()
-        for title in ["Outline", "Settings", "Step", "Reset"] {
+        for title in [panelsTitle, "Settings", "Simulate"] {
             require(title)
         }
+        tap("Simulate")
+        require("Step")
+        require("Reset")
         // The invisible keyboard shortcut buttons also answer to these names, so only tappable ones count.
         XCTAssertEqual(offersOnScreen("Undo"), isPad, "editing controls belong to the iPad editor only")
         XCTAssertEqual(offersOnScreen("Redo"), isPad)
@@ -21,33 +27,30 @@ final class QAEditorUITests: QAAppTestCase {
     func testEditorDoesNotStartSimulatingByItself() throws {
         try XCTSkipUnless(isPad, "the iPhone viewer opens running by design")
         openNewCircuit()
-        require("Play")
-        XCTAssertFalse(button("Stop").exists, "the simulation started on its own")
+        require("Simulate")
+        XCTAssertFalse(button("Pause").exists, "the simulation started on its own")
+        XCTAssertFalse(button("Step").exists, "the simulation started on its own")
     }
 
-    func testPlayThenStop() throws {
-        try XCTSkipUnless(isPad, "Stop is part of the iPad editor")
+    /// The Stop button became the Edit half of the Edit and Simulate switch.
+    func testSimulateThenEdit() throws {
+        try XCTSkipUnless(isPad, "the iPhone viewer has no Edit mode")
         openNewCircuit()
+        tap("Simulate")
         tap("Play")
-        tap("Stop")
-        if !button("Play").waitForExistence(timeout: 10) {
-            print("Stop tap 1 ignored, frame \(button("Stop").frame)")
-            button("Stop").tap()
-        }
-        if !button("Play").waitForExistence(timeout: 10) {
-            let options = XCTExpectedFailure.Options()
-            options.isStrict = false
-            XCTExpectFailure("BUG: the Stop button ignores taps", options: options) {
-                XCTFail("still running after two taps on Stop, which is \(button("Stop").frame.size)")
-            }
-        }
+        require("Pause")
+        tap("Edit")
+        XCTAssertTrue(button("Step").waitForNonExistence(timeout: 10), "still simulating after choosing Edit")
     }
 
     func testTemplateOpensAndCanRun() {
         openTemplate()
         require("Zoom to Fit", timeout: 60)
-        if button("Play").exists {
-            button("Play").tap()
+        if !button("Pause").exists {
+            if !button("Play").exists {
+                tap("Simulate")
+            }
+            tap("Play")
         }
         require("Pause")
         tap("Zoom to Fit")
@@ -63,14 +66,16 @@ final class QAEditorUITests: QAAppTestCase {
     func testSettingsSheetOpensAndCloses() {
         openNewCircuit()
         tap("Settings")
-        tap("Done")
+        tap("Close")
         require("Zoom to Fit")
     }
 
-    func testOutlineSheetOpensAndCloses() {
+    func testPanelsOpenAndClose() {
         openNewCircuit()
-        tap("Outline")
-        tap("Done")
+        tap(panelsTitle)
+        if !isPad {
+            tap("Close")
+        }
         require("Zoom to Fit")
     }
 
@@ -78,7 +83,7 @@ final class QAEditorUITests: QAAppTestCase {
         openNewCircuit()
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
-            for title in ["Zoom to Fit", "Outline", "Settings"] {
+            for title in ["Zoom to Fit", panelsTitle, "Settings"] {
                 XCTAssertTrue(require(title).isHittable, "\(title) is covered or off screen")
             }
         }
@@ -88,7 +93,7 @@ final class QAEditorUITests: QAAppTestCase {
         openNewCircuit()
         // UIKit sizes these bar items at 36 to 38 points and the app asks for nothing larger.
         XCTExpectFailure("BUG: editor toolbar targets are under 40 points")
-        for title in ["Zoom to Fit", "Outline", "Settings"] {
+        for title in ["Zoom to Fit", panelsTitle, "Settings"] {
             let frame = require(title).frame
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 40, "\(title) is \(frame.size)")
         }
