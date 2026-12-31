@@ -1,0 +1,27 @@
+name: Temporary UI test typecheck
+
+on:
+  push:
+    branches: [tmp/qa-ui-typecheck]
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+      - name: Lint the project file
+        run: plutil -lint iOS/BreadboardStudioiOS.xcodeproj/project.pbxproj
+      - name: Type check the UI tests
+        run: |
+          platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path)
+          xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 6 \
+            -target arm64-apple-ios17.0-simulator \
+            -F "$platform/Developer/Library/Frameworks" \
+            -I "$platform/Developer/usr/lib" \
+            Tests/iOSUITests/*.swift
