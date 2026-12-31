@@ -210,7 +210,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                     form.value("Buzzer") { telemetry().isActive ? "Active" : "Silent" }
                 }
             } else {
-                form.note("Switch to Simulate (⌘P) for live readings.", size: 11)
+                form.note("Press Play in Simulate mode for live readings.", size: 11)
             }
 
             let status = UI.label("", weight: .semibold, color: .systemRed)
@@ -496,7 +496,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                 form.value("Voltage") { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.voltage ?? 0, unit: "V") }
                 form.value("Current") { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.current ?? 0, unit: "A") }
             } else {
-                form.note("Switch to Simulate (⌘P) for live readings.", size: 11)
+                form.note("Press Play in Simulate mode for live readings.", size: 11)
             }
         }
 
@@ -744,8 +744,8 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
 
         form.section("Export") {
             form.buttonGrid([
-                [form.button("PNG") { viewModel.exportPNG() }, form.button("PDF") { viewModel.exportPDF() }],
-                [form.button("SVG") { viewModel.exportSVG() }],
+                [form.button("PNG") { viewModel.exportPNG() }, form.button("PDF") { viewModel.exportPDF() },
+                 form.button("SVG") { viewModel.exportSVG() }],
             ])
             let analyzer = form.button("Circuit Analyzer…", symbol: "chart.xyaxis.line") { viewModel.showCircuitAnalyzer() }
             analyzer.bezelColor = StudioTheme.accent

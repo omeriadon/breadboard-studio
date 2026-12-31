@@ -67,7 +67,7 @@ final class LabCheckSheetController: StudioSheetController {
         let run = generation
         let lab = lab
         let document = viewModel.document
-        let live = viewModel.isSimulating ? viewModel.snapshot : nil
+        let live = viewModel.hasLiveReadings ? viewModel.snapshot : nil
         progress.stringValue = "Checking…"
         show([])
         Task { [weak self] in

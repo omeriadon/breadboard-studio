@@ -46,7 +46,7 @@ struct IntegrationTests {
         #expect(requested == .select)
     }
 
-    /// Drives the tab strip's model without ever putting the window on screen.
+    /// Drives the native tab group without ever putting a window on screen.
     @Test func tabsOpenSwitchAndClose() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).breadboard")
         try circuit().encodeJSON().write(to: file)
@@ -55,28 +55,44 @@ struct IntegrationTests {
         let first = StudioViewModel()
         // Nothing from a test run goes on the local network.
         let controller = StudioWindowController(viewModel: first, liveSync: LiveSyncManager(isEnabled: false)) {}
-        let root = try #require(controller.window?.contentView)
+        let windows = controller.windows
 
-        // A lone blank tab is replaced rather than joined.
+        // A lone blank document is replaced rather than joined.
         #expect(controller.open(file))
-        #expect(controller.activeViewModel === first)
+        #expect(windows.controllers.count == 1)
         #expect(first.document.components.count == 2)
 
-        controller.newTab()
-        let second = controller.activeViewModel
-        #expect(second !== first)
-        root.layoutSubtreeIfNeeded()
+        let second = controller.newTab()
+        #expect(second.activeViewModel !== first)
+        #expect(windows.front === second)
+        #expect(controller.window?.tabbedWindows?.count == 2)
 
         // A file that is already open brings its tab forward.
-        #expect(controller.open(file))
-        #expect(controller.activeViewModel === first)
-        root.layoutSubtreeIfNeeded()
+        #expect(second.open(file))
+        #expect(windows.front === controller)
+        #expect(windows.controllers.count == 2)
 
         controller.closeActiveTab()
-        #expect(controller.activeViewModel === second)
-        controller.closeActiveTab()
-        #expect(controller.activeViewModel !== second)
-        #expect(controller.activeViewModel.isUntouched)
+        #expect(windows.front === second)
+        second.closeActiveTab()
+        #expect(windows.controllers.isEmpty)
+    }
+
+    /// Moving a tab to its own window keeps the document, its history and its mode.
+    @Test func movingATabKeepsItsState() throws {
+        let controller = StudioWindowController(viewModel: StudioViewModel(), liveSync: LiveSyncManager(isEnabled: false)) {}
+        let second = controller.newTab()
+        let viewModel = second.activeViewModel
+        viewModel.addComponent(typeID: "resistor", at: GridPoint(x: 2, y: 2))
+        viewModel.setSimulating(true)
+
+        let window = try #require(second.window)
+        window.moveTabToNewWindow(nil)
+
+        #expect((window.tabbedWindows?.count ?? 1) == 1)
+        #expect(second.activeViewModel === viewModel)
+        #expect(viewModel.hasUnsavedChanges && viewModel.canUndo && viewModel.isSimulating)
+        for open in controller.windows.controllers { open.window?.close() }
     }
 }
 

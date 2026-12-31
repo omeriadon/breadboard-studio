@@ -49,7 +49,7 @@ extension StudioViewModel {
 
         var lines = [
             "Circuit: \(document.title)",
-            "Mode: \(isSimulating ? "Simulate (live readings)" : "Edit (DC operating point)")",
+            "Mode: \(hasLiveReadings ? "Simulate (live readings)" : isSimulating ? "Simulate, waiting for Play (t = 0)" : "Edit (DC operating point)")",
         ]
         if let area = AICircuitActionExecutor.bounds(of: document) {
             lines.append("Occupied area: x \(area.minX) to \(area.maxX), y \(area.minY) to \(area.maxY). "

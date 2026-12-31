@@ -420,6 +420,9 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// Simulating and past t = 0, so the readings come from a run rather than its starting state.
+    var hasLiveReadings: Bool { isSimulating && snapshot.time > 0 }
+
     public func toggleSimulation() {
         setSimulating(!isSimulating)
     }
