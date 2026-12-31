@@ -77,6 +77,20 @@ public final class PCBCanvasNSView: NSView {
     public private(set) var airwires: [RatsnestAirwire] = []
     public private(set) var completionPercentage = 100.0
     private var copper = PCBCopperModel(document: CircuitDocument())
+    private var silkLabels: [PCBSilkLabel] = []
+
+    private enum Target: Equatable {
+        case component(UUID)
+        case trace(UUID)
+        case via(UUID)
+    }
+    private var hovered: Target? {
+        didSet { if hovered != oldValue { needsDisplay = true } }
+    }
+    /// The spot last revealed from the check results.
+    private var marker: PCBPointMM? {
+        didSet { if marker != oldValue { needsDisplay = true } }
+    }
 
     private var zoom: CGFloat = 1.5 {
         didSet {
@@ -108,6 +122,7 @@ public final class PCBCanvasNSView: NSView {
 
     private func rebuild() {
         copper = PCBCopperModel(document: document)
+        silkLabels = PCBSilkscreen.labels(boards: document.pcbBoards, model: copper)
         let report = PCBSyncEngine.ratsnestReport(document: document)
         airwires = report.airwires
         completionPercentage = report.completionPercentage
@@ -172,6 +187,19 @@ public final class PCBCanvasNSView: NSView {
         pan = CGPoint(x: bounds.midX - target.x * zoom, y: bounds.midY - target.y * zoom)
     }
 
+    /// Centres on a spot, close enough to read, and rings it until the next click.
+    public func reveal(point: PCBPointMM, componentID: UUID? = nil) {
+        if zoom < 3 { zoom = 3 }
+        let target = world(point)
+        let middleX = leftSidebarInset + (bounds.width - leftSidebarInset - rightSidebarInset) / 2
+        pan = CGPoint(x: middleX - target.x * zoom, y: bounds.midY - target.y * zoom)
+        marker = point
+        if let componentID {
+            select(components: [componentID], traces: [], vias: [])
+        }
+        needsFit = false
+    }
+
     public override func layout() {
         super.layout()
         if needsFit, bounds.width > 100, !document.pcbBoards.isEmpty {
@@ -206,9 +234,9 @@ public final class PCBCanvasNSView: NSView {
 
         guard !document.pcbBoards.isEmpty || !copper.pads.isEmpty else {
             ComponentRenderer.drawText(
-                "No parts on the board yet. Add parts in Breadboard or Schematic, then Sync.",
+                "No parts on the board",
                 at: CGPoint(x: bounds.midX, y: bounds.midY),
-                font: ComponentRenderer.cachedSystemFont(size: 13, weight: .medium),
+                font: ComponentRenderer.cachedMonospacedFont(size: 13, weight: .medium),
                 color: canvasTheme.textPrimary,
                 in: ctx
             )
@@ -219,101 +247,40 @@ public final class PCBCanvasNSView: NSView {
         ctx.translateBy(x: pan.x, y: pan.y)
         ctx.scaleBy(x: zoom, y: zoom)
 
-        for board in document.pcbBoards {
-            PCBRenderer.drawBoard(board, in: ctx)
-        }
-
-        // Copper: the active layer is drawn last, on top.
-        let layers: [PCBCopperLayer] = activeLayer == .frontCopper
-            ? [.backCopper, .frontCopper]
-            : [.frontCopper, .backCopper]
-        for layer in layers {
-            for trace in document.pcbTraces where trace.layer == layer {
-                ctx.saveGState()
-                dim(crossProbe.map { !$0.traceIDs.contains(trace.id) } ?? false, ctx)
-                if selectedTraceIDs.contains(trace.id) {
-                    stroke(trace.pointsMM, width: trace.widthMM + 0.6, color: canvasTheme.selectionRing, in: ctx)
-                }
-                stroke(trace.pointsMM, width: trace.widthMM, color: color(of: layer), in: ctx)
-                ctx.restoreGState()
+        ComponentRenderer.withViewZoom(zoom) {
+            for board in document.pcbBoards {
+                PCBRenderer.drawBoard(board, in: ctx)
             }
+            // The layer being worked on goes last, at full strength.
+            drawCopper(activeLayer == .frontCopper ? .backCopper : .frontCopper, alpha: 0.35, in: ctx)
+            drawCopper(activeLayer, alpha: 1, in: ctx)
+            drawPads(in: ctx)
+            drawVias(in: ctx)
+            drawSilkscreen(in: ctx)
+            drawAirwires(in: ctx)
+            drawOutlines(canvasTheme, in: ctx)
+            drawRoute(canvasTheme, in: ctx)
         }
-        for via in document.pcbVias {
-            ctx.saveGState()
-            dim(crossProbe.map { !$0.viaIDs.contains(via.id) } ?? false, ctx)
-            PCBRenderer.drawVia(via, in: ctx)
-            if selectedViaIDs.contains(via.id) {
-                ring(world(PCBPointMM(via.position)), radius: 9, color: canvasTheme.selectionRing, in: ctx)
-            }
-            ctx.restoreGState()
-        }
-
-        drawFootprints(canvasTheme, in: ctx)
-        drawAirwires(canvasTheme, in: ctx)
-        drawRoute(canvasTheme, in: ctx)
         ctx.restoreGState()
     }
 
-    private func color(of layer: PCBCopperLayer) -> CGColor {
-        layer == .frontCopper
-            ? PCBRenderer.color(0.85, 0.27, 0.23, 0.95)
-            : PCBRenderer.color(0.23, 0.47, 0.91, 0.95)
-    }
-
-    private func stroke(_ points: [PCBPointMM], width: Double, color: CGColor, in ctx: CGContext) {
-        guard let first = points.first else { return }
-        ctx.setStrokeColor(color)
-        ctx.setLineWidth(max(1.5, CGFloat(width) * Self.pointsPerMM))
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        ctx.move(to: world(first))
-        for point in points.count == 1 ? [first] : Array(points.dropFirst()) {
-            ctx.addLine(to: world(point))
-        }
-        ctx.strokePath()
-    }
-
-    private func ring(_ centre: CGPoint, radius: CGFloat, color: CGColor, in ctx: CGContext) {
-        ctx.setStrokeColor(color)
-        ctx.setLineWidth(1.6)
-        ctx.strokeEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
-    }
-
-    private func drawFootprints(_ canvasTheme: CanvasTheme, in ctx: CGContext) {
-        let lightMask = document.pcbBoards.first?.solderMask == .arcticWhite
-        let silk = lightMask ? PCBRenderer.color(0.12, 0.13, 0.15, 0.9) : PCBRenderer.color(0.96, 0.96, 0.94, 0.9)
-        let ids = Dictionary(
-            document.components.map { ($0.label, $0.id) },
-            uniquingKeysWith: { first, _ in first }
-        )
-
-        for marking in copper.markings {
-            let id = ids[marking.reference]
+    /// A whole layer at once, so overlapping tracks of a dimmed layer do not build up.
+    private func drawCopper(_ layer: PCBCopperLayer, alpha: CGFloat, in ctx: CGContext) {
+        let traces = document.pcbTraces.filter { $0.layer == layer }
+        guard !traces.isEmpty else { return }
+        for isLit in [false, true] {
             ctx.saveGState()
-            dim(id.map(isDimmed(component:)) ?? false, ctx)
-            let points = marking.outline.map(world)
-            guard let first = points.first else {
-                ctx.restoreGState()
-                continue
+            ctx.setAlpha(alpha * (isLit ? 1 : crossProbe == nil ? 1 : CGFloat(CrossProbeHighlight.dimmedAlpha)))
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            for trace in traces where (crossProbe?.traceIDs.contains(trace.id) ?? false) == isLit {
+                PCBRenderer.drawTrace(trace, in: ctx)
             }
-            let selected = id.map(selectedComponentIDs.contains) ?? false
-            ctx.setStrokeColor(selected ? canvasTheme.selectionRing : silk)
-            ctx.setLineWidth(selected ? 2.4 : 1)
-            ctx.move(to: first)
-            points.dropFirst().forEach { ctx.addLine(to: $0) }
-            ctx.strokePath()
-            let minY = points.map(\.y).min() ?? first.y
-            let xs = points.map(\.x)
-            ComponentRenderer.drawText(
-                marking.reference,
-                at: CGPoint(x: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, y: minY - 6),
-                font: ComponentRenderer.cachedSystemFont(size: 8, weight: .semibold),
-                color: silk,
-                in: ctx
-            )
+            ctx.endTransparencyLayer()
             ctx.restoreGState()
         }
+    }
 
+    private func drawPads(in ctx: CGContext) {
         for pad in copper.pads {
             ctx.saveGState()
             dim(isDimmed(component: pad.componentID), ctx)
@@ -324,8 +291,13 @@ public final class PCBCanvasNSView: NSView {
                 width: CGFloat(pad.halfWidthMM * 2) * Self.pointsPerMM,
                 height: CGFloat(pad.halfHeightMM * 2) * Self.pointsPerMM
             )
-            let isFront = pad.layers.count > 1 || pad.layers.first == .frontCopper
-            ctx.setFillColor(isFront ? PCBRenderer.color(0.86, 0.72, 0.32) : color(of: .backCopper))
+            // Plated through holes are on both sides; a surface pad belongs to one.
+            if let only = pad.layers.count == 1 ? pad.layers.first : nil {
+                ctx.setFillColor(PCBRenderer.copperColor(only))
+                if only != activeLayer { ctx.setAlpha(0.35) }
+            } else {
+                ctx.setFillColor(PCBRenderer.color(0.80, 0.68, 0.34))
+            }
             if pad.shape == .round {
                 ctx.fillEllipse(in: rect)
             } else {
@@ -343,14 +315,47 @@ public final class PCBCanvasNSView: NSView {
         }
     }
 
-    private func drawAirwires(_ canvasTheme: CanvasTheme, in ctx: CGContext) {
+    private func drawVias(in ctx: CGContext) {
+        for via in document.pcbVias {
+            ctx.saveGState()
+            dim(crossProbe.map { !$0.viaIDs.contains(via.id) } ?? false, ctx)
+            PCBRenderer.drawVia(via, in: ctx)
+            ctx.restoreGState()
+        }
+    }
+
+    private func drawSilkscreen(in ctx: CGContext) {
+        let ink = PCBRenderer.silkscreenColor(on: document.pcbBoards.first?.solderMask ?? .classicGreen)
+        for marking in copper.markings {
+            ctx.saveGState()
+            ctx.setAlpha(marking.side == activeLayer ? 1 : 0.35)
+            if isDimmed(component: marking.componentID) { dim(true, ctx) }
+            PCBRenderer.drawOutline(marking, color: ink, in: ctx)
+            ctx.restoreGState()
+        }
+        for label in silkLabels {
+            ctx.saveGState()
+            ctx.setAlpha(label.side == activeLayer ? 1 : 0.35)
+            if isDimmed(component: label.componentID) { dim(true, ctx) }
+            PCBRenderer.drawLabel(label, color: ink, in: ctx)
+            ctx.restoreGState()
+        }
+    }
+
+    private var lightMask: Bool {
+        document.pcbBoards.first?.solderMask == .arcticWhite
+    }
+
+    private func drawAirwires(in ctx: CGContext) {
+        // Thin and quiet, unless the net is the one being looked at.
+        let quiet = lightMask ? PCBRenderer.color(0, 0, 0, 0.4) : PCBRenderer.color(1, 1, 1, 0.45)
+        let pickedNet = hoveredNet
         ctx.saveGState()
-        ctx.setLineDash(phase: 0, lengths: [5 / zoom, 3 / zoom])
         for airwire in airwires {
-            let lit = crossProbe?.pcbNetNames.contains(airwire.netName) == true
+            let lit = crossProbe?.pcbNetNames.contains(airwire.netName) == true || pickedNet == airwire.netName
             ctx.setAlpha(isDimmed(net: airwire.netName) ? CGFloat(CrossProbeHighlight.dimmedAlpha) : 1)
-            ctx.setStrokeColor(lit ? PCBRenderer.color(1, 0.82, 0.25) : PCBRenderer.color(0.3, 0.85, 1))
-            ctx.setLineWidth((lit ? 2 : 1.1) / zoom)
+            ctx.setStrokeColor(lit ? PCBRenderer.color(1, 0.82, 0.25) : quiet)
+            ctx.setLineWidth((lit ? 1.25 : 0.75) / zoom)
             ctx.move(to: world(airwire.from.positionMM))
             ctx.addLine(to: world(airwire.to.positionMM))
             ctx.strokePath()
@@ -358,16 +363,80 @@ public final class PCBCanvasNSView: NSView {
         ctx.restoreGState()
     }
 
+    /// The net under the pointer, through a track or a part's only connection.
+    private var hoveredNet: String? {
+        guard case .trace(let id) = hovered else { return nil }
+        return document.pcbTraces.first { $0.id == id }?.netName
+    }
+
+    private func courtyard(of componentID: UUID) -> CGRect? {
+        guard let outline = copper.markings.first(where: { $0.componentID == componentID })?.outline,
+              let first = outline.first else { return nil }
+        return outline.reduce(CGRect(origin: world(first), size: .zero)) {
+            $0.union(CGRect(origin: world($1), size: .zero))
+        }
+    }
+
+    /// Selection and hover, drawn the way the circuit canvas draws them.
+    private func drawOutlines(_ canvasTheme: CanvasTheme, in ctx: CGContext) {
+        func outline(_ target: Target, isHover: Bool) {
+            switch target {
+            case .component(let id):
+                guard let rect = courtyard(of: id) else { return }
+                let gap = 3 * ComponentRenderer.screenPoint
+                ComponentRenderer.strokeOutline(
+                    CGPath(rect: rect.insetBy(dx: -gap, dy: -gap), transform: nil),
+                    isHover: isHover, theme: canvasTheme, in: ctx
+                )
+            case .trace(let id):
+                guard let trace = document.pcbTraces.first(where: { $0.id == id }) else { return }
+                ComponentRenderer.strokeWireOutline(
+                    PCBRenderer.trackPath(trace.pointsMM),
+                    width: max(1.5, CGFloat(trace.widthMM) * Self.pointsPerMM),
+                    isHover: isHover, theme: canvasTheme, in: ctx
+                )
+            case .via(let id):
+                guard let via = document.pcbVias.first(where: { $0.id == id }) else { return }
+                let centre = world(PCBPointMM(via.position))
+                let radius = CGFloat(via.outerDiameterMM / 2) * Self.pointsPerMM + 2 * ComponentRenderer.screenPoint
+                ComponentRenderer.strokeOutline(
+                    CGPath(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2), transform: nil),
+                    isHover: isHover, theme: canvasTheme, in: ctx
+                )
+            }
+        }
+        let selected = selectedComponentIDs.map(Target.component)
+            + selectedTraceIDs.map(Target.trace) + selectedViaIDs.map(Target.via)
+        if let hovered, !selected.contains(hovered) {
+            outline(hovered, isHover: true)
+        }
+        selected.forEach { outline($0, isHover: false) }
+
+        if let marker {
+            let centre = world(marker)
+            let radius = 14 * ComponentRenderer.screenPoint
+            ComponentRenderer.strokeOutline(
+                CGPath(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2), transform: nil),
+                theme: canvasTheme, in: ctx
+            )
+        }
+    }
+
     private func drawRoute(_ canvasTheme: CanvasTheme, in ctx: CGContext) {
         guard var preview = route else { return }
         preview.extend(to: routeTarget(at: hover).point)
         for run in preview.runs {
-            stroke(run.points, width: 0.4, color: color(of: run.layer), in: ctx)
+            PCBRenderer.strokeTrack(run.points, widthMM: 0.4, color: PCBRenderer.copperColor(run.layer), in: ctx)
         }
         for via in preview.vias {
-            ring(world(via), radius: 5, color: PCBRenderer.color(0.82, 0.52, 0.27), in: ctx)
+            PCBRenderer.fillCircle(world(via), radius: 0.4 * Self.pointsPerMM, color: PCBRenderer.color(0.74, 0.74, 0.76), in: ctx)
         }
-        ring(world(preview.end), radius: 7, color: canvasTheme.selectionRing, in: ctx)
+        let centre = world(preview.end)
+        let radius = 6 * ComponentRenderer.screenPoint
+        ComponentRenderer.strokeOutline(
+            CGPath(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2), transform: nil),
+            theme: canvasTheme, in: ctx
+        )
     }
 
     // MARK: - Hit testing
@@ -424,7 +493,7 @@ public final class PCBCanvasNSView: NSView {
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
     public override func resetCursorRects() {
@@ -435,10 +504,24 @@ public final class PCBCanvasNSView: NSView {
     public override func mouseMoved(with event: NSEvent) {
         hover = millimetres(at: eventPoint(event))
         if route != nil { needsDisplay = true }
+        hovered = tool == .select && !isSpaceHeld ? target(at: hover) : nil
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        hovered = nil
+    }
+
+    /// What a click would pick.
+    private func target(at point: PCBPointMM) -> Target? {
+        if let pad = pad(at: point) { return .component(pad.componentID) }
+        if let via = via(at: point) { return .via(via.id) }
+        if let trace = trace(at: point) { return .trace(trace.id) }
+        return footprint(at: point).map { .component($0.componentID) }
     }
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        marker = nil
         let view = eventPoint(event)
         let point = millimetres(at: view)
         hover = point

@@ -1,3 +1,4 @@
+import CircuitCore
 import CircuitCanvas
 import Foundation
 import Testing

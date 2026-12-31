@@ -1,6 +1,16 @@
 import Foundation
 import CircuitCore
 
+/// One thing the board check found, and where to look.
+public struct PCBProblem: Identifiable, Hashable, Sendable {
+    public var severity: DiagnosticSeverity
+    public var message: String
+    public var componentID: UUID?
+    public var position: PCBPointMM?
+
+    public var id: String { message }
+}
+
 /// Design rule check for the PCB layout.
 public enum PCBDRCEngine {
     public static func check(
@@ -12,12 +22,29 @@ public enum PCBDRCEngine {
         minAnnularRingMM: Double = 0.13,
         minEdgeClearanceMM: Double = 0.2
     ) -> [SimulationDiagnostic] {
-        var found: [SimulationDiagnostic] = []
-        var reported: Set<UUID> = []
-        func add(_ severity: DiagnosticSeverity, _ message: String, _ componentID: UUID? = nil) {
-            let diagnostic = SimulationDiagnostic.make(severity, message, componentID)
-            if reported.insert(diagnostic.id).inserted {
-                found.append(diagnostic)
+        problems(
+            document: document, minClearanceMM: minClearanceMM, minTraceWidthMM: minTraceWidthMM,
+            catalog: catalog, minDrillMM: minDrillMM, minAnnularRingMM: minAnnularRingMM,
+            minEdgeClearanceMM: minEdgeClearanceMM
+        ).map { SimulationDiagnostic.make($0.severity, $0.message, $0.componentID) }
+    }
+
+    /// The same check with the place of each problem, so it can be shown on the board.
+    public static func problems(
+        document: CircuitDocument,
+        minClearanceMM: Double = 0.2,
+        minTraceWidthMM: Double = 0.2,
+        catalog: ComponentCatalog = .shared,
+        minDrillMM: Double = 0.3,
+        minAnnularRingMM: Double = 0.13,
+        minEdgeClearanceMM: Double = 0.2
+    ) -> [PCBProblem] {
+        var found: [PCBProblem] = []
+        var reported: Set<String> = []
+        func add(_ severity: DiagnosticSeverity, _ message: String, _ componentID: UUID? = nil, at position: PCBPointMM? = nil) {
+            if reported.insert(message).inserted {
+                let place = position ?? document.pcbFootprints.first { $0.componentID == componentID }?.positionMM
+                found.append(PCBProblem(severity: severity, message: message, componentID: componentID, position: place))
             }
         }
 
@@ -26,26 +53,26 @@ public enum PCBDRCEngine {
         let nets = PCBSyncEngine.logicalNets(document: document, catalog: catalog)
 
         for trace in traces where trace.widthMM < minTraceWidthMM - 1e-9 {
-            add(.error, "\(name(trace)) is \(millimetres(trace.widthMM)) wide, below the \(millimetres(minTraceWidthMM)) minimum.")
+            add(.error, "\(name(trace)) is \(millimetres(trace.widthMM)) wide, below the \(millimetres(minTraceWidthMM)) minimum.", at: trace.pointsMM.first)
         }
         for via in document.pcbVias {
             checkDrill(
                 "The via at (\(via.position.x), \(via.position.y))",
-                drill: via.drillMM, outer: via.outerDiameterMM, componentID: nil
+                drill: via.drillMM, outer: via.outerDiameterMM, componentID: nil, at: PCBPointMM(via.position)
             )
         }
         for pad in model.pads where pad.drillMM > 0 {
             checkDrill(
                 "\(pad.reference) pad \(pad.number)",
-                drill: pad.drillMM, outer: 2 * min(pad.halfWidthMM, pad.halfHeightMM), componentID: pad.componentID
+                drill: pad.drillMM, outer: 2 * min(pad.halfWidthMM, pad.halfHeightMM), componentID: pad.componentID, at: pad.center
             )
         }
-        func checkDrill(_ what: String, drill: Double, outer: Double, componentID: UUID?) {
+        func checkDrill(_ what: String, drill: Double, outer: Double, componentID: UUID?, at position: PCBPointMM) {
             if drill < minDrillMM - 1e-9 {
-                add(.error, "\(what) has a \(millimetres(drill)) drill, below the \(millimetres(minDrillMM)) minimum.", componentID)
+                add(.error, "\(what) has a \(millimetres(drill)) drill, below the \(millimetres(minDrillMM)) minimum.", componentID, at: position)
             }
             if (outer - drill) / 2 < minAnnularRingMM - 1e-9 {
-                add(.error, "\(what) has a \(millimetres(max((outer - drill) / 2, 0))) annular ring, below the \(millimetres(minAnnularRingMM)) minimum.", componentID)
+                add(.error, "\(what) has a \(millimetres(max((outer - drill) / 2, 0))) annular ring, below the \(millimetres(minAnnularRingMM)) minimum.", componentID, at: position)
             }
         }
 
@@ -76,7 +103,8 @@ public enum PCBDRCEngine {
             let joined = padNets[key] ?? []
             let names = joined.count > 1 ? joined : (joined.isEmpty ? traceNames[key] ?? [] : [])
             if names.count > 1 {
-                add(.error, "Copper shorts \(names.sorted().joined(separator: " and ")).")
+                let spot = items.indices.first { group[$0] == key && items[$0].kind == .trace }.map { items[$0].anchors[0] }
+                add(.error, "Copper shorts \(names.sorted().joined(separator: " and ")).", at: spot)
             }
         }
 
@@ -108,9 +136,9 @@ public enum PCBDRCEngine {
                 }
                 let gap = smallestGap(first.shapes, second.shapes)
                 if gap < 1e-9 {
-                    add(.error, "\(first.name) and \(second.name) on \(shared[0].rawValue) touch, a short below the \(millimetres(minClearanceMM)) clearance.", first.componentID ?? second.componentID)
+                    add(.error, "\(first.name) and \(second.name) on \(shared[0].rawValue) touch, a short below the \(millimetres(minClearanceMM)) clearance.", first.componentID ?? second.componentID, at: first.anchors.first)
                 } else if gap < minClearanceMM - 1e-9 {
-                    add(.error, "\(first.name) and \(second.name) on \(shared[0].rawValue) are \(millimetres(gap)) apart, below the \(millimetres(minClearanceMM)) clearance.", first.componentID ?? second.componentID)
+                    add(.error, "\(first.name) and \(second.name) on \(shared[0].rawValue) are \(millimetres(gap)) apart, below the \(millimetres(minClearanceMM)) clearance.", first.componentID ?? second.componentID, at: first.anchors.first)
                 }
             }
         }
@@ -119,13 +147,27 @@ public enum PCBDRCEngine {
             for item in items {
                 let gap = smallestGap(item.shapes, [hole.shape])
                 if gap < minClearanceMM - 1e-9 {
-                    add(.error, "\(item.name) is \(millimetres(max(gap, 0))) from a mounting hole, below the \(millimetres(minClearanceMM)) clearance.", item.componentID)
+                    add(.error, "\(item.name) is \(millimetres(max(gap, 0))) from a mounting hole, below the \(millimetres(minClearanceMM)) clearance.", item.componentID, at: hole.center)
                 }
             }
         }
 
+        let bounds = document.pcbFootprints.map { placement -> (PCBFootprintPlacement, Double, Double, Double, Double) in
+            let corners = placement.courtyard()
+            return (
+                placement, corners.map(\.x).min() ?? 0, corners.map(\.y).min() ?? 0,
+                corners.map(\.x).max() ?? 0, corners.map(\.y).max() ?? 0
+            )
+        }
+        for (index, a) in bounds.enumerated() {
+            for b in bounds.dropFirst(index + 1) where a.0.side == b.0.side
+                && a.1 < b.3 - 1e-6 && b.1 < a.3 - 1e-6 && a.2 < b.4 - 1e-6 && b.2 < a.4 - 1e-6 {
+                add(.warning, "\(a.0.reference) and \(b.0.reference) overlap.", a.0.componentID)
+            }
+        }
+
         guard !document.pcbBoards.isEmpty else {
-            appendUnrouted(document: document, catalog: catalog, add: add)
+            appendUnrouted(document: document, catalog: catalog) { add($0, $1, $2, at: $3) }
             return found
         }
 
@@ -133,10 +175,10 @@ public enum PCBDRCEngine {
             document.pcbBoards.contains { $0.contains(point) }
         }
         for via in document.pcbVias where !isOnBoard(via.position) {
-            add(.error, "A via at (\(via.position.x), \(via.position.y)) is outside every board outline.")
+            add(.error, "A via at (\(via.position.x), \(via.position.y)) is outside every board outline.", at: PCBPointMM(via.position))
         }
         for trace in traces where !trace.points.allSatisfy(isOnBoard) {
-            add(.error, "\(name(trace)) leaves the board outline.")
+            add(.error, "\(name(trace)) leaves the board outline.", at: trace.pointsMM.first)
         }
 
         // Board edge clearance for copper that is on a board at all.
@@ -144,9 +186,9 @@ public enum PCBDRCEngine {
             let inside = document.pcbBoards.map { edgeDistance(item.shapes, board: $0) }.max() ?? 0
             if inside < minEdgeClearanceMM - 1e-9 {
                 if inside < -1e-9 {
-                    add(.error, "\(item.name) crosses or lies outside the board edge.", item.componentID)
+                    add(.error, "\(item.name) crosses or lies outside the board edge.", item.componentID, at: item.anchors.first)
                 } else {
-                    add(.error, "\(item.name) is \(millimetres(max(inside, 0))) from the board edge, below the \(millimetres(minEdgeClearanceMM)) clearance.", item.componentID)
+                    add(.error, "\(item.name) is \(millimetres(max(inside, 0))) from the board edge, below the \(millimetres(minEdgeClearanceMM)) clearance.", item.componentID, at: item.anchors.first)
                 }
             }
         }
@@ -168,14 +210,14 @@ public enum PCBDRCEngine {
             }
         }
 
-        appendUnrouted(document: document, catalog: catalog, add: add)
+        appendUnrouted(document: document, catalog: catalog) { add($0, $1, $2, at: $3) }
         return found
     }
 
     private static func appendUnrouted(
         document: CircuitDocument,
         catalog: ComponentCatalog,
-        add: (DiagnosticSeverity, String, UUID?) -> Void
+        add: (DiagnosticSeverity, String, UUID?, PCBPointMM?) -> Void
     ) {
         var seen: Set<String> = []
         for wire in PCBSyncEngine.computeRatsnest(document: document, catalog: catalog) {
@@ -183,7 +225,7 @@ public enum PCBDRCEngine {
                 continue
             }
             let board = document.pcbBoards.first { $0.id == wire.boardID }?.label ?? "the layout"
-            add(.warning, "Unrouted on \(board): \(wire.from.reference) pin \(wire.from.pinLabel) to \(wire.to.reference) pin \(wire.to.pinLabel) has no copper path.", wire.to.componentID)
+            add(.warning, "Unrouted on \(board): \(wire.from.reference) pin \(wire.from.pinLabel) to \(wire.to.reference) pin \(wire.to.pinLabel) has no copper path.", wire.to.componentID, wire.to.positionMM)
         }
     }
 

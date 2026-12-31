@@ -176,7 +176,7 @@ public enum TemplateLibrary {
         let board = PCBBoardInstance(
             label: "PCB1",
             position: GridPoint(x: 2, y: 24),
-            size: GridSize(width: 20, height: 14),
+            size: GridSize(width: 19, height: 13),
             solderMask: .classicGreen
         )
         func point(_ x: Int, _ y: Int) -> GridPoint {
@@ -223,35 +223,41 @@ public enum TemplateLibrary {
             )
         }
         let footprints = [
-            footprint(v1, at: (2, 3), rotation: 90, nets: ["pos": vcc, "neg": gnd]),
-            footprint(u1, at: (8, 5), nets: ["gnd": gnd, "trig": timing, "out": output, "rst": vcc, "vcc": vcc, "dis": discharge, "thr": timing]),
-            footprint(r1, at: (14, 2), rotation: 90, nets: ["a": vcc, "b": discharge]),
-            footprint(r2, at: (16, 6), rotation: 90, nets: ["a": discharge, "b": timing]),
-            footprint(c1, at: (12, 11), nets: ["pos": timing, "neg": gnd]),
-            footprint(r3, at: (6, 9), rotation: 180, nets: ["a": output, "b": ledAnode]),
-            footprint(led, at: (3, 12), rotation: 180, nets: ["anode": ledAnode, "cathode": gnd])
+            footprint(v1, at: (9, 4), rotation: 180, nets: ["pos": vcc, "neg": gnd]),
+            footprint(u1, at: (8, 7), nets: ["gnd": gnd, "trig": timing, "out": output, "rst": vcc, "vcc": vcc, "dis": discharge, "thr": timing]),
+            footprint(r1, at: (14, 6), rotation: 90, nets: ["a": vcc, "b": discharge]),
+            footprint(r2, at: (16, 10), rotation: 270, nets: ["a": discharge, "b": timing]),
+            footprint(c1, at: (5, 8), rotation: 270, nets: ["pos": timing, "neg": gnd]),
+            footprint(r3, at: (3, 8), rotation: 270, nets: ["a": output, "b": ledAnode]),
+            footprint(led, at: (5, 3), nets: ["anode": ledAnode, "cathode": gnd])
         ].compactMap { $0 }
 
-        func trace(_ net: String, on layer: PCBCopperLayer = .frontCopper, width: Double = 0.4, _ points: [(Int, Int)]) -> PCBTrace {
-            PCBTrace(layer: layer, widthMM: width, points: points.map { point($0.0, $0.1) }, netName: net)
+        // Corners are in grid units from the board's corner; halves run between pads.
+        func trace(_ net: String, on layer: PCBCopperLayer = .frontCopper, _ corners: [(Double, Double)]) -> PCBTrace {
+            let origin = PCBPointMM(board.position)
+            let pitch = PCBGeometry.millimetresPerGridUnit
+            return PCBTrace(layer: layer, path: corners.map {
+                PCBPointMM(x: origin.x + $0.0 * pitch, y: origin.y + $0.1 * pitch)
+            }, netName: net)
         }
         let traces: [PCBTrace] = [
-            // 5 V: header to U1 VCC, R1 and RESET.
-            trace(vcc, width: 0.6, [(2, 3), (2, 2), (11, 2), (11, 5)]),
-            trace(vcc, width: 0.6, [(11, 2), (14, 2)]),
-            trace(vcc, width: 0.6, [(11, 5), (8, 8)]),
+            // 5 V: header to R1, U1 VCC and RESET.
+            trace(vcc, [(11, 7), (11.5, 6.5), (13.5, 6.5), (14, 6)]),
+            trace(vcc, on: .backCopper, [(9, 4), (10, 5), (10, 6), (11, 7)]),
+            trace(vcc, on: .backCopper, [(8, 10), (11, 7)]),
             // Timing network.
-            trace(discharge, [(11, 6), (14, 6), (16, 6)]),
-            trace(timing, [(11, 7), (12, 7), (12, 11)]),
-            trace(timing, [(16, 10), (13, 10), (12, 11)]),
-            trace(timing, on: .backCopper, [(8, 6), (10, 6), (11, 7)]),
+            trace(discharge, [(14, 10), (16, 10)]),
+            trace(discharge, [(11, 8), (11.5, 8.5), (13, 8.5), (14, 9.5), (14, 10)]),
+            trace(timing, [(8, 8), (5, 8)]),
+            trace(timing, [(8, 8), (10, 8), (11, 9)]),
+            trace(timing, on: .backCopper, [(11, 9), (11.5, 9), (13.5, 7), (15, 7), (16, 6)]),
             // Output to the LED.
-            trace(output, [(8, 7), (6, 9)]),
-            trace(ledAnode, [(2, 9), (3, 10), (3, 12)]),
-            // Ground returns on the bottom layer.
-            trace(gnd, on: .backCopper, width: 0.6, [(2, 4), (4, 4), (5, 5), (8, 5)]),
-            trace(gnd, on: .backCopper, width: 0.6, [(2, 4), (1, 5), (1, 11), (2, 12)]),
-            trace(gnd, on: .backCopper, width: 0.6, [(14, 11), (14, 12), (5, 12), (5, 5)])
+            trace(output, [(8, 9), (3.5, 9), (3, 8.5), (3, 8)]),
+            trace(ledAnode, [(3, 4), (4, 4), (5, 3)]),
+            // Ground.
+            trace(gnd, [(8, 4), (6.5, 4), (6, 3.5), (6, 3)]),
+            trace(gnd, [(7, 4), (5, 6), (5, 8 - 5 / 2.54)]),
+            trace(gnd, on: .backCopper, [(8, 4), (8, 7)])
         ]
 
         return CircuitDocument(

@@ -73,6 +73,8 @@ final class CanvasSplitView: NSSplitView, NSSplitViewDelegate {
 final class CanvasPaneView: FlippedView {
     let isSecondary: Bool
     let pcbBar = PCBOverlayBar()
+    let boardPanel = PCBBoardPanelView()
+    private let boardPanelGlass: any GlassSurface
     var onPickMode: ((CanvasViewMode) -> Void)?
     var onClose: (() -> Void)?
 
@@ -101,6 +103,7 @@ final class CanvasPaneView: FlippedView {
     init(isSecondary: Bool) {
         self.isSecondary = isSecondary
         bar = StudioTheme.glass(pcbBar)
+        boardPanelGlass = StudioTheme.glass(boardPanel)
         super.init(frame: .zero)
         if isSecondary {
             modePicker.onSelect = { [weak self] in self?.onPickMode?(CanvasViewMode.allCases[$0]) }
@@ -115,12 +118,27 @@ final class CanvasPaneView: FlippedView {
         }
         bar.isHidden = true
         addSubview(bar)
+        boardPanelGlass.isHidden = true
+        addSubview(boardPanelGlass)
+        boardPanel.onReveal = { [weak self] problem in
+            guard let position = problem.position else { return }
+            (self?.content as? PCBCanvasNSView)?.reveal(point: position, componentID: problem.componentID)
+        }
+    }
+
+    func showBoardPanel(_ content: PCBPanelContent?, document: CircuitDocument) {
+        let changed = content.map { boardPanel.show($0, document: document) } ?? false
+        if changed || boardPanelGlass.isHidden != (content == nil) {
+            boardPanelGlass.isHidden = content == nil
+            needsLayout = true
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func setMode(_ mode: CanvasViewMode) {
         modePicker.selectedSegment = CanvasViewMode.allCases.firstIndex(of: mode) ?? 0
+        if mode != .pcb { boardPanelGlass.isHidden = true }
         if bar.isHidden == (mode == .pcb) {
             bar.isHidden = mode != .pcb
             layoutContent()
@@ -154,7 +172,15 @@ final class CanvasPaneView: FlippedView {
             y += PaneHeaderView.height + 6
         }
         if !bar.isHidden {
+            pcbBar.fit(width: bounds.width - insets.left - insets.right - 16)
             place(bar, pcbBar.fittingSize)
+        }
+        if !boardPanelGlass.isHidden {
+            let width = min(PCBBoardPanelView.width, max(0, bounds.width - insets.left - insets.right - 16))
+            boardPanelGlass.frame = NSRect(x: bounds.width - insets.right - width - 8, y: y, width: width, height: 200)
+            boardPanelGlass.layoutSubtreeIfNeeded()
+            let room = max(0, bounds.height - y - insets.bottom - 64)
+            boardPanelGlass.frame.size.height = min(boardPanel.idealHeight, room, 420)
         }
         if let board = content as? PCBCanvasNSView {
             board.leftSidebarInset = insets.left
@@ -170,39 +196,119 @@ final class CanvasPaneView: FlippedView {
     }
 }
 
-/// Layer, routing progress and the way to sync, check, export and preview the board.
+enum PCBBarAction: CaseIterable {
+    case autoRoute, updateFromCircuit, check, export, preview, arrange, fit
+
+    var title: String {
+        switch self {
+        case .autoRoute: return "Auto-Route"
+        case .updateFromCircuit: return "Update from Circuit"
+        case .check: return "Check Board"
+        case .export: return "Export for Manufacturing…"
+        case .preview: return "3D"
+        case .arrange: return "Arrange Parts"
+        case .fit: return "Fit Board to Parts"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .autoRoute: return "point.topleft.down.to.point.bottomright.curvepath"
+        case .updateFromCircuit: return "arrow.triangle.2.circlepath"
+        case .check: return "checkmark.circle"
+        case .export: return "square.and.arrow.up"
+        case .preview: return "cube"
+        case .arrange: return "square.grid.2x2"
+        case .fit: return "arrow.down.right.and.arrow.up.left"
+        }
+    }
+}
+
+/// Layer, what is left to route, and the board actions.
 final class PCBOverlayBar: NSView {
     var onPickLayer: ((PCBCopperLayer) -> Void)?
-    var onSync: (() -> Void)?
-    var onPreview: (() -> Void)?
+    var onAction: ((PCBBarAction) -> Void)?
 
     private let layerPicker = GlassSegmentedControl([.init("Top"), .init("Bottom")], controlSize: .small)
     private let status = UI.label("", size: 11, color: .secondaryLabelColor, digits: true)
+    private var buttons: [PCBBarAction: ActionButton] = [:]
+    private let more = NSPopUpButton(frame: .zero, pullsDown: true)
+    private var isRouting = false
+    private var isCompact = false
 
     init() {
         super.init(frame: .zero)
         layerPicker.onSelect = { [weak self] in self?.onPickLayer?($0 == 0 ? .frontCopper : .backCopper) }
         layerPicker.toolTip = "Copper layer (/). Switching while routing drops a via."
-        let sync = ActionButton("Sync / DRC / Gerber…", symbol: "arrow.triangle.2.circlepath") { [weak self] in self?.onSync?() }
-        sync.controlSize = .small
-        let preview = ActionButton("3D", symbol: "cube") { [weak self] in self?.onPreview?() }
-        preview.controlSize = .small
-        preview.toolTip = "3D PCB Preview"
+
+        let shown: [PCBBarAction] = [.autoRoute, .updateFromCircuit, .check, .export, .preview]
+        for action in shown {
+            let button = ActionButton(action.title, symbol: action.symbol) { [weak self] in self?.onAction?(action) }
+            button.controlSize = .small
+            button.toolTip = action == .preview ? "3D Preview" : action.title
+            button.setAccessibilityLabel(action.title)
+            buttons[action] = button
+        }
+
+        more.controlSize = .small
+        more.bezelStyle = .push
+        more.addItem(withTitle: "")
+        more.item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "More board actions")
+        for (tag, action) in PCBBarAction.allCases.enumerated() where action == .arrange || action == .fit {
+            more.addItem(withTitle: action.title)
+            more.lastItem?.tag = tag
+        }
+        more.target = self
+        more.action = #selector(pickMore)
+
         UI.pin(
-            UI.stack([layerPicker, status, sync, preview], spacing: 8, insets: NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)),
+            UI.stack(
+                [layerPicker, status] + shown.compactMap { buttons[$0] } + [more],
+                spacing: 8, insets: NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+            ),
             to: self
         )
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func update(layer: PCBCopperLayer, openConnections: Int, completion: Double) {
+    @objc private func pickMore() {
+        guard let tag = more.selectedItem?.tag, PCBBarAction.allCases.indices.contains(tag) else { return }
+        onAction?(PCBBarAction.allCases[tag])
+    }
+
+    private func relabel() {
+        for (action, button) in buttons {
+            let title = action == .autoRoute && isRouting ? "Cancel Routing" : action.title
+            button.title = isCompact ? "" : title
+            button.imagePosition = isCompact ? .imageOnly : .imageLeading
+            button.toolTip = action == .preview ? "3D Preview" : title
+            button.setAccessibilityLabel(title)
+        }
+        buttons[.autoRoute]?.image = NSImage(
+            systemSymbolName: isRouting ? "stop.circle" : PCBBarAction.autoRoute.symbol, accessibilityDescription: nil
+        )
+    }
+
+    /// Drops the titles when `width` cannot hold them.
+    func fit(width: CGFloat) {
+        if isCompact {
+            isCompact = false
+            relabel()
+        }
+        if fittingSize.width > width {
+            isCompact = true
+            relabel()
+        }
+    }
+
+    func update(layer: PCBCopperLayer, openConnections: Int, isRouting: Bool) {
         layerPicker.selectedSegment = layer == .frontCopper ? 0 : 1
-        let text = openConnections == 0
-            ? "All routed"
-            : String(format: "%.0f%% routed · %d airwire%@", completion, openConnections, openConnections == 1 ? "" : "s")
-        if status.stringValue != text {
+        let text = isRouting ? "Routing…" : openConnections == 0 ? "All routed" : "\(openConnections) to route"
+        if status.stringValue != text || self.isRouting != isRouting {
             status.stringValue = text
+            self.isRouting = isRouting
+            relabel()
             superview?.superview?.needsLayout = true
         }
     }

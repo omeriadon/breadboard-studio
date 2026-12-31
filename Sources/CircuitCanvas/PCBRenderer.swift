@@ -31,7 +31,8 @@ public enum PCBRenderer {
         for via in document.pcbVias {
             drawVia(via, in: ctx)
         }
-        drawSilkscreen(document, in: ctx)
+        let model = PCBCopperModel(document: document)
+        drawSilkscreen(model, labels: PCBSilkscreen.labels(boards: document.pcbBoards, model: model), boards: document.pcbBoards, in: ctx)
     }
 
     /// World-space rectangle covering the PCB layout, or `.null` when there is none.
@@ -85,15 +86,16 @@ public enum PCBRenderer {
         mask == .arcticWhite ? color(0.12, 0.13, 0.15, 0.9) : color(0.96, 0.96, 0.94, 0.9)
     }
 
+    static func copperColor(_ layer: PCBCopperLayer) -> CGColor {
+        layer == .frontCopper ? color(0.85, 0.30, 0.25) : color(0.27, 0.51, 0.93)
+    }
+
     static func drawBoard(_ board: PCBBoardInstance, in ctx: CGContext) {
         let body = rect(of: board)
-        let path = CGPath(roundedRect: body, cornerWidth: 8, cornerHeight: 8, transform: nil)
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 10, color: color(0, 0, 0, 0.3))
+        let path = CGPath(roundedRect: body, cornerWidth: 6, cornerHeight: 6, transform: nil)
         ctx.addPath(path)
         ctx.setFillColor(maskColor(board.solderMask))
         ctx.fillPath()
-        ctx.restoreGState()
 
         if board.hasGroundPlane {
             ctx.saveGState()
@@ -111,71 +113,99 @@ public enum PCBRenderer {
             ctx.restoreGState()
         }
 
-        // Bevel: a light edge outside a dark one.
         ctx.addPath(path)
-        ctx.setStrokeColor(color(1, 1, 1, 0.28))
-        ctx.setLineWidth(1.5)
-        ctx.strokePath()
-        ctx.addPath(CGPath(roundedRect: body.insetBy(dx: 2, dy: 2), cornerWidth: 6, cornerHeight: 6, transform: nil))
-        ctx.setStrokeColor(color(0, 0, 0, 0.35))
+        ctx.setStrokeColor(color(0.5, 0.52, 0.55, 0.6))
         ctx.setLineWidth(1)
         ctx.strokePath()
 
         for hole in board.mountingHolePositions {
             let centre = hole.toCanvasPoint()
-            fillCircle(centre, radius: 11, color: color(0.86, 0.72, 0.32), in: ctx)
-            fillCircle(centre, radius: CGFloat(PCBGeometry.mountingHoleDrillMM / 2) * pointsPerMillimetre * 0.55, color: color(0.05, 0.05, 0.06), in: ctx)
+            let drill = CGFloat(PCBGeometry.mountingHoleDrillMM / 2) * pointsPerMillimetre
+            fillCircle(centre, radius: drill + 3, color: color(0.80, 0.68, 0.34), in: ctx)
+            fillCircle(centre, radius: drill, color: color(0.05, 0.05, 0.06), in: ctx)
         }
 
         ComponentRenderer.drawText(
             board.label,
             at: CGPoint(x: body.midX, y: body.minY - 10),
-            font: ComponentRenderer.cachedSystemFont(size: 10, weight: .semibold),
+            font: ComponentRenderer.cachedMonospacedFont(size: 10, weight: .semibold),
             color: color(0.55, 0.57, 0.62),
             in: ctx
         )
     }
 
     static func drawTrace(_ trace: PCBTrace, in ctx: CGContext) {
-        guard let first = trace.points.first else {
-            return
+        strokeTrack(trace.pointsMM, widthMM: trace.widthMM, color: copperColor(trace.layer), in: ctx)
+    }
+
+    static func trackPath(_ points: [PCBPointMM]) -> CGPath {
+        let path = CGMutablePath()
+        let canvas = points.map { CGPoint(x: CGFloat($0.x) * pointsPerMillimetre, y: CGFloat($0.y) * pointsPerMillimetre) }
+        guard let first = canvas.first else { return path }
+        path.move(to: first)
+        for point in canvas.count == 1 ? canvas : Array(canvas.dropFirst()) {
+            path.addLine(to: point)
         }
+        return path
+    }
+
+    static func strokeTrack(_ points: [PCBPointMM], widthMM: Double, color: CGColor, in ctx: CGContext) {
         ctx.saveGState()
-        ctx.setStrokeColor(trace.layer == .frontCopper ? color(0.85, 0.27, 0.23, 0.95) : color(0.23, 0.47, 0.91, 0.95))
-        ctx.setLineWidth(max(2, CGFloat(trace.widthMM) * pointsPerMillimetre))
+        ctx.setStrokeColor(color)
+        ctx.setLineWidth(max(1.5, CGFloat(widthMM) * pointsPerMillimetre))
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
-        ctx.move(to: first.toCanvasPoint())
-        for point in trace.points.dropFirst() {
-            ctx.addLine(to: point.toCanvasPoint())
-        }
-        if trace.points.count == 1 {
-            ctx.addLine(to: first.toCanvasPoint())
-        }
+        ctx.addPath(trackPath(points))
         ctx.strokePath()
         ctx.restoreGState()
     }
 
     static func drawVia(_ via: PCBVia, in ctx: CGContext) {
         let centre = via.position.toCanvasPoint()
-        fillCircle(centre, radius: max(4, CGFloat(via.outerDiameterMM / 2) * pointsPerMillimetre), color: color(0.82, 0.52, 0.27), in: ctx)
-        fillCircle(centre, radius: max(2, CGFloat(via.drillMM / 2) * pointsPerMillimetre), color: color(0.05, 0.05, 0.06), in: ctx)
+        fillCircle(centre, radius: max(3, CGFloat(via.outerDiameterMM / 2) * pointsPerMillimetre), color: color(0.74, 0.74, 0.76), in: ctx)
+        fillCircle(centre, radius: max(1.5, CGFloat(via.drillMM / 2) * pointsPerMillimetre), color: color(0.05, 0.05, 0.06), in: ctx)
     }
 
-    private static func drawSilkscreen(_ document: CircuitDocument, in ctx: CGContext) {
-        for component in document.components where component.typeID != "ground" {
-            guard let descriptor = document.descriptor(for: component.typeID) else {
-                continue
-            }
-            let positions = descriptor.pins.map { component.worldPosition(for: $0) }
-            guard let board = document.pcbBoards.first(where: { board in positions.allSatisfy { board.contains($0) } }) else {
-                continue
-            }
-            let outline = ComponentRenderer.componentWorldBounds(component: component, descriptor: descriptor).insetBy(dx: -3, dy: -3)
-            ctx.setStrokeColor(silkscreenColor(on: board.solderMask))
-            ctx.setLineWidth(1.2)
-            ctx.stroke(outline)
+    /// Part outlines and reference designators.
+    static func drawSilkscreen(_ model: PCBCopperModel, labels: [PCBSilkLabel], boards: [PCBBoardInstance], in ctx: CGContext) {
+        let ink = silkscreenColor(on: boards.first?.solderMask ?? .classicGreen)
+        for marking in model.markings {
+            drawOutline(marking, color: ink, in: ctx)
         }
+        for label in labels {
+            drawLabel(label, color: ink, in: ctx)
+        }
+    }
+
+    static func drawOutline(_ marking: PCBPartMarking, color: CGColor, in ctx: CGContext) {
+        ctx.saveGState()
+        ctx.setStrokeColor(color)
+        ctx.setLineWidth(CGFloat(PCBSilkscreen.lineWidthMM) * pointsPerMillimetre)
+        ctx.setLineCap(.square)
+        ctx.addPath(trackPath(marking.outline))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    static func drawLabel(_ label: PCBSilkLabel, color: CGColor, in ctx: CGContext) {
+        // SF Mono's capitals are 0.705 em tall and each character advances 0.6 em.
+        let size = CGFloat(PCBSilkscreen.advanceMM / 0.6) * pointsPerMillimetre
+        let centre = CGPoint(
+            x: CGFloat(label.center.x) * pointsPerMillimetre,
+            y: CGFloat(label.center.y) * pointsPerMillimetre
+        )
+        ctx.saveGState()
+        if label.isVertical {
+            ctx.translateBy(x: centre.x, y: centre.y)
+            ctx.rotate(by: -.pi / 2)
+            ctx.translateBy(x: -centre.x, y: -centre.y)
+        }
+        ComponentRenderer.drawText(
+            label.text, at: centre,
+            font: ComponentRenderer.cachedMonospacedFont(size: size, weight: .medium),
+            color: color, in: ctx
+        )
+        ctx.restoreGState()
     }
 
     static func fillCircle(_ centre: CGPoint, radius: CGFloat, color: CGColor, in ctx: CGContext) {
