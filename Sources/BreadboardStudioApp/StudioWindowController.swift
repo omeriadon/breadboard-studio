@@ -109,8 +109,13 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let tabGlass: any GlassSurface
     private let inspectorGlass: SidebarContainerView
     private let statusGlass: any GlassSurface
-    private let drawerGlass: any GlassSurface
-    private let meterGlass: any GlassSurface
+    let instrumentsPane: DockablePane
+    let meterPane: DockablePane
+    /// The split view's second pane, minimised to a bar.
+    private var isSplitMinimised = false
+    private let splitHeader = PaneHeaderView(title: "Split View", symbol: "rectangle.split.2x1")
+    private let splitBar: any GlassSurface
+    private var isMainClosed = false
     private let toastGlass: any GlassSurface
     private var leftHandle: ResizeHandleView!
     private var rightHandle: ResizeHandleView!
@@ -135,14 +140,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let inset: CGFloat = 10
     private let sidebarInset: CGFloat = 6
     private let playbackGap: CGFloat = 6
-    private let drawerHeight: CGFloat = 250
-    /// How much of the canvas the open drawer and the gap above it cover.
-    private var drawerInset: CGFloat { viewModel.showOscilloscopeDrawer ? drawerHeight + 8 : 0 }
+    private static let instrumentsHeight: CGFloat = 270
+    /// How much of the canvas the pane docked along the bottom, and the gap above it, cover.
+    private var drawerInset: CGFloat = 0
 
     private enum SheetKind { case templates, createIC, engineering, customBreadboard }
 
     /// - Parameter liveSync: replaces the Bonjour sessions, e.g. in tests.
-    init(viewModel: StudioViewModel, liveSync: LiveSyncManager? = nil, showSettings: @escaping () -> Void) {
+    init(viewModel: StudioViewModel, liveSync: LiveSyncManager? = nil, paneDefaults: UserDefaults = .standard,
+         showSettings: @escaping () -> Void) {
         let first = DocumentTab(viewModel: viewModel)
         tabs = [first]
         tab = first
@@ -161,12 +167,27 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             ("slider.horizontal.3", "Properties", inspector),
             ("sparkles", "AI Assistant", nil),
         ])
-        tabGlass = StudioTheme.glass(tabBar, radius: 10, interactive: false)
+        tabGlass = StudioTheme.glass(tabBar, interactive: false)
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         tuningPill = LiveTuningPillView(viewModel: viewModel)
-        statusGlass = StudioTheme.glass(statusBar, radius: StudioTheme.cardRadius)
-        drawerGlass = StudioTheme.glass(FlippedView())
-        meterGlass = StudioTheme.glass(FlippedView())
+        statusGlass = StudioTheme.glass(statusBar)
+        var closeInstruments: () -> Void = {}
+        var closeMeter: () -> Void = {}
+        instrumentsPane = DockablePane(
+            id: "instruments", title: "Instruments", symbol: StudioTheme.oscilloscopeSymbol,
+            initialPosition: PanePosition(x: 0.5, y: 1),
+            metrics: .init(size: { CGSize(width: 680, height: Self.instrumentsHeight) }, spansBottom: true,
+                           isResizable: true, minimumSize: CGSize(width: 600, height: 230)),
+            defaults: paneDefaults, onClose: { closeInstruments() }
+        )
+        var meterHeight: () -> CGFloat = { 300 }
+        meterPane = DockablePane(
+            id: "multimeter", title: "Multimeter", symbol: StudioTheme.multimeterSymbol,
+            initialPosition: PanePosition(x: 0, y: 1),
+            metrics: .init(size: { CGSize(width: 290, height: meterHeight()) }),
+            defaults: paneDefaults, onClose: { closeMeter() }
+        )
+        splitBar = StudioTheme.glass(splitHeader)
 
         let toast = UI.stack([toastIcon, toastLabel], spacing: 7, insets: NSEdgeInsets(top: 7, left: 12, bottom: 7, right: 12))
         toastGlass = StudioTheme.glass(toast, radius: StudioTheme.cardRadius, interactive: false)
@@ -179,6 +200,26 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         super.init(window: window)
+
+        closeInstruments = { [weak self] in self?.activeViewModel.showOscilloscopeDrawer = false }
+        closeMeter = { [weak self] in self?.activeViewModel.setMultimeterVisible(false) }
+        meterHeight = { [weak self] in
+            PaneHeaderView.height + 1 + (self?.meter?.fittingSize.height ?? 300)
+        }
+        for pane in [instrumentsPane, meterPane] {
+            pane.mainWindow = { [weak self] in
+                guard let self, !isMainClosed, let window = self.window, window.isVisible else { return nil }
+                return window
+            }
+            pane.dockArea = { [weak self] in self?.paneArea ?? .zero }
+            pane.onChange = { [weak self] in
+                guard let self else { return }
+                updateOcclusion()
+                root.needsLayout = true
+            }
+        }
+        splitHeader.isMinimised = true
+        splitHeader.onRestore = { [weak self] in self?.setSplitMinimised(false) }
 
         window.delegate = self
         window.minSize = NSSize(width: 1100, height: 700)
@@ -236,7 +277,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         primaryPane.content = canvas
         canvasSplit.addArrangedSubview(primaryPane)
 
-        for view in [canvasSplit, toolbarHaze, tabGlass, statusGlass, drawerGlass, meterGlass, tuningPill, toolRail, issuePill, toastGlass,
+        for view in [canvasSplit, toolbarHaze, tabGlass, statusGlass, tuningPill, toolRail,
+                     instrumentsPane.surface, meterPane.surface, splitBar, issuePill, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
@@ -509,15 +551,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         statusBar = StatusBarPanelView(viewModel: viewModel)
         // Hidden while emptied, so the outgoing meter drops its event monitor and the next
         // one is unhidden (and installs its own) on the following refresh.
-        drawerGlass.isHidden = true
-        meterGlass.isHidden = true
+        instrumentsPane.isShown = false
+        meterPane.isShown = false
         drawer = nil
         meter = nil
         libraryGlass.setPage(library, at: 0)
         inspectorGlass.setPage(inspector, at: 0)
         statusGlass.contentView = statusBar
-        drawerGlass.contentView = FlippedView()
-        meterGlass.contentView = FlippedView()
+        instrumentsPane.setContent(nil)
+        meterPane.setContent(nil)
         playbackPill.removeFromSuperview()
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         installPlaybackPill()
@@ -620,18 +662,22 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         )
     }
 
-    /// Makes the drawer and meter the first time they are asked for. Call while their glass is
-    /// still hidden, so unhiding it reaches them.
+    /// Makes the instruments and meter the first time they are asked for. Call while their panes are
+    /// still hidden, so unhiding them reaches them.
     private func makeShownPanels() {
         if viewModel.showOscilloscopeDrawer, drawer == nil {
             let view = OscilloscopeDrawerPanelView(viewModel: viewModel)
             drawer = view
-            drawerGlass.contentView = view
+            instrumentsPane.setContent(view, accessories: view.headerControls)
         }
         if viewModel.showMultimeter, meter == nil {
             let view = MultimeterHUDPanelView(viewModel: viewModel)
             meter = view
-            meterGlass.contentView = view
+            meterPane.setContent(view)
+            view.onSizeChange = { [weak self] in
+                self?.meterPane.resizeWindow()
+                self?.root.needsLayout = true
+            }
         }
     }
 
@@ -693,9 +739,51 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// How far the tab bar reaches below the toolbar; nothing while it is hidden.
     private var tabBarExtent: CGFloat { showsTabBar ? sidebarInset + DocumentTabBarView.height : 0 }
 
+    /// The room between the sidebars, toolbar and status bar that docked panes share.
+    private var paneArea: CGRect {
+        let top = root.safeAreaInsets.top + tabBarExtent + inset
+        let left = viewModel.showLeftSidebar ? sidebarInset + CGFloat(settings.leftSidebarWidth) + inset : inset
+        let right = viewModel.showRightSidebar ? sidebarInset + CGFloat(settings.rightSidebarWidth) + inset : inset
+        return CGRect(x: left, y: top, width: max(0, root.bounds.width - left - right),
+                      height: max(0, root.bounds.height - inset - 38 - top))
+    }
+
+    /// Places the panes docked in this window and returns their frames.
+    private func layoutDockedPanes(in area: CGRect) -> [CGRect] {
+        // The full-width pane first: the others stay above it.
+        var rest = area
+        rest.size.height = max(0, rest.height - drawerInset)
+        var frames: [CGRect] = []
+        for pane in [instrumentsPane, meterPane] {
+            pane.resizeWindow()
+            guard pane.isShown, !pane.isFloating else { continue }
+            var frame = pane.dockedFrame(in: pane.bottomCoverage(in: area) > 0 ? area : rest)
+            // Two bars, or a bar and a pane, sent to the same edge stack up.
+            if pane.isMinimised, let other = frames.first(where: { $0.intersects(frame) }) {
+                frame.origin.y = max(area.minY, other.minY - frame.height - 6)
+            }
+            pane.surface.frame = frame
+            frames.append(frame)
+        }
+        splitBar.isHidden = !(viewModel.isSplitView && isSplitMinimised)
+        if !splitBar.isHidden {
+            let size = splitHeader.fittingSize
+            var frame = CGRect(x: rest.maxX - size.width, y: rest.maxY - PaneHeaderView.height,
+                               width: size.width, height: PaneHeaderView.height)
+            while let other = frames.first(where: { $0.intersects(frame) }), other.minY - frame.height - 6 >= area.minY {
+                frame.origin.y = other.minY - frame.height - 6
+            }
+            splitBar.frame = frame
+            frames.append(frame)
+        }
+        return frames
+    }
+
     private func layoutPanels() {
         let bounds = root.bounds
         let top = root.safeAreaInsets.top + tabBarExtent + inset
+        let coverage = instrumentsPane.bottomCoverage(in: paneArea)
+        drawerInset = coverage > 0 ? coverage + 8 : 0
         let leftWidth = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) : 0
         let rightWidth = viewModel.showRightSidebar ? CGFloat(settings.rightSidebarWidth) : 0
         let edge = sidebarInset
@@ -720,10 +808,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         var bottom = bounds.height - inset
         statusGlass.frame = NSRect(x: minX, y: bottom - 30, width: width, height: 30)
         bottom -= 38
-        if viewModel.showOscilloscopeDrawer {
-            drawerGlass.frame = NSRect(x: minX, y: bottom - drawerHeight, width: width, height: drawerHeight)
-            bottom -= drawerInset
-        }
+        let visibleTop = root.safeAreaInsets.top + tabBarExtent
+        let area = CGRect(x: minX, y: top, width: width, height: max(0, bottom - top))
+        let docked = layoutDockedPanes(in: area)
+        bottom -= drawerInset
         if !tuningPill.isHidden {
             let pillSize = tuningPill.fittingSize
             let pillWidth = min(max(pillSize.width, 320), max(0, width - 16))
@@ -731,28 +819,31 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             let pillY = (bottom - LiveTuningPillView.height).rounded()
             tuningPill.frame = NSRect(x: pillX, y: pillY, width: pillWidth, height: LiveTuningPillView.height)
         }
-        if viewModel.showMultimeter {
-            let size = meter?.fittingSize ?? .zero
-            let meterHeight = min(size.height, max(0, bottom - top))
-            meterGlass.frame = NSRect(x: minX, y: bottom - meterHeight, width: 290, height: meterHeight)
-        }
-        // The tool rail is centred between the toolbar and the status bar (or the open drawer),
-        // and only moves up if the multimeter would otherwise sit under it.
+        // The tool rail is centred between the toolbar and whatever runs along the bottom, and only
+        // moves if a docked pane would otherwise sit under it.
         let rail = ToolRailView.size
-        let visibleTop = root.safeAreaInsets.top + tabBarExtent
-        let visibleBottom = viewModel.showOscilloscopeDrawer ? drawerGlass.frame.minY : statusGlass.frame.minY
-        var railY = ((visibleTop + visibleBottom - rail.height) / 2).rounded()
-        if viewModel.showMultimeter {
-            railY = max(top, min(railY, meterGlass.frame.minY - 8 - rail.height))
+        let visibleBottom = statusGlass.frame.minY - drawerInset
+        var railFrame = NSRect(origin: NSPoint(x: (leftWidth > 0 ? leftWidth + 10 : 0) + 10,
+                                               y: ((visibleTop + visibleBottom - rail.height) / 2).rounded()), size: rail)
+        if let covering = docked.first(where: { $0.intersects(railFrame.insetBy(dx: -8, dy: -8)) }) {
+            if covering.minY - 8 - rail.height >= top {
+                railFrame.origin.y = covering.minY - 8 - rail.height
+            } else if covering.maxY + 8 + rail.height <= visibleBottom {
+                railFrame.origin.y = covering.maxY + 8
+            }
         }
-        toolRail.frame = NSRect(origin: NSPoint(x: (leftWidth > 0 ? leftWidth + 10 : 0) + 10, y: railY), size: rail)
+        toolRail.frame = railFrame
 
         let toastSize = toastGlass.contentView?.fittingSize ?? .zero
         let toastWidth = min(toastSize.width, width)
         // Clear of the playback pill, which hangs `playbackGap` below the tab strip.
-        let toastY = isPlaybackShown
+        var toastY = isPlaybackShown
             ? visibleTop + playbackGap + SimulationPlaybackPillView.height + 14
             : top
+        // Below the split view's top bar rather than across it.
+        if viewModel.isSplitView, !isSplitMinimised {
+            toastY = max(toastY, secondaryPane.headerBottom + 6)
+        }
         toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height)
         palette?.frame = bounds
         cheatSheet?.view.frame = bounds
@@ -773,7 +864,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let paneSize = primaryPane.frame.size
         viewModel.canvasSize = paneSize
         viewModel.unobstructedCanvasSize = CGSize(
-            width: paneSize.width - leftWidth - (viewModel.isSplitView ? 0 : rightWidth) - inset * 4,
+            width: paneSize.width - leftWidth - (viewModel.isSplitView && !isSplitMinimised ? 0 : rightWidth) - inset * 4,
             height: bounds.height - top - drawerInset - 60
         )
     }
@@ -807,8 +898,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         inspectorGlass.isHidden = !viewModel.showRightSidebar
         rightHandle.isHidden = !viewModel.showRightSidebar
         makeShownPanels()
-        drawerGlass.isHidden = !viewModel.showOscilloscopeDrawer
-        meterGlass.isHidden = !viewModel.showMultimeter
+        instrumentsPane.isShown = viewModel.showOscilloscopeDrawer
+        meterPane.isShown = viewModel.showMultimeter
+        if !viewModel.isSplitView { isSplitMinimised = false }
         toastGlass.isHidden = viewModel.statusToast == nil
         toastLabel.stringValue = viewModel.statusToast ?? ""
         toastIcon.contentTintColor = settings.accentColor
@@ -821,6 +913,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         statusBar.update()
         if viewModel.showOscilloscopeDrawer { drawer?.update() }
         meter?.update()
+        // Here as well as in layout, which a hidden or minimised main window skips.
+        meterPane.resizeWindow()
 
         syncPlaybackPill()
         issuePill.update(viewModel.snapshot.diagnostics)
@@ -939,12 +1033,34 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         viewModel.syncFileLocation()
+        setMainClosed(false)
+    }
+
+    func windowDidBecomeMain(_ notification: Notification) {
+        setMainClosed(false)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        setMainClosed(true)
+    }
+
+    /// Torn-off panes go with the main window, and come back with it.
+    private func setMainClosed(_ closed: Bool) {
+        isMainClosed = closed
+        instrumentsPane.isSuspended = closed
+        meterPane.isSuspended = closed
+    }
+
+    /// The simulation only idles when nothing that shows it is on screen.
+    private func updateOcclusion() {
+        let occluded = isWindowOccluded && !instrumentsPane.isFloatingVisible && !meterPane.isFloatingVisible
+        if viewModel.isWindowOccluded != occluded { viewModel.isWindowOccluded = occluded }
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard let window else { return }
         isWindowOccluded = !window.occlusionState.contains(.visible)
-        viewModel.isWindowOccluded = isWindowOccluded
+        updateOcclusion()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -982,12 +1098,14 @@ extension StudioWindowController {
             guard let self else { return proposed }
             let span = unobstructedSpan()
             guard span.width > 0 else { return proposed }
-            splitFraction = min(0.8, max(0.2, (proposed - span.minX) / span.width))
+            let half = canvasSplit.dividerThickness / 2
+            splitFraction = min(0.8, max(0.2, (proposed + half - span.minX) / span.width))
             root.needsLayout = true
-            return (span.minX + span.width * splitFraction).rounded()
+            return (span.minX + span.width * splitFraction - half).rounded()
         }
         secondaryPane.onPickMode = { [weak self] mode in self?.activeViewModel.setSecondaryViewMode(mode) }
         secondaryPane.onClose = { [weak self] in self?.activeViewModel.toggleSplitView() }
+        secondaryPane.onMinimise = { [weak self] in self?.setSplitMinimised(true) }
         for pane in [primaryPane, secondaryPane] {
             pane.pcbBar.onPickLayer = { [weak self] layer in self?.activeViewModel.pcbRouteLayer = layer }
             pane.pcbBar.onSync = { [weak self] in
@@ -1001,6 +1119,14 @@ extension StudioWindowController {
         }
     }
 
+    func setSplitMinimised(_ minimised: Bool) {
+        isSplitMinimised = minimised
+        secondaryPane.isHidden = minimised
+        // Commands follow the focused pane, which must be one on screen.
+        if minimised { window?.makeFirstResponder(primaryContent) }
+        refresh()
+    }
+
     /// The part of the window between the sidebars.
     private func unobstructedSpan() -> (minX: CGFloat, width: CGFloat) {
         let left = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) + 10 : 0
@@ -1009,7 +1135,7 @@ extension StudioWindowController {
     }
 
     private func layoutCanvases(leftInset: CGFloat, rightInset: CGFloat) {
-        let split = viewModel.isSplitView
+        let split = viewModel.isSplitView && !isSplitMinimised
         // Clear of the playback and issue pills, which float at the same height.
         let pills = isPlaybackShown || !issuePill.isHidden
         let top = root.safeAreaInsets.top + tabBarExtent + 6 + (split && pills ? 40 : 0)
@@ -1019,9 +1145,10 @@ extension StudioWindowController {
         secondaryPane.setInsets(left: 0, right: rightInset, top: top, bottom: drawerInset)
         if split {
             let span = unobstructedSpan()
-            canvasSplit.place(divider: (span.minX + span.width * splitFraction).rounded())
+            canvasSplit.place(divider: (span.minX + span.width * splitFraction - canvasSplit.dividerThickness / 2).rounded())
         } else {
             primaryPane.frame = canvasSplit.bounds
+            canvasSplit.needsDisplay = true
         }
         primaryPane.layoutContent()
         if split { secondaryPane.layoutContent() }
@@ -1029,6 +1156,7 @@ extension StudioWindowController {
 
     private func syncCanvas() {
         let isSplit = viewModel.isSplitView
+        secondaryPane.isHidden = isSplitMinimised
         if isSplit, secondaryPane.superview == nil {
             secondaryPane.frame = NSRect(x: root.bounds.midX, y: 0, width: root.bounds.midX, height: root.bounds.height)
             canvasSplit.addArrangedSubview(secondaryPane)
@@ -1037,7 +1165,7 @@ extension StudioWindowController {
             secondaryPane.removeFromSuperview()
             canvasSplit.adjustSubviews()
         }
-        let highlight = viewModel.crossProbeHighlight()
+        let highlight = isSplitMinimised ? nil : viewModel.crossProbeHighlight()
         sync(primaryPane, mode: viewModel.viewMode, highlight: highlight)
         if isSplit { sync(secondaryPane, mode: viewModel.secondaryViewMode, highlight: highlight) }
         viewModel.canvasController.pcbView = viewModel.viewMode == .pcb ? tab.pcbCanvas : nil
@@ -1046,7 +1174,7 @@ extension StudioWindowController {
 
     /// Refits when a pane appears, goes, or changes drawing, once it has its new size.
     private func refitPanesIfRearranged() {
-        let arrangement = "\(tab.id)|\(viewModel.isSplitView)|\(viewModel.isSplitView ? viewModel.secondaryViewMode.rawValue : "")"
+        let arrangement = "\(tab.id)|\(viewModel.isSplitView && !isSplitMinimised)|\(viewModel.isSplitView ? viewModel.secondaryViewMode.rawValue : "")"
         let previous = shownArrangement
         shownArrangement = arrangement
         // Switching tabs keeps each canvas where it was left.
@@ -1092,6 +1220,9 @@ extension StudioWindowController {
             options.isSimulating = viewModel.isSimulating
             options.renderStyle = mode == .schematic ? .schematic : .physical
             if circuit.displayOptions != options { circuit.displayOptions = options }
+            // Connectivity comes from the stored layout, not the schematic's own positions.
+            let links = mode == .schematic ? viewModel.document.breadboardLinks() : []
+            if circuit.breadboardLinks != links { circuit.breadboardLinks = links }
             if circuit.isSimulating != viewModel.isSimulating { circuit.isSimulating = viewModel.isSimulating }
             let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
             if tab.lastProbes[ObjectIdentifier(circuit)] != probes {

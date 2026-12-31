@@ -17,6 +17,25 @@ final class CanvasSplitView: NSSplitView, NSSplitViewDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    override var dividerThickness: CGFloat { 4 }
+
+    override func drawDivider(in rect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        rect.fill()
+        NSColor.labelColor.withAlphaComponent(0.28).setFill()
+        NSRect(x: rect.midX - 1, y: rect.minY, width: 2, height: rect.height).fill()
+        // A grip, to show the line can be dragged.
+        NSColor.secondaryLabelColor.setFill()
+        let grip = NSRect(x: rect.midX - 2.5, y: rect.midY - 22, width: 5, height: 44)
+        NSBezierPath(roundedRect: grip, xRadius: 2.5, yRadius: 2.5).fill()
+    }
+
+    /// A grab area comfortably wider than the line.
+    func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect,
+                   forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect {
+        drawnRect.insetBy(dx: -6, dy: 0)
+    }
+
     /// Never `setPosition`: it lays out synchronously, which recurses when
     /// called from the window's own layout pass.
     func place(divider: CGFloat) {
@@ -32,7 +51,7 @@ final class CanvasSplitView: NSSplitView, NSSplitViewDelegate {
 
     private func layOutPanes() {
         let panes = arrangedSubviews
-        guard panes.count == 2 else {
+        guard panes.count == 2, !panes[1].isHidden else {
             panes.first?.frame = bounds
             return
         }
@@ -57,8 +76,11 @@ final class CanvasPaneView: FlippedView {
     var onPickMode: ((CanvasViewMode) -> Void)?
     var onClose: (() -> Void)?
 
-    private let modePicker = NSSegmentedControl(
-        labels: CanvasViewMode.allCases.map(\.displayName), trackingMode: .selectOne, target: nil, action: nil
+    var onMinimise: (() -> Void)?
+
+    private let modePicker = GlassSegmentedControl(
+        CanvasViewMode.allCases.map { .init($0.displayName, symbol: $0.symbolName, toolTip: $0.explanation) },
+        controlSize: .small, fillsEqually: false
     )
     private var header: (any GlassSurface)?
     private let bar: any GlassSurface
@@ -78,15 +100,16 @@ final class CanvasPaneView: FlippedView {
 
     init(isSecondary: Bool) {
         self.isSecondary = isSecondary
-        bar = StudioTheme.glass(pcbBar, radius: 10)
+        bar = StudioTheme.glass(pcbBar)
         super.init(frame: .zero)
         if isSecondary {
-            modePicker.target = self
-            modePicker.action = #selector(pickMode)
-            modePicker.controlSize = .small
-            let close = ActionButton.icon("xmark", label: "Close Split View", size: 10) { [weak self] in self?.onClose?() }
-            let row = UI.stack([modePicker, close], spacing: 6, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6))
-            let glass = StudioTheme.glass(row, radius: 10)
+            modePicker.onSelect = { [weak self] in self?.onPickMode?(CanvasViewMode.allCases[$0]) }
+            modePicker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            let paneHeader = PaneHeaderView(title: "Split View")
+            paneHeader.setAccessories([modePicker])
+            paneHeader.onMinimise = { [weak self] in self?.onMinimise?() }
+            paneHeader.onClose = { [weak self] in self?.onClose?() }
+            let glass = StudioTheme.glass(paneHeader)
             header = glass
             addSubview(glass)
         }
@@ -103,6 +126,8 @@ final class CanvasPaneView: FlippedView {
             layoutContent()
         }
     }
+
+    var headerBottom: CGFloat { header?.frame.maxY ?? 0 }
 
     func setInsets(left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) {
         insets = (left, right, top, bottom)
@@ -123,7 +148,10 @@ final class CanvasPaneView: FlippedView {
             y += size.height + 6
         }
         if let header {
-            place(header, header.contentView?.fittingSize ?? .zero)
+            let left = insets.left + 8
+            header.frame = NSRect(x: left, y: y, width: max(0, bounds.width - insets.right - left - 8),
+                                  height: PaneHeaderView.height)
+            y += PaneHeaderView.height + 6
         }
         if !bar.isHidden {
             place(bar, pcbBar.fittingSize)
@@ -140,10 +168,6 @@ final class CanvasPaneView: FlippedView {
         super.layout()
         layoutContent()
     }
-
-    @objc private func pickMode() {
-        onPickMode?(CanvasViewMode.allCases[modePicker.selectedSegment])
-    }
 }
 
 /// Layer, routing progress and the way to sync, check, export and preview the board.
@@ -152,14 +176,12 @@ final class PCBOverlayBar: NSView {
     var onSync: (() -> Void)?
     var onPreview: (() -> Void)?
 
-    private let layerPicker = NSSegmentedControl(labels: ["Top", "Bottom"], trackingMode: .selectOne, target: nil, action: nil)
+    private let layerPicker = GlassSegmentedControl([.init("Top"), .init("Bottom")], controlSize: .small)
     private let status = UI.label("", size: 11, color: .secondaryLabelColor, digits: true)
 
     init() {
         super.init(frame: .zero)
-        layerPicker.target = self
-        layerPicker.action = #selector(pickLayer)
-        layerPicker.controlSize = .small
+        layerPicker.onSelect = { [weak self] in self?.onPickLayer?($0 == 0 ? .frontCopper : .backCopper) }
         layerPicker.toolTip = "Copper layer (/). Switching while routing drops a via."
         let sync = ActionButton("Sync / DRC / Gerber…", symbol: "arrow.triangle.2.circlepath") { [weak self] in self?.onSync?() }
         sync.controlSize = .small
@@ -167,7 +189,7 @@ final class PCBOverlayBar: NSView {
         preview.controlSize = .small
         preview.toolTip = "3D PCB Preview"
         UI.pin(
-            UI.stack([layerPicker, status, sync, preview], spacing: 8, insets: NSEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)),
+            UI.stack([layerPicker, status, sync, preview], spacing: 8, insets: NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)),
             to: self
         )
     }
@@ -184,8 +206,23 @@ final class PCBOverlayBar: NSView {
             superview?.superview?.needsLayout = true
         }
     }
+}
 
-    @objc private func pickLayer() {
-        onPickLayer?(layerPicker.selectedSegment == 0 ? .frontCopper : .backCopper)
+@MainActor
+extension CanvasViewMode {
+    var symbolName: String {
+        switch self {
+        case .breadboard: return StudioTheme.breadboardSymbol
+        case .schematic:  return "point.3.connected.trianglepath.dotted"
+        case .pcb:        return "cpu"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .breadboard: return "Breadboard: parts and wires as built on the bench"
+        case .schematic:  return "Schematic: circuit symbols and their connections"
+        case .pcb:        return "PCB: copper traces and footprints of the printed board"
+        }
     }
 }
