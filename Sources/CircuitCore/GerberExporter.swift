@@ -19,7 +19,6 @@ public enum GerberExporter {
     private static let silkscreenWidthMM = 0.15
     private static let outlineWidthMM = 0.1
     private static let planeClearanceMM = 0.3
-    private static let textHeightMM = 1.0
     /// Solder mask opening beyond each pad edge.
     public static let defaultMaskExpansionMM = 0.05
 
@@ -58,6 +57,7 @@ public enum GerberExporter {
         var pads: [Pad]
         var holes: [PCBMountingHole]
         var markings: [PCBPartMarking]
+        var labels: [PCBSilkLabel]
         var minX = 0.0
         var maxY = 0.0
 
@@ -87,6 +87,7 @@ public enum GerberExporter {
                 .sorted { ($0.copper.center.y, $0.copper.center.x) < ($1.copper.center.y, $1.copper.center.x) }
             holes = model.holes
             markings = model.markings
+            labels = PCBSilkscreen.labels(boards: boards, model: model)
 
             var corners: [PCBPointMM] = []
             for board in boards {
@@ -286,17 +287,10 @@ public enum GerberExporter {
         var writer = GerberWriter()
         for marking in layout.markings where marking.side == .frontCopper {
             writer.stroke(marking.outline.map { layout.millimetres($0) }, widthMM: silkscreenWidthMM)
-            guard !marking.outline.isEmpty else {
-                continue
-            }
-            let points = marking.outline.map { layout.millimetres($0) }
-            let left = points.map(\.x).min() ?? 0
-            let top = points.map(\.y).max() ?? 0
-            for line in PCBStrokeFont.strokes(marking.reference, heightMM: textHeightMM) {
-                writer.stroke(
-                    line.map { Point(x: left + $0.x, y: top + 0.3 + $0.y) },
-                    widthMM: silkscreenWidthMM
-                )
+        }
+        for label in layout.labels where label.side == .frontCopper {
+            for line in PCBSilkscreen.strokes(for: label) {
+                writer.stroke(line.map { layout.millimetres($0) }, widthMM: silkscreenWidthMM)
             }
         }
         return writer.file(function: "Legend,Top")
@@ -417,6 +411,11 @@ public enum GerberExporter {
         lines.append(#"  <g id="F.SilkS">"#)
         for marking in layout.markings {
             lines.append(polyline(marking.outline, stroke: "#f2f2f2", width: silkscreenWidthMM))
+        }
+        for label in layout.labels where label.side == .frontCopper {
+            for line in PCBSilkscreen.strokes(for: label) {
+                lines.append(polyline(line.count == 1 ? line + line : line, stroke: "#f2f2f2", width: silkscreenWidthMM))
+            }
         }
         lines.append("  </g>")
         lines.append(#"  <g id="Pads">"#)

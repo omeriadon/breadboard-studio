@@ -130,6 +130,9 @@ public struct PCBTrace: Codable, Hashable, Sendable, Identifiable {
     public var netName: String
     public var leadInMM: PCBPointMM?
     public var leadOutMM: PCBPointMM?
+    /// The exact centre line, for tracks that bend off the grid. When set it replaces `points`
+    /// and the lead-in and lead-out; `points` then holds the nearest grid points.
+    public var pathMM: [PCBPointMM]?
 
     public init(
         id: UUID = UUID(),
@@ -138,7 +141,8 @@ public struct PCBTrace: Codable, Hashable, Sendable, Identifiable {
         points: [GridPoint],
         netName: String = "",
         leadInMM: PCBPointMM? = nil,
-        leadOutMM: PCBPointMM? = nil
+        leadOutMM: PCBPointMM? = nil,
+        pathMM: [PCBPointMM]? = nil
     ) {
         self.id = id
         self.layer = layer
@@ -147,11 +151,24 @@ public struct PCBTrace: Codable, Hashable, Sendable, Identifiable {
         self.netName = netName
         self.leadInMM = leadInMM
         self.leadOutMM = leadOutMM
+        self.pathMM = pathMM
+    }
+
+    /// A track through exact millimetre positions.
+    public init(id: UUID = UUID(), layer: PCBCopperLayer, widthMM: Double = 0.4, path: [PCBPointMM], netName: String) {
+        let pitch = PCBGeometry.millimetresPerGridUnit
+        let grid = path.map { GridPoint(x: Int(($0.x / pitch).rounded()), y: Int(($0.y / pitch).rounded())) }
+        let onGrid = zip(path, grid).allSatisfy { $0.distance(to: PCBPointMM($1)) < 1e-6 }
+        self.init(
+            id: id, layer: layer, widthMM: widthMM,
+            points: grid.reduce(into: []) { if $0.last != $1 { $0.append($1) } },
+            netName: netName, pathMM: onGrid ? nil : path
+        )
     }
 
     /// The centre line in millimetres, lead-in and lead-out included.
     public var pointsMM: [PCBPointMM] {
-        (leadInMM.map { [$0] } ?? []) + points.map(PCBPointMM.init) + (leadOutMM.map { [$0] } ?? [])
+        pathMM ?? (leadInMM.map { [$0] } ?? []) + points.map(PCBPointMM.init) + (leadOutMM.map { [$0] } ?? [])
     }
 
     /// Consecutive point pairs. A single-point trace is one zero-length segment.
