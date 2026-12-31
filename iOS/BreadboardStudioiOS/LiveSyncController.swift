@@ -93,7 +93,12 @@ final class LiveSyncController: ObservableObject {
     }
 
     private func ask(_ info: JoinRequestInfo, respond: @escaping @Sendable (Bool) -> Void) {
-        guard let presenter = presenter?() else { return respond(false) }
+        guard let presenter = presenter?(),
+              !presenter.isBeingDismissed,
+              !presenter.isBeingPresented,
+              presenter.presentedViewController == nil else {
+            return respond(false)
+        }
         let title = info.documentTitle.isEmpty ? "this circuit" : "“\(info.documentTitle)”"
         let alert = UIAlertController(
             title: "“\(info.peerName)” wants to join live editing",

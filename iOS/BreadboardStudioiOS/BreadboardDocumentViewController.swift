@@ -33,6 +33,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private var hasConfiguredLaunchOptions = false
     /// A session that joined a host, waiting for its file to open.
     private var pendingJoin: DocumentSyncSession?
+    /// Monotonically increasing counter so superseded async opens are discarded cleanly.
+    private var openGeneration = 0
 
     override var document: UIDocument? {
         didSet {
@@ -132,6 +134,14 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     override func documentDidOpen() {
         super.documentDidOpen()
         guard let breadboardDoc = document as? BreadboardUIDocument else { return }
+        mountWorkspaceIfNeeded(for: breadboardDoc)
+    }
+
+    private func mountWorkspaceIfNeeded(for breadboardDoc: BreadboardUIDocument) {
+        if editorModel?.file === breadboardDoc {
+            refreshDocumentNavigationItem()
+            return
+        }
 
         teardownActiveWorkspace()
 
@@ -220,7 +230,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         navigationItem.rightBarButtonItem = joinNetworkItem()
         if let current = document {
             current.close { [weak self] _ in
-                MainActor.assumeIsolated {
+                Task { @MainActor in
                     self?.document = nil
                     if #unavailable(iOS 18.0), let self, self.presentedViewController == nil {
                         self.browser.modalPresentationStyle = .fullScreen
@@ -233,30 +243,42 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
     // MARK: - Opening Documents
 
-    /// Opens a `.breadboard` file that was picked or imported through the browser.
+    /// Opens a `.breadboard` file that was picked, imported, or created for a joined session.
+    ///
+    /// Opens the `BreadboardUIDocument` before assigning `self.document` so `UIDocumentViewController`
+    /// never races its own internal open on `com.apple.uikit.documentviewcontroller` against an
+    /// explicit `openDocument(completionHandler:)` call (which triggers an assertion crash in
+    /// `-[UIDocument openWithCompletionHandler:]` when the view controller is already visible).
     func openDocument(at url: URL) {
-        if #unavailable(iOS 18.0), presentedViewController === browser {
-            browser.dismiss(animated: true)
-        }
-        let doc = BreadboardUIDocument(fileURL: url)
-        self.document = doc
-        openDocument { [weak self] success in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if !success {
-                    self.document = nil
-                    self.pendingJoin?.stop()
-                    self.pendingJoin = nil
-                    self.showError("“\(url.lastPathComponent)” couldn’t be opened.")
-                }
+        openGeneration += 1
+        let generation = openGeneration
+        Task { @MainActor [weak self] in
+            // `UIDocument` isn't Sendable; ownership stays exclusively within this task until
+            // `open()` finishes and hands the opened document to `self.document`.
+            nonisolated(unsafe) let doc = BreadboardUIDocument(fileURL: url)
+            let success = await doc.open()
+            guard let self, self.openGeneration == generation else {
+                if success { _ = await doc.close() }
+                return
             }
+            guard success else {
+                self.pendingJoin?.stop()
+                self.pendingJoin = nil
+                self.showError("“\(url.lastPathComponent)” couldn’t be opened.")
+                return
+            }
+            if self.presentedViewController === self.browser, !self.browser.isBeingDismissed {
+                self.browser.dismiss(animated: true)
+            }
+            self.document = doc
+            self.mountWorkspaceIfNeeded(for: doc)
         }
     }
 
     /// Handles `.breadboard` URLs delivered from Files, AirDrop, or Mail via `SceneDelegate`.
     func openExternalDocument(at url: URL) {
         browser.revealDocument(at: url, importIfNeeded: true) { [weak self] revealedURL, error in
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 guard let self else { return }
                 if let targetURL = revealedURL ?? (error == nil ? url : nil) {
                     self.openDocument(at: targetURL)
@@ -280,23 +302,39 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     }
 
     private func presentJoinNetwork() {
-        var sheetHost: UIHostingController<JoinNetworkSheet>?
+        weak var sheetHost: UIHostingController<JoinNetworkSheet>?
         let sheet = JoinNetworkSheet(
             onJoined: { [weak self] session in
-                sheetHost?.dismiss(animated: true) {
-                    MainActor.assumeIsolated { self?.openJoined(session) }
+                if let host = sheetHost, !host.isBeingDismissed {
+                    host.dismiss(animated: true) {
+                        Task { @MainActor in
+                            guard let self else {
+                                session.stop()
+                                return
+                            }
+                            self.openJoined(session)
+                        }
+                    }
+                } else {
+                    Task { @MainActor in
+                        guard let self else {
+                            session.stop()
+                            return
+                        }
+                        self.openJoined(session)
+                    }
                 }
-                sheetHost = nil
             },
             onCancel: {
                 sheetHost?.dismiss(animated: true)
-                sheetHost = nil
             }
         )
         let host = UIHostingController(rootView: sheet)
         host.modalPresentationStyle = .formSheet
         sheetHost = host
-        topmostViewController(from: self).present(host, animated: true)
+        let presenter = topmostViewController(from: self)
+        guard !presenter.isBeingDismissed, !presenter.isBeingPresented else { return }
+        presenter.present(host, animated: true)
     }
 
     /// The host's circuit opens as a file of its own, so it stays after the session ends.
@@ -308,7 +346,13 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             guard let current = document else { return openDocument(at: url) }
             teardownActiveWorkspace()
             current.close { [weak self] _ in
-                MainActor.assumeIsolated { self?.openDocument(at: url) }
+                Task { @MainActor in
+                    guard let self else {
+                        session.stop()
+                        return
+                    }
+                    self.openDocument(at: url)
+                }
             }
         } catch {
             session.stop()
