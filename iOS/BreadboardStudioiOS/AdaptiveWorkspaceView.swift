@@ -97,6 +97,10 @@ struct AdaptiveWorkspaceView: View {
             .onChange(of: Arrangement(arrangement: arrangement, mode: mode), initial: true) { _, new in
                 adopt(new, fitsBoth: fitsBoth)
             }
+            // Each pane of a split frames the circuit in its own bounds.
+            .onChange(of: isSplit) { _, split in
+                if split { handle.visibleFrame = .zero }
+            }
             .onChange(of: chrome.showsLibrary) { _, shown in
                 if shown, !fitsBoth { chrome.showsInspector = false }
             }
