@@ -1,3 +1,4 @@
+import CircuitCanvas
 import CircuitCore
 import CircuitEngine
 import Testing
@@ -51,4 +52,17 @@ struct SharedSidebarAndMeterTests {
                                    red: red, black: red, isSimulating: false)
         #expect(shorted.tag == .continuity)
     }
+}
+
+@Test @MainActor func boardPicksThePartUnderAPoint() throws {
+    var document = CircuitDocument()
+    document.components = [ComponentInstance(typeID: "resistor", label: "R1", position: GridPoint(x: 4, y: 4))]
+    PCBSyncEngine.prepareBoard(document: &document)
+    let copper = PCBCopperModel(document: document)
+    let scene = PCBBoardScene(
+        document: document, copper: copper, silkLabels: [], airwires: [], activeLayer: .frontCopper, zoom: 1
+    )
+    let pad = try #require(copper.pads.first)
+    #expect(scene.componentID(at: pad.center, reachMM: 0) == document.components[0].id)
+    #expect(scene.componentID(at: PCBPointMM(x: pad.center.x + 500, y: pad.center.y), reachMM: 1) == nil)
 }
