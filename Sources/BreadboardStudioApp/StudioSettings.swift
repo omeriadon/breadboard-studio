@@ -189,8 +189,24 @@ public final class StudioSettings: ObservableObject {
     @Published public var theme: ThemeChoice { didSet { save(theme.rawValue, "theme") } }
     @Published public var breadboardFinish: String { didSet { save(breadboardFinish, "breadboardFinish") } }
     @Published public var renderStyle: ComponentRenderStyle { didSet { save(renderStyle.rawValue, "renderStyle") } }
-    @Published public var leftSidebarWidth: Double { didSet { save(leftSidebarWidth, "leftWidth") } }
-    @Published public var rightSidebarWidth: Double { didSet { save(rightSidebarWidth, "rightWidth") } }
+    @Published public var leftSidebarWidth: Double {
+        didSet {
+            let minimum = Self.leftWidthRange.lowerBound
+            if leftSidebarWidth < minimum {
+                leftSidebarWidth = minimum
+            }
+            save(leftSidebarWidth, "leftWidth")
+        }
+    }
+    @Published public var rightSidebarWidth: Double {
+        didSet {
+            let minimum = Self.rightWidthRange.lowerBound
+            if rightSidebarWidth < minimum {
+                rightSidebarWidth = minimum
+            }
+            save(rightSidebarWidth, "rightWidth")
+        }
+    }
 
     // Export
     @Published public var exportScale: Int { didSet { save(exportScale, "exportScale") } }
@@ -356,8 +372,9 @@ public final class StudioSettings: ObservableObject {
         theme = choice("theme", .system)
         breadboardFinish = value("breadboardFinish", Self.finishes[0])
         renderStyle = choice("renderStyle", .physical)
-        leftSidebarWidth = value("leftWidth", 252.0)
-        rightSidebarWidth = value("rightWidth", 290.0)
+        // A width stored below the minimum would collapse the panel.
+        leftSidebarWidth = max(Self.leftWidthRange.lowerBound, value("leftWidth", 252.0))
+        rightSidebarWidth = max(Self.rightWidthRange.lowerBound, value("rightWidth", 290.0))
 
         exportScale = value("exportScale", 2)
         exportIncludesGrid = value("exportGrid", true)

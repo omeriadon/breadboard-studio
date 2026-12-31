@@ -563,7 +563,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         let presenter = topmostViewController(from: self)
         guard !presenter.isBeingDismissed, !presenter.isBeingPresented else { return }
         host.modalPresentationStyle = .popover
-        if let item {
+        // On the launch screen the button's bar belongs to the file browser, and a popover
+        // anchored to it never appears.
+        if let item, document != nil {
             host.popoverPresentationController?.sourceItem = item
         } else {
             host.modalPresentationStyle = .formSheet
