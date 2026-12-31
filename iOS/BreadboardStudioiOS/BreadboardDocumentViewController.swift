@@ -28,8 +28,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         return browser
     }()
     private var workspaceHost: UIHostingController<AdaptiveWorkspaceView>?
-    private var editorModel: EditorModel?
-    private var chromeController: WorkspaceChromeController?
+    var editorModel: EditorModel?
+    var chromeController: WorkspaceChromeController?
     private var workspaceObservers: Set<AnyCancellable> = []
     /// Popovers hang from these.
     private weak var syncItem: UIBarButtonItem?
@@ -41,6 +41,11 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private var pendingJoin: DocumentSyncSession?
     /// Monotonically increasing counter so superseded async opens are discarded cleanly.
     private var openGeneration = 0
+    /// A file handed over from outside, waiting for the screen to be up.
+    private var pendingExternalFile: (url: URL, inPlace: Bool)?
+    private var hasAppeared = false
+    /// Security-scoped access to the open file, when it lives outside the app's folders.
+    private var scopedURL: URL?
 
     override var document: UIDocument? {
         didSet {
@@ -93,6 +98,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        hasAppeared = true
+        // After the launch screen has finished appearing, or it can cover the document again.
+        Task { @MainActor [weak self] in self?.openPendingExternalFile() }
         if #unavailable(iOS 18.0), document == nil, !hasPresentedLegacyBrowser, presentedViewController == nil {
             hasPresentedLegacyBrowser = true
             browser.modalPresentationStyle = .fullScreen
@@ -392,7 +400,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         presentAttached(host, to: syncItem, size: CGSize(width: 380, height: 520))
     }
 
-    private func presentSettings() {
+    func presentSettings() {
         guard let model = editorModel else { return }
         let host = UIHostingController(rootView: LuminareIOSSettingsView(
             model: model, settings: model.settings,
@@ -409,7 +417,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     /// never races its own internal open on `com.apple.uikit.documentviewcontroller` against an
     /// explicit `openDocument(completionHandler:)` call (which triggers an assertion crash in
     /// `-[UIDocument openWithCompletionHandler:]` when the view controller is already visible).
-    func openDocument(at url: URL) {
+    func openDocument(at url: URL, scopedURL newScope: URL? = nil) {
         openGeneration += 1
         let generation = openGeneration
         Task { @MainActor [weak self] in
@@ -419,9 +427,11 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             let success = await doc.open()
             guard let self, self.openGeneration == generation else {
                 if success { _ = await doc.close() }
+                newScope?.stopAccessingSecurityScopedResource()
                 return
             }
             guard success else {
+                newScope?.stopAccessingSecurityScopedResource()
                 self.pendingJoin?.stop()
                 self.pendingJoin = nil
                 self.showError("“\(url.lastPathComponent)” couldn’t be opened.")
@@ -430,23 +440,76 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             if self.presentedViewController === self.browser, !self.browser.isBeingDismissed {
                 self.browser.dismiss(animated: true)
             }
+            let previous = self.document
+            let previousScope = self.scopedURL
+            self.scopedURL = newScope
             self.document = doc
             self.mountWorkspaceIfNeeded(for: doc)
+            if let previous, !previous.documentState.contains(.closed) {
+                // Its last changes are saved on closing, so access ends after that.
+                self.close(previous, releasing: previousScope)
+            } else {
+                previousScope?.stopAccessingSecurityScopedResource()
+            }
         }
     }
 
-    /// Handles `.breadboard` URLs delivered from Files, AirDrop, or Mail via `SceneDelegate`.
-    func openExternalDocument(at url: URL) {
-        browser.revealDocument(at: url, importIfNeeded: true) { [weak self] revealedURL, error in
-            Task { @MainActor in
-                guard let self else { return }
-                if let targetURL = revealedURL ?? (error == nil ? url : nil) {
-                    self.openDocument(at: targetURL)
-                } else {
-                    self.showError(error?.localizedDescription ?? "“\(url.lastPathComponent)” couldn’t be opened.")
-                }
+    /// A file's last changes are saved on closing, so access to it ends after that.
+    private func close(_ document: UIDocument, releasing scope: URL?) {
+        document.close { _ in scope?.stopAccessingSecurityScopedResource() }
+    }
+
+    /// Handles `.breadboard` URLs delivered from Files, AirDrop or Mail via `SceneDelegate`.
+    /// At a cold launch they arrive before the screen is up, so they wait for it.
+    func openExternalDocument(at url: URL, inPlace: Bool) {
+        pendingExternalFile = (url, inPlace)
+        openPendingExternalFile()
+    }
+
+    private func openPendingExternalFile() {
+        guard hasAppeared, let file = pendingExternalFile else { return }
+        pendingExternalFile = nil
+        let isScoped = file.url.startAccessingSecurityScopedResource()
+        do {
+            // A file that can be edited where it is never gets copied.
+            let target = try file.inPlace ? file.url : importedCopy(of: file.url)
+            let keepsScope = isScoped && file.inPlace
+            if isScoped, !keepsScope { file.url.stopAccessingSecurityScopedResource() }
+            if let document, !document.documentState.contains(.closed),
+               document.fileURL.resolvingSymlinksInPath() == target.resolvingSymlinksInPath() {
+                if keepsScope { file.url.stopAccessingSecurityScopedResource() }
+                return
             }
+            openDocument(at: target, scopedURL: keepsScope ? file.url : nil)
+        } catch {
+            if isScoped { file.url.stopAccessingSecurityScopedResource() }
+            showError(error.localizedDescription)
         }
+    }
+
+    /// Copies a file the system only lends into Documents, reusing an identical earlier copy
+    /// and never overwriting any other file.
+    private func importedCopy(of source: URL) throws -> URL {
+        let documents = URL.documentsDirectory.resolvingSymlinksInPath()
+        let inbox = documents.appending(path: "Inbox").path + "/"
+        let path = source.resolvingSymlinksInPath().path
+        let isInInbox = path.hasPrefix(inbox)
+        if path.hasPrefix(documents.path + "/"), !isInInbox { return source }
+
+        let data = try Data(contentsOf: source)
+        let base = source.deletingPathExtension().lastPathComponent
+        var target = documents.appending(path: source.lastPathComponent)
+        var number = 2
+        while FileManager.default.fileExists(atPath: target.path), (try? Data(contentsOf: target)) != data {
+            target = documents.appending(path: "\(base) \(number).\(source.pathExtension)")
+            number += 1
+        }
+        if !FileManager.default.fileExists(atPath: target.path) {
+            try data.write(to: target, options: .withoutOverwriting)
+        }
+        // The Inbox copy is the system's handover, not a file anyone keeps.
+        if isInInbox { try? FileManager.default.removeItem(at: source) }
+        return target
     }
 
     // MARK: - Join Network

@@ -64,7 +64,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let delegate = SceneDelegate()
         adoptedSceneDelegates[windowScene.session.persistentIdentifier] = delegate
         windowScene.delegate = delegate
-        delegate.configureWindow(for: windowScene, externalURL: nil)
+        delegate.configureWindow(for: windowScene, opening: nil)
     }
 }
 
@@ -79,11 +79,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         options connectionOptions: UIScene.ConnectionOptions
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        configureWindow(for: windowScene, externalURL: connectionOptions.urlContexts.first?.url)
+        configureWindow(for: windowScene, opening: connectionOptions.urlContexts.first)
     }
 
-    func configureWindow(for windowScene: UIWindowScene, externalURL: URL?) {
-        guard window == nil else { return }
+    func configureWindow(for windowScene: UIWindowScene, opening file: UIOpenURLContext?) {
+        // The window may already be up; the file still has to be opened.
+        guard window == nil else {
+            if let file { open(file) }
+            return
+        }
 
         let rootDocumentVC = BreadboardDocumentViewController(document: nil)
         let navigationController = UINavigationController(rootViewController: rootDocumentVC)
@@ -95,13 +99,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         self.documentViewController = rootDocumentVC
 
-        if let url = externalURL {
-            rootDocumentVC.openExternalDocument(at: url)
-        }
+        if let file { open(file) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        guard let url = URLContexts.first?.url else { return }
-        documentViewController?.openExternalDocument(at: url)
+        if let file = URLContexts.first { open(file) }
+    }
+
+    private func open(_ file: UIOpenURLContext) {
+        documentViewController?.openExternalDocument(at: file.url, inPlace: file.options.openInPlace)
     }
 }
