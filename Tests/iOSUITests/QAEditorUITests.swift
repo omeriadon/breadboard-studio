@@ -59,6 +59,7 @@ final class QAEditorUITests: QAAppTestCase {
     func testNothingIsUndoableInAFreshCircuit() throws {
         try XCTSkipUnless(isPad)
         openNewCircuit()
+        print(app.debugDescription)
         for title in ["Undo", "Redo"] {
             let first = require(title)
             // Every button answering to the name, so a failure says which one was enabled.

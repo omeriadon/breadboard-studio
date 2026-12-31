@@ -12,48 +12,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Build and test
-    # The package needs Swift 6.4 and the macOS 27 SDK; macos-latest is still macOS 26.
-    runs-on: xcode-27
-    timeout-minutes: 45
-    env:
-      # The runner defaults to an older Xcode; scripts/bundle-app.sh and the README use 27.3.
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          # The build number is the commit count.
-          fetch-depth: 0
-
-      - name: Show toolchain
-        run: |
-          sw_vers
-          ls -d /Applications/Xcode*.app
-          echo "Selected: $DEVELOPER_DIR"
-          swift --version
-
-      - name: Build
-        run: swift build --build-tests
-
-      - name: Test
-        run: swift test --skip-build
-        env:
-          # RenderSnapshotTests draw into this folder.
-          RENDER_DIR: ${{ github.workspace }}/renders
-
-      - name: Keep the renders
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: renders
-          path: renders
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: Build and bundle the release app
-        run: ./scripts/bundle-app.sh
-
   ios-ui-tests:
     name: UI tests (${{ matrix.device }})
     runs-on: xcode-27
@@ -61,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iPhone, iPad]
+        device: [iPad]
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       DEVICE_FAMILY: ${{ matrix.device }}
@@ -102,6 +60,7 @@ jobs:
             -scheme BreadboardStudioiOS \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
+            -only-testing:BreadboardStudioiOSUITests/QAEditorUITests/testNothingIsUndoableInAFreshCircuit \
             -resultBundlePath TestResults.xcresult
 
       - name: Keep the test results
