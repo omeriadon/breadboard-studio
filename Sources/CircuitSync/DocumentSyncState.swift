@@ -22,7 +22,7 @@ public struct SyncStamp: Hashable, Codable, Sendable, Comparable {
 
 public enum SyncCollection: String, Codable, Sendable, CaseIterable {
     case scalar, breadboards, components, wires, subcircuits
-    case pcbBoards, pcbTraces, pcbVias, pcbFootprints, labels, netLabels, wireBuses
+    case pcbBoards, pcbTraces, pcbVias, pcbFootprints, labels, netLabels, wireBuses, customParts
 }
 
 public struct SyncKey: Hashable, Codable, Sendable, Comparable {

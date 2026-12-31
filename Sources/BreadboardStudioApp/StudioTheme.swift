@@ -120,7 +120,7 @@ enum StudioTheme {
         case .resistor, .potentiometer: return custom("resistor")
         case .capacitorElectrolytic, .capacitorCeramic: return custom("capacitor")
         case .diode, .zenerDiode:    return custom("diode")
-        case .npnTransistor, .pnpTransistor, .nMosfet: return custom("transistor")
+        case .npnTransistor, .pnpTransistor, .nMosfet, .pMosfet: return custom("transistor")
         case .inductor:              return custom("inductor")
         case .ground:                return custom("ground")
         case .timer555, .ic74HC00, .ic74HC04, .ic74HC08, .ic74HC32, .ic74HC86, .ic74HC02,
