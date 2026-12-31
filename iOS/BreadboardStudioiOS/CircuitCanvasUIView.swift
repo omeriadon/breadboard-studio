@@ -1,6 +1,7 @@
 import CircuitCanvas
 import CircuitCore
 import CircuitEngine
+import Combine
 import SwiftUI
 import UIKit
 
@@ -8,6 +9,14 @@ import UIKit
 @MainActor
 final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor UIPencilInteractionDelegate {
     private let model: EditorModel
+    var mode: CanvasViewMode {
+        didSet {
+            guard oldValue != mode else { return }
+            zoomToFit()
+            setNeedsDisplay()
+        }
+    }
+    private var observers: Set<AnyCancellable> = []
     private var zoom: CGFloat = 1
     private var offset = CGPoint.zero
     /// Keeps the whole circuit in view until the person moves the canvas or edits on it.
@@ -18,9 +27,6 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     var visibleFrame: CGRect = .zero {
         didSet { if oldValue != visibleFrame { fitIfFollowing() } }
     }
-    private var displayLink: CADisplayLink?
-    private var lastFrame: CFTimeInterval = 0
-
     private enum Drag {
         case pan
         case move(start: CGPoint, original: CircuitDocument)
@@ -35,8 +41,12 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     private var wireTip: CGPoint?
     private var marquee: CGRect?
 
-    init(model: EditorModel) {
+    /// The document as this view draws it.
+    private var shown: CircuitDocument { model.document.projected(for: mode) }
+
+    init(model: EditorModel, mode: CanvasViewMode) {
         self.model = model
+        self.mode = mode
         super.init(frame: .zero)
         isOpaque = true
         contentMode = .redraw
@@ -60,6 +70,12 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: CircuitCanvasUIView, _) in
             view.setNeedsDisplay()
         }
+        model.redraw.sink { [weak self] in self?.refresh() }.store(in: &observers)
+        model.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.setNeedsDisplay() }
+            .store(in: &observers)
+        model.reveal.sink { [weak self] id in self?.reveal(id) }.store(in: &observers)
     }
 
     @available(*, unavailable)
@@ -67,27 +83,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     // MARK: - Frames
 
-    /// Redraws, and runs the display link only while something is moving.
     func refresh() {
         fitIfFollowing()
-        setNeedsDisplay()
-        let wanted = model.needsFrames && window != nil
-        if wanted, displayLink == nil {
-            let link = CADisplayLink(target: DisplayLinkProxy(self), selector: #selector(DisplayLinkProxy.frame))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-            link.add(to: .main, forMode: .common)
-            displayLink = link
-            lastFrame = 0
-        } else if !wanted {
-            displayLink?.invalidate()
-            displayLink = nil
-        }
-    }
-
-    fileprivate func frame(_ link: CADisplayLink) {
-        let elapsed = lastFrame == 0 ? link.duration : link.timestamp - lastFrame
-        lastFrame = link.timestamp
-        model.tick(elapsed: min(elapsed, 0.1))
         setNeedsDisplay()
     }
 
@@ -117,6 +114,47 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         fitIfFollowing()
     }
 
+    func zoomBy(_ factor: CGFloat) {
+        let area = fitArea
+        zoomBy(factor, around: CGPoint(x: area.midX, y: area.midY))
+    }
+
+    private func zoomBy(_ factor: CGFloat, around anchor: CGPoint) {
+        followsContent = false
+        let fixed = world(anchor)
+        zoom = max(0.15, min(6, zoom * factor))
+        offset = CGPoint(x: anchor.x - fixed.x * zoom, y: anchor.y - fixed.y * zoom)
+        setNeedsDisplay()
+    }
+
+    /// Pans just enough to show the item, if it is out of sight.
+    private func reveal(_ id: UUID) {
+        let document = shown
+        let selection = CanvasSelection(
+            componentIDs: [id], breadboardIDs: [id], wireIDs: [id], labelIDs: [id], netLabelIDs: [id]
+        )
+        var only = CircuitDocument()
+        only.components = document.components.filter { selection.componentIDs.contains($0.id) }
+        only.breadboards = document.breadboards.filter { selection.breadboardIDs.contains($0.id) }
+        only.labels = document.labels.filter { selection.labelIDs.contains($0.id) }
+        only.netLabels = document.netLabels.filter { selection.netLabelIDs.contains($0.id) }
+        only.subcircuits = document.subcircuits
+        only.customParts = document.customParts
+        var bounds = CircuitScene.contentBounds(of: only)
+        if bounds == nil, let wire = document.wires.first(where: { $0.id == id }),
+           let point = CircuitScene.wirePoints(wire, in: document)?.first {
+            bounds = CGRect(origin: point, size: .zero)
+        }
+        guard let bounds else { return }
+        let centre = CGPoint(x: bounds.midX * zoom + offset.x, y: bounds.midY * zoom + offset.y)
+        let area = fitArea
+        guard !area.contains(centre) else { return }
+        followsContent = false
+        offset.x += area.midX - centre.x
+        offset.y += area.midY - centre.y
+        setNeedsDisplay()
+    }
+
     /// The clear area, less the tool rail and the playback pill that float inside it.
     private var fitArea: CGRect {
         var area = bounds.inset(by: safeAreaInsets)
@@ -124,13 +162,13 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             let clear = convert(visibleFrame, from: nil).intersection(bounds)
             if !clear.isEmpty { area = clear }
         }
-        return area.inset(by: UIEdgeInsets(top: 12, left: model.canEdit ? 72 : 16, bottom: 72, right: 16))
+        return area.inset(by: UIEdgeInsets(top: 8, left: model.canEdit && !model.isSimulating ? 68 : 12, bottom: 8, right: 12))
     }
 
     private func fitIfFollowing() {
         guard followsContent, bounds.width > 0, bounds.height > 0 else { return }
         let area = fitArea
-        let content = CircuitScene.contentBounds(of: model.document)
+        let content = CircuitScene.contentBounds(of: shown)
         guard area.width > 0, area.height > 0 else { return }
         if let fitted, fitted.area == area, fitted.content == content { return }
         fitted = (area, content)
@@ -164,18 +202,30 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         ctx.translateBy(x: offset.x, y: offset.y)
         ctx.scaleBy(x: zoom, y: zoom)
 
+        let document = shown
+        var options = model.displayOptions
+        options.renderStyle = mode == .schematic ? .schematic : .physical
         var scene = CircuitScene(
-            document: model.document,
+            document: document,
             theme: theme,
             snapshot: model.snapshot,
             selection: model.selection,
-            options: model.displayOptions,
+            options: options,
             animationPhase: model.animationPhase
         )
-        scene.probePoints = model.probePoints
+        scene.probePoints = model.probePoints(in: document)
         scene.zoom = zoom
         if let wireStart, let wireTip { scene.wirePreview = (wireStart, wireTip) }
         scene.draw(in: ctx)
+        if model.showsMeter {
+            let leads = [(model.multimeter.redEndpoint, true), (model.multimeter.blackEndpoint, false)]
+            ComponentRenderer.withViewZoom(zoom) {
+                for case (let endpoint?, let isRed) in leads {
+                    guard let point = document.worldPosition(for: endpoint)?.toCanvasPoint() else { continue }
+                    ComponentRenderer.drawProbeTargetRing(at: point, isRed: isRed, theme: theme, in: ctx)
+                }
+            }
+        }
 
         if let marquee {
             ctx.setFillColor(theme.accentBlue.copy(alpha: 0.12) ?? theme.accentBlue)
@@ -188,9 +238,20 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     // MARK: - Hit testing
 
+    /// What is exactly under the touch wins; otherwise the nearest thing within a finger's reach,
+    /// which is preferred over the breadboard behind it.
     private func hit(_ viewPoint: CGPoint) -> CircuitHit? {
-        // A finger needs a bigger target than a Pencil.
-        CircuitScene.hitTest(world(viewPoint), in: model.document, tolerance: (usingPencil ? 9 : 16) / zoom)
+        let document = shown
+        let point = world(viewPoint)
+        func test(_ reach: CGFloat) -> CircuitHit? {
+            CircuitScene.hitTest(point, in: document, tolerance: reach / zoom)
+        }
+        let exact = test(5)
+        if let exact, !exact.isBoard { return exact }
+        // A Pencil is precise; a finger covers about 44 points.
+        let near = test(usingPencil ? 9 : 22)
+        if let near, !near.isBoard { return near }
+        return exact ?? near
     }
 
     private func select(_ hit: CircuitHit?) {
@@ -247,8 +308,13 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         // An edit made here shouldn't move the view under the finger.
         if model.canEdit { followsContent = false }
 
+        model.focusedMode = mode
+        if model.showsMeter, model.multimeter.placementMode != .none {
+            if let endpoint = target?.endpoint { model.placeMeterProbe(on: endpoint) }
+            return
+        }
         if model.canEdit, let placement = model.placement {
-            model.place(placement, at: GridPoint.fromCanvasPoint(point))
+            model.place(placement, at: GridPoint.fromCanvasPoint(point), in: mode)
             return
         }
         if model.canEdit, model.tool == .wire {
@@ -281,11 +347,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             default: break
             }
         }
-        if !model.canEdit {
-            // Potentiometers have no tap action; their knob is in the readout sheet.
-            if let target { probe(target) }
-            return
-        }
+        // With the scope open, looking at a circuit means reading it.
+        if model.showsProbe, model.isSimulating || !model.canEdit, let target { probe(target) }
         select(target)
         setNeedsDisplay()
     }
@@ -295,6 +358,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         let translation = gesture.translation(in: self)
         switch gesture.state {
         case .began:
+            model.focusedMode = mode
             followsContent = false
             drag = beginDrag(from: touchStart, isScroll: gesture.numberOfTouches == 0)
             fallthrough
@@ -313,7 +377,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
                 let end = world(location)
                 marquee = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
                                  width: abs(end.x - start.x), height: abs(end.y - start.y))
-                if let marquee { model.selection = CircuitScene.selection(in: marquee, of: model.document) }
+                if let marquee { model.selection = CircuitScene.selection(in: marquee, of: shown) }
             case nil:
                 break
             }
@@ -363,15 +427,14 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     private func startMove(at start: CGPoint) -> Drag {
         model.beginUndoGroup()
-        return .move(start: world(start), original: model.document)
+        return .move(start: world(start), original: shown)
     }
 
     /// Applies the drag to the current document, so edits arriving from another device survive it.
     private func move(from original: CircuitDocument, by translation: CGPoint) {
         let delta = GridPoint.fromCanvasPoint(translation)
         let selection = model.selection
-        var updated = model.document
-
+        model.edit(in: mode, recordUndo: false) { updated in
         var componentIDs = selection.componentIDs
         // Parts plugged into a moving board ride along.
         for board in original.breadboards where selection.breadboardIDs.contains(board.id) {
@@ -403,7 +466,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
                 updated.netLabels[index].position = item.position + delta
             }
         }
-        model.apply(updated, recordUndo: false)
+        }
     }
 
     private func endDrag() {
@@ -422,13 +485,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     }
 
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
-        followsContent = false
-        let anchor = gesture.location(in: self)
-        let fixed = world(anchor)
-        zoom = max(0.15, min(6, zoom * gesture.scale))
+        zoomBy(gesture.scale, around: gesture.location(in: self))
         gesture.scale = 1
-        offset = CGPoint(x: anchor.x - fixed.x * zoom, y: anchor.y - fixed.y * zoom)
-        setNeedsDisplay()
     }
 
     // MARK: - Apple Pencil
@@ -440,39 +498,46 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     }
 }
 
-/// `CADisplayLink` retains its target, so it holds this instead of the view.
-@MainActor
-private final class DisplayLinkProxy: NSObject {
-    weak var view: CircuitCanvasUIView?
-    init(_ view: CircuitCanvasUIView) { self.view = view }
-
-    @objc func frame(_ link: CADisplayLink) {
-        if let view { view.frame(link) } else { link.invalidate() }
+extension CircuitHit {
+    var isBoard: Bool {
+        switch self {
+        case .breadboard, .hole: true
+        default: false
+        }
     }
 }
 
-/// Lets SwiftUI chrome ask the canvas for view actions.
+/// Lets SwiftUI chrome ask the canvases for view actions.
 @MainActor
 final class CanvasHandle {
-    weak var view: CircuitCanvasUIView?
-    var visibleFrame: CGRect = .zero {
-        didSet { view?.visibleFrame = visibleFrame }
+    private let views = NSHashTable<CircuitCanvasUIView>.weakObjects()
+
+    func register(_ view: CircuitCanvasUIView) {
+        views.add(view)
+        view.visibleFrame = visibleFrame
     }
+
+    var visibleFrame: CGRect = .zero {
+        didSet { views.allObjects.forEach { $0.visibleFrame = visibleFrame } }
+    }
+
+    func zoomToFit() { views.allObjects.forEach { $0.zoomToFit() } }
+    func zoom(by factor: CGFloat) { views.allObjects.forEach { $0.zoomBy(factor) } }
 }
 
 struct CircuitCanvasView: UIViewRepresentable {
     let model: EditorModel
     let handle: CanvasHandle
+    let mode: CanvasViewMode
 
     func makeUIView(context: Context) -> CircuitCanvasUIView {
-        let view = CircuitCanvasUIView(model: model)
-        handle.view = view
-        view.visibleFrame = handle.visibleFrame
-        model.onChange = { [weak view] in view?.refresh() }
+        let view = CircuitCanvasUIView(model: model, mode: mode)
+        handle.register(view)
         return view
     }
 
     func updateUIView(_ view: CircuitCanvasUIView, context: Context) {
+        view.mode = mode
         view.refresh()
     }
 }

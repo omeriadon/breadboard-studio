@@ -3,11 +3,49 @@ import CircuitCore
 import CircuitEngine
 import CircuitSync
 import Combine
+import QuartzCore
 import UIKit
 
 enum Placement: Equatable {
     case component(typeID: String)
     case breadboard(BreadboardKind)
+    case savedPart(SavedPart)
+}
+
+/// The ways of looking at the circuit.
+enum StudioView: String, CaseIterable, Identifiable {
+    case breadboard, schematic, pcb, board3D
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .breadboard: "Breadboard"
+        case .schematic: "Schematic"
+        case .pcb: "PCB"
+        case .board3D: "3D"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .breadboard: "rectangle.grid.3x2"
+        case .schematic: "point.3.connected.trianglepath.dotted"
+        case .pcb: "cpu"
+        case .board3D: "cube"
+        }
+    }
+
+    /// The layout the canvas draws and edits; `nil` for the views of the board.
+    var circuitMode: CanvasViewMode? {
+        switch self {
+        case .breadboard: .breadboard
+        case .schematic: .schematic
+        case .pcb, .board3D: nil
+        }
+    }
+
+    var isBoard: Bool { circuitMode == nil }
 }
 
 /// The open circuit: document, history, selection, simulation and sync.
@@ -26,11 +64,29 @@ final class EditorModel: ObservableObject {
     /// Set from the window size. A view-only window never changes the circuit except through
     /// its switches and knobs.
     @Published var canEdit = false {
-        didSet { if !canEdit { placement = nil; selection.clear(); tool = .select } }
+        didSet {
+            guard oldValue != canEdit, !canEdit else { return }
+            placement = nil
+            selection.clear()
+            tool = .select
+        }
     }
     @Published private(set) var isSimulating = false
     @Published private(set) var isPaused = false
     @Published var showsProbe = false
+    @Published var showsMeter = false {
+        didSet { if !showsMeter { multimeter.placementMode = .none } }
+    }
+    @Published var multimeter = MultimeterProbes()
+    @Published var meterMode = MeterMode.dcVoltage
+    /// The playback speed of this session, starting from the setting.
+    @Published var simulationSpeed = StudioSettings.shared.defaultSimulationSpeed
+    /// `nil` shows the circuit drawing the render style setting picks.
+    @Published private var boardView: StudioView?
+    /// The second pane of split view.
+    @Published var splitView: StudioView?
+    /// The pane last touched, which rotating and flipping apply to.
+    var focusedMode: CanvasViewMode?
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
     /// Bumped a few times a second while simulating, so readouts refresh without following every frame.
@@ -40,8 +96,11 @@ final class EditorModel: ObservableObject {
     private(set) var recorder = ProbeRecorder()
     private(set) var previousTool: CanvasTool = .select
     private(set) var animationPhase: Double = 0
-    /// Lets the canvas redraw and re-arm its display link.
-    var onChange: (() -> Void)?
+    /// Fires whenever the canvases need drawing again.
+    let redraw = PassthroughSubject<Void, Never>()
+    /// Asks the canvases to bring a part into view.
+    let reveal = PassthroughSubject<UUID, Never>()
+    let savedParts = SavedPartsStore.shared
 
     private let simulator = CircuitSimulator()
     private let history = CircuitHistory()
@@ -49,6 +108,8 @@ final class EditorModel: ObservableObject {
     private var accumulator = 0.0
     private var sinceReadings = 0.0
     private var observers: Set<AnyCancellable> = []
+    private var clock: CADisplayLink?
+    private var lastFrame: CFTimeInterval = 0
     private var isActive = true
     private var isDetached = false
 
@@ -76,13 +137,70 @@ final class EditorModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
                 self?.updateSync()
-                self?.onChange?()
+                self?.changedAppearance()
             }
             .store(in: &observers)
         sync.onRevert = { [weak self] lastGood in self?.apply(lastGood) }
         if let joined { sync.adopt(joined) }
         refreshReadings()
         updateSync()
+    }
+
+    private func changedAppearance() {
+        objectWillChange.send()
+        redraw.send()
+    }
+
+    // MARK: - Views
+
+    var primaryView: StudioView {
+        boardView ?? (settings.renderStyle == .schematic ? .schematic : .breadboard)
+    }
+
+    /// Switching to the PCB leaves Simulate mode, as on the Mac.
+    func show(_ view: StudioView) {
+        if view.isBoard {
+            if isSimulating { stop() }
+            if canEdit { prepareBoard() }
+            placement = nil
+            boardView = view
+        } else {
+            boardView = nil
+            settings.renderStyle = view == .schematic ? .schematic : .physical
+        }
+        focusedMode = view.circuitMode
+        redraw.send()
+    }
+
+    func toggleSplit() {
+        if splitView == nil {
+            splitView = primaryView == .schematic ? .breadboard : .schematic
+        } else {
+            splitView = nil
+        }
+    }
+
+    func showInSplit(_ view: StudioView) {
+        if view.isBoard {
+            if isSimulating { stop() }
+            if canEdit { prepareBoard() }
+        }
+        splitView = view
+    }
+
+    /// Makes a board and places footprints the first time the layout is looked at.
+    private func prepareBoard() {
+        var updated = document
+        guard PCBSyncEngine.prepareBoard(document: &updated) else { return }
+        apply(updated)
+    }
+
+    /// The document the board views draw. A view-only window lays the board out without saving it.
+    var boardDocument: CircuitDocument {
+        guard document.pcbFootprints.isEmpty else { return document }
+        var copy = document
+        PCBSyncEngine.prepareBoard(document: &copy)
+        return copy
     }
 
     var title: String { file.fileURL.deletingPathExtension().lastPathComponent }
@@ -101,6 +219,7 @@ final class EditorModel: ObservableObject {
         isDetached = true
         observers.removeAll()
         sync.stop()
+        stopClock()
         file.onReload = nil
         file.onStateChange = nil
         if file.hasUnsavedChanges {
@@ -113,7 +232,8 @@ final class EditorModel: ObservableObject {
         isActive = active
         updateSync()
         if !active, file.hasUnsavedChanges { file.autosave(completionHandler: nil) }
-        onChange?()
+        updateClock()
+        redraw.send()
     }
 
     private func updateSync() {
@@ -160,7 +280,7 @@ final class EditorModel: ObservableObject {
         canRedo = history.canRedo
         pruneSelection()
         if !isSimulating || isPaused { refreshReadings() }
-        onChange?()
+        redraw.send()
     }
 
     private func save() {
@@ -252,34 +372,88 @@ final class EditorModel: ObservableObject {
 
     // MARK: - Editing
 
-    func place(_ placement: Placement, at position: GridPoint) {
-        var updated = document
-        switch placement {
-        case .component(let typeID):
-            guard let descriptor = document.descriptor(for: typeID) else { return }
-            let instance = ComponentInstance(
-                typeID: typeID,
-                label: document.nextLabel(forPrefix: descriptor.shortPrefix),
-                position: GridPoint(x: position.x - descriptor.bodySize.width / 2,
-                                    y: position.y - descriptor.bodySize.height / 2),
-                properties: descriptor.defaultPropertyMap
-            )
-            updated.components.append(instance)
-            apply(updated)
-            selection = CanvasSelection(componentIDs: [instance.id])
-        case .breadboard(let kind):
-            let board = BreadboardInstance(
-                kind: kind,
-                label: document.nextBreadboardLabel(),
-                position: GridPoint(x: position.x - kind.spec.gridSize.width / 2,
-                                    y: position.y - kind.spec.gridSize.height / 2),
-                colorTheme: settings.breadboardFinish
-            )
-            updated.breadboards.append(board)
-            apply(updated)
-            selection = CanvasSelection(breadboardIDs: [board.id])
+    /// Edits the document as a view draws it, then stores the result.
+    func edit(in mode: CanvasViewMode, recordUndo: Bool = true, _ change: (inout CircuitDocument) -> Void) {
+        let shown = document.projected(for: mode)
+        var updated = shown
+        change(&updated)
+        guard updated != shown else { return }
+        apply(document.mergingViewEdit(updated, from: mode), recordUndo: recordUndo)
+    }
+
+    func place(_ placement: Placement, at position: GridPoint, in mode: CanvasViewMode) {
+        var placed: CanvasSelection?
+        edit(in: mode) { updated in
+            switch placement {
+            case .component(let typeID):
+                guard let descriptor = updated.descriptor(for: typeID) else { return }
+                let instance = ComponentInstance(
+                    typeID: typeID,
+                    label: updated.nextLabel(forPrefix: descriptor.shortPrefix),
+                    position: Self.origin(of: descriptor, centredOn: position),
+                    properties: descriptor.defaultPropertyMap
+                )
+                updated.components.append(instance)
+                placed = CanvasSelection(componentIDs: [instance.id])
+            case .savedPart(let part):
+                updated = part.installingDefinitions(in: updated)
+                guard let descriptor = updated.descriptor(for: part.typeID) else { return }
+                let instance = part.instance(
+                    label: updated.nextLabel(forPrefix: descriptor.shortPrefix),
+                    position: Self.origin(of: descriptor, centredOn: position)
+                )
+                updated.components.append(instance)
+                placed = CanvasSelection(componentIDs: [instance.id])
+            case .breadboard(let kind):
+                let board = BreadboardInstance(
+                    kind: kind,
+                    label: updated.nextBreadboardLabel(),
+                    position: GridPoint(x: position.x - kind.spec.gridSize.width / 2,
+                                        y: position.y - kind.spec.gridSize.height / 2),
+                    colorTheme: settings.breadboardFinish
+                )
+                updated.breadboards.append(board)
+                placed = CanvasSelection(breadboardIDs: [board.id])
+            }
         }
+        if let placed { selection = placed }
         self.placement = nil
+    }
+
+    private static func origin(of descriptor: ComponentDescriptor, centredOn point: GridPoint) -> GridPoint {
+        GridPoint(x: point.x - descriptor.bodySize.width / 2, y: point.y - descriptor.bodySize.height / 2)
+    }
+
+    /// Keeps a part on the board, with its settings, to place again in any circuit.
+    func savePart(componentID: UUID) {
+        guard let component = document.component(id: componentID),
+              let descriptor = document.descriptor(for: component.typeID) else { return }
+        let value = descriptor.valueText(for: component)
+        let name = value.isEmpty ? descriptor.displayName : "\(descriptor.displayName) \(value)"
+        savedParts.add(SavedPart(name: name, component: component, in: document))
+    }
+
+    /// Picked from the outline: selects it and brings it into view.
+    func select(_ target: CircuitOutline.Target) {
+        selection = switch target {
+        case .breadboard(let id): CanvasSelection(breadboardIDs: [id])
+        case .component(let id): CanvasSelection(componentIDs: [id])
+        case .label(let id): CanvasSelection(labelIDs: [id])
+        case .netLabel(let id): CanvasSelection(netLabelIDs: [id])
+        }
+        reveal.send(target.id)
+    }
+
+    /// Picked from Connections: selects the wires of the net.
+    func select(net: ElectricalNet) {
+        selection = CanvasSelection(wireIDs: net.wireIDs)
+        if let first = net.wireIDs.first { reveal.send(first) }
+    }
+
+    /// The electrical nets, with live voltages while simulating.
+    var nets: [ElectricalNet] {
+        let found = CircuitSimulator.electricalNets(document: document)
+        return isSimulating ? CircuitSimulator.applyingVoltages(to: found, snapshot: snapshot) : found
     }
 
     func addWire(from start: PinEndpoint, to end: PinEndpoint) {
@@ -296,19 +470,19 @@ final class EditorModel: ObservableObject {
     }
 
     func rotateSelection() {
-        var updated = document
-        for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
-            updated.components[index].rotation = updated.components[index].rotation.nextClockwise
+        edit(in: focusedMode ?? primaryView.circuitMode ?? .breadboard) { updated in
+            for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
+                updated.components[index].rotation = updated.components[index].rotation.nextClockwise
+            }
         }
-        apply(updated)
     }
 
     func flipSelection() {
-        var updated = document
-        for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
-            updated.components[index].toggleMirror(screenHorizontal: true)
+        edit(in: focusedMode ?? primaryView.circuitMode ?? .breadboard) { updated in
+            for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
+                updated.components[index].toggleMirror(screenHorizontal: true)
+            }
         }
-        apply(updated)
     }
 
     func deleteSelection() {
@@ -350,46 +524,81 @@ final class EditorModel: ObservableObject {
 
     // MARK: - Simulation
 
-    func play() {
-        if !isSimulating {
-            isSimulating = true
-            resetEngine()
-        }
-        isPaused = false
+    /// Choosing Simulate only switches mode; playing is a separate press.
+    func setSimulating(_ simulating: Bool) {
+        guard simulating != isSimulating else { return }
+        if !simulating { return stop() }
+        if primaryView == .pcb { boardView = nil }
+        if splitView == .pcb { splitView = nil }
+        placement = nil
+        isSimulating = true
+        isPaused = true
+        resetEngine()
         refreshReadings()
-        onChange?()
+        redraw.send()
+    }
+
+    func play() {
+        if !isSimulating { setSimulating(true) }
+        isPaused = false
+        updateClock()
+        redraw.send()
     }
 
     func pause() {
         isPaused = true
-        onChange?()
+        updateClock()
+        redraw.send()
     }
 
     func stop() {
         isSimulating = false
         isPaused = false
+        updateClock()
         resetEngine()
         refreshReadings()
-        onChange?()
+        redraw.send()
     }
 
     func step() {
-        if !isSimulating { play() }
-        isPaused = true
+        if !isSimulating { setSimulating(true) }
+        pause()
         advance(by: stepDuration)
         readingsRevision &+= 1
-        onChange?()
+        redraw.send()
     }
 
     func reset() {
         resetEngine()
         refreshReadings()
-        onChange?()
+        redraw.send()
     }
 
     var needsFrames: Bool { isActive && isSimulating && !isPaused }
 
-    private var stepDuration: Double { max(0.05, min(10, settings.defaultSimulationSpeed)) / 60 }
+    private var stepDuration: Double { max(0.05, min(10, simulationSpeed)) / 60 }
+
+    private func updateClock() {
+        guard needsFrames else { return stopClock() }
+        guard clock == nil else { return }
+        let link = CADisplayLink(target: DisplayLinkProxy(self), selector: #selector(DisplayLinkProxy.frame))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        clock = link
+        lastFrame = 0
+    }
+
+    private func stopClock() {
+        clock?.invalidate()
+        clock = nil
+    }
+
+    fileprivate func frame(_ link: CADisplayLink) {
+        let elapsed = lastFrame == 0 ? link.duration : link.timestamp - lastFrame
+        lastFrame = link.timestamp
+        tick(elapsed: min(elapsed, 0.1))
+        redraw.send()
+    }
 
     /// Advances in fixed 1/60 s steps, whatever rate the screen refreshes at.
     func tick(elapsed: Double) {
@@ -433,24 +642,49 @@ final class EditorModel: ObservableObject {
     // MARK: - Probes
 
     /// Where to mark each probe, following the part it is on.
-    var probePoints: [CGPoint] {
+    func probePoints(in document: CircuitDocument) -> [CGPoint] {
         recorder.channels.compactMap { CircuitScene.anchor(of: $0.quantity, in: document) }
     }
 
     func probe(_ quantity: ProbeQuantity) {
         // A small window reads one thing at a time.
-        if !canEdit || recorder.channels.count >= ProbeRecorder.colorNames.count { recorder.removeAll() }
+        if recorder.channels.count >= ProbeRecorder.colorNames.count { recorder.removeAll() }
         recorder.add(quantity, document: document)
         recorder.record(snapshot, document: document)
         showsProbe = true
         readingsRevision &+= 1
-        onChange?()
+        redraw.send()
+    }
+
+    /// Puts the armed multimeter lead on `endpoint`, then arms the other one if it is free.
+    func placeMeterProbe(on endpoint: PinEndpoint) {
+        switch multimeter.placementMode {
+        case .placingRed:
+            multimeter.redEndpoint = endpoint
+            multimeter.placementMode = multimeter.blackEndpoint == nil ? .placingBlack : .none
+        case .placingBlack:
+            multimeter.blackEndpoint = endpoint
+            multimeter.placementMode = multimeter.redEndpoint == nil ? .placingRed : .none
+        case .none:
+            return
+        }
+        redraw.send()
     }
 
     func removeProbe(_ id: UUID) {
         recorder.remove(id: id)
-        if recorder.channels.isEmpty { showsProbe = false }
         readingsRevision &+= 1
-        onChange?()
+        redraw.send()
+    }
+}
+
+/// `CADisplayLink` retains its target, so it holds this instead of the model.
+@MainActor
+private final class DisplayLinkProxy: NSObject {
+    weak var model: EditorModel?
+    init(_ model: EditorModel) { self.model = model }
+
+    @objc func frame(_ link: CADisplayLink) {
+        if let model { model.frame(link) } else { link.invalidate() }
     }
 }
