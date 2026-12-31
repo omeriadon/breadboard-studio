@@ -40,7 +40,7 @@ public enum SyncTransports {
 /// `Presence` and `Message` record types have to be deployed to Production before release.
 @MainActor
 public final class CloudKitMailbox: CloudMailbox {
-    public static let containerID = "iCloud.com.breadboardstudio.app"
+    public nonisolated static let containerID = "iCloud.com.breadboardstudio.app"
     public static let shared = CloudKitMailbox()
 
     /// Creating a container without the entitlement crashes, so this is checked first.

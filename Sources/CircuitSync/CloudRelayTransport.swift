@@ -18,7 +18,7 @@ public final class CloudRelayTransport: SyncTransport {
     static let gapTimeout: TimeInterval = 30
     static let maximumChunk = 700 * 1024
     static let maximumQueued = 32 * 1024 * 1024
-    static let messageLifetime: TimeInterval = 600
+    nonisolated static let messageLifetime: TimeInterval = 600
 
     private struct Channel {
         var id: UUID
