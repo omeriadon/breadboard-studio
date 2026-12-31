@@ -27,6 +27,15 @@ import CircuitCore
     }
 }
 
+@Suite struct RailSubscriptTests {
+    @Test func chipRailPinsReadAsSubscripts() {
+        #expect(LabelMarkup.withRailSubscripts("VCC") == "V_{CC}")
+        #expect(LabelMarkup.withRailSubscripts("VOUT") == "V_{OUT}")
+        #expect(LabelMarkup.withRailSubscripts("GND") == "GND")
+        #expect(LabelMarkup.withRailSubscripts("VCC 5V") == "VCC 5V")
+    }
+}
+
 @Suite struct VoltageColorScaleTests {
     private func luminance(_ c: VoltageColorScale.RGB) -> Double {
         func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }

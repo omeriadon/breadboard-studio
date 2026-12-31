@@ -23,6 +23,14 @@ public enum LabelMarkup {
         }
     }
 
+    private static let rails: Set<String> = ["VCC", "VDD", "VSS", "VEE", "VBB", "VIN", "VOUT", "VREF", "VBAT", "VBUS"]
+
+    /// Chip pins are named plainly (`VCC`); on screen they are written as annotations are, with
+    /// the rail's letters as a subscript. Anything else comes back unchanged.
+    public static func withRailSubscripts(_ label: String) -> String {
+        rails.contains(label) ? "V_{\(label.dropFirst())}" : label
+    }
+
     public static func runs(_ source: String) -> [Run] {
         guard source.contains(where: { $0 == "_" || $0 == "^" }) else { return [Run(source)] }
         let characters = Array(source)

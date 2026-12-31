@@ -3463,7 +3463,7 @@ public enum ComponentRenderer {
         color: CGColor,
         in ctx: CGContext
     ) {
-        let string = attributedLabel(text, font: font, color: color)
+        let string = attributedLabel(LabelMarkup.withRailSubscripts(text), font: font, color: color)
         let size = string.size()
         let drawRect = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width + 2, height: size.height + 1)
 

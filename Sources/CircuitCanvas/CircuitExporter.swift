@@ -547,7 +547,7 @@ public enum CircuitExporter {
 
     /// Label text with its `^{…}` / `_{…}` markup as shifted spans.
     private static func svgLabel(_ text: String) -> String {
-        LabelMarkup.runs(text).map { run in
+        LabelMarkup.runs(LabelMarkup.withRailSubscripts(text)).map { run in
             switch run.script {
             case .normal: return escapeXML(run.text)
             case .superscript: return #"<tspan baseline-shift="super" font-size="72%">"# + escapeXML(run.text) + "</tspan>"
