@@ -304,7 +304,8 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
         } else {
             let icon = UI.image(item.symbol, size: 12)
             icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
-            let title = UI.label(item.title, size: 12, weight: .medium)
+            let title = UI.label("", size: 12, weight: .medium)
+            UI.setMarkup(item.title, on: title)
             var text: [NSView] = [title]
             if !item.subtitle.isEmpty {
                 text.append(UI.label(item.subtitle, size: 10, color: .secondaryLabelColor))
@@ -315,7 +316,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
             trailing.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
             trailing.setContentHuggingPriority(.required, for: .horizontal)
             content = UI.stack([icon, names, trailing], spacing: 7)
-            cell.toolTip = [item.title, item.subtitle, item.trailing].filter { !$0.isEmpty }.joined(separator: " · ")
+            cell.toolTip = [LabelMarkup.plainText(item.title), item.subtitle, item.trailing].filter { !$0.isEmpty }.joined(separator: " · ")
         }
 
         cell.addSubview(content)

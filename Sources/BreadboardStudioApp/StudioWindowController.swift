@@ -839,7 +839,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
         syncCanvas()
 
-        window?.title = viewModel.documentDisplayName
+        window?.title = LabelMarkup.plainText(viewModel.documentDisplayName)
         updateTabMarks()
         window?.subtitle = viewModel.currentFileURL?.lastPathComponent ?? ""
         // Drives the native proxy icon and path menu.

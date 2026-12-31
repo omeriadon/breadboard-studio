@@ -111,8 +111,9 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
 
     private func header(_ title: @escaping () -> String, _ subtitle: @escaping () -> String) {
         form.onUpdate { [titleLabel, subtitleLabel] in
-            titleLabel.stringValue = title()
-            titleLabel.toolTip = titleLabel.stringValue
+            let name = title()
+            UI.setMarkup(name, on: titleLabel)
+            titleLabel.toolTip = LabelMarkup.plainText(name)
             subtitleLabel.stringValue = subtitle()
         }
     }

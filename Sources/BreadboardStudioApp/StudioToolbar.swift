@@ -308,9 +308,9 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 
     func update() {
         let displayTitle = viewModel.document.title.isEmpty ? "Breadboard Studio" : viewModel.document.title
-        if documentTitleLabel?.stringValue != displayTitle {
-            documentTitleLabel?.stringValue = displayTitle
-            documentTitleLabel?.toolTip = displayTitle
+        if let label = documentTitleLabel, label.toolTip != LabelMarkup.plainText(displayTitle) {
+            UI.setMarkup(displayTitle, on: label)
+            label.toolTip = LabelMarkup.plainText(displayTitle)
         }
         let simulating = viewModel.isSimulating
         // Never tinted: it switches mode, and Play runs the simulation.
