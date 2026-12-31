@@ -224,9 +224,9 @@ extension CircuitCanvasNSView {
             ctx.setLineJoin(.round)
             let outer = max(6.0, wireWidth * 2.6)
             if isSelected {
-                let halo = theme.accentBlue.copy(alpha: 0.4) ?? theme.accentBlue
-                stroke(geometry.lines, width: outer + 6, color: halo)
-                stroke(geometry.taps, width: wireWidth + 5, color: halo)
+                let path = CGMutablePath()
+                for line in geometry.lines where line.count > 1 { path.addLines(between: line) }
+                ComponentRenderer.strokeWireOutline(path, width: outer, isHover: false, theme: theme, in: ctx)
             }
             stroke(geometry.taps, width: wireWidth, color: color)
             stroke(geometry.lines, width: outer, color: color)
@@ -331,7 +331,6 @@ extension CircuitCanvasNSView {
             let hovered = hoveredPill == pill.action
             let path = CGPath(roundedRect: pill.rect, cornerWidth: pill.rect.height / 2, cornerHeight: pill.rect.height / 2, transform: nil)
             ctx.saveGState()
-            ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 7, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.22))
             ctx.addPath(path)
             ctx.setFillColor(theme.isDark
                 ? CGColor(red: 0.16, green: 0.19, blue: 0.25, alpha: 0.88)

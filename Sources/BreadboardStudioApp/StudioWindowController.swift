@@ -1289,6 +1289,7 @@ extension StudioWindowController {
             let links = mode == .schematic ? viewModel.document.breadboardLinks() : []
             if circuit.breadboardLinks != links { circuit.breadboardLinks = links }
             if circuit.isSimulating != viewModel.isSimulating { circuit.isSimulating = viewModel.isSimulating }
+            circuit.isSimulationPaused = viewModel.isPaused
             let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
             if tab.lastProbes[ObjectIdentifier(circuit)] != probes {
                 tab.lastProbes[ObjectIdentifier(circuit)] = probes

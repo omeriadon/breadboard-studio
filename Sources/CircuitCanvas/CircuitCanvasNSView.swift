@@ -27,6 +27,7 @@ public final class CircuitCanvasNSView: NSView {
         didSet {
             autoRouteCache = nil
             equationNets = nil
+            labelSidesStale = true
             rebuildConnectedEndpointCache()
             recomputeHoveredNet()
             needsDisplay = true
@@ -72,8 +73,32 @@ public final class CircuitCanvasNSView: NSView {
         didSet { needsDisplay = true }
     }
 
+    private var labelSides: [UUID: LabelSide] = [:]
+    private var labelSidesStale = true
+
+    /// Recomputed only after the document or label visibility changes, keeping earlier choices.
+    private func currentLabelSides() -> [UUID: LabelSide] {
+        guard labelSidesStale else { return labelSides }
+        labelSidesStale = false
+        labelSides = ComponentRenderer.componentLabelSides(
+            in: document,
+            telemetry: snapshot.componentTelemetry,
+            isSimulating: isSimulationActive,
+            showReferenceDesignators: displayOptions.showReferenceDesignators,
+            showComponentValues: displayOptions.showComponentValues,
+            previous: labelSides,
+            probes: multimeterProbes
+        )
+        return labelSides
+    }
+
     public var displayOptions: CanvasDisplayOptions = CanvasDisplayOptions() {
         didSet {
+            if oldValue.showReferenceDesignators != displayOptions.showReferenceDesignators
+                || oldValue.showComponentValues != displayOptions.showComponentValues
+                || oldValue.isSimulating != displayOptions.isSimulating {
+                labelSidesStale = true
+            }
             if oldValue.isSimulating != displayOptions.isSimulating {
                 updateAnimationTimer()
             }
@@ -98,9 +123,19 @@ public final class CircuitCanvasNSView: NSView {
         }
     }
 
+    /// Freezes current flow where it is and stops the frame timer until resumed.
+    public var isSimulationPaused: Bool = false {
+        didSet {
+            guard oldValue != isSimulationPaused else { return }
+            updateAnimationTimer()
+            needsDisplay = true
+        }
+    }
+
     public var multimeterProbes: MultimeterProbes = MultimeterProbes() {
         didSet {
             if oldValue != multimeterProbes {
+                labelSidesStale = true
                 window?.invalidateCursorRects(for: self)
                 updateCursor()
                 needsDisplay = true
@@ -440,8 +475,10 @@ public final class CircuitCanvasNSView: NSView {
         addCursorRect(bounds, cursor: desiredCursor())
     }
 
+    var isAnimating: Bool { animationTimer != nil }
+
     private func updateAnimationTimer() {
-        if let window, window.occlusionState.contains(.visible), isSimulationActive {
+        if let window, window.occlusionState.contains(.visible), isSimulationActive, !isSimulationPaused {
             if animationTimer == nil {
                 lastTickTime = CACurrentMediaTime()
                 let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -462,7 +499,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func animationTick() {
-        guard isSimulationActive else {
+        guard isSimulationActive, !isSimulationPaused else {
             updateAnimationTimer()
             return
         }
@@ -680,9 +717,6 @@ public final class CircuitCanvasNSView: NSView {
         let simActive = isSimulationActive
         let effectiveSnapshot: SimulationSnapshot = simActive ? snapshot : .empty
         let showVoltage = simActive && displayOptions.showVoltageColors
-        let showCurrent = simActive && displayOptions.showCurrentFlow
-        let renderStyle = displayOptions.renderStyle
-        let wireWidth = CGFloat(max(0.8, min(10.0, displayOptions.wireThickness)))
 
         // Background
         ctx.setFillColor(theme.canvasBackground)
@@ -691,6 +725,19 @@ public final class CircuitCanvasNSView: NSView {
         ctx.saveGState()
         ctx.translateBy(x: panOffset.x, y: panOffset.y)
         ctx.scaleBy(x: zoom, y: zoom)
+        ComponentRenderer.withViewZoom(zoom) {
+            drawWorld(in: ctx, theme: theme, simActive: simActive, snapshot: effectiveSnapshot)
+        }
+        ctx.restoreGState()
+        drawOverlays(in: ctx, theme: theme, showVoltage: showVoltage)
+    }
+
+    /// Everything in world coordinates.
+    private func drawWorld(in ctx: CGContext, theme: CanvasTheme, simActive: Bool, snapshot effectiveSnapshot: SimulationSnapshot) {
+        let showVoltage = simActive && displayOptions.showVoltageColors
+        let showCurrent = simActive && displayOptions.showCurrentFlow
+        let renderStyle = displayOptions.renderStyle
+        let wireWidth = CGFloat(max(0.8, min(10.0, displayOptions.wireThickness)))
 
         // Grid
         if displayOptions.showGrid && displayOptions.gridStyle != .hidden && theme.gridOpacity > 0.001 {
@@ -912,7 +959,8 @@ public final class CircuitCanvasNSView: NSView {
                 ghostAlpha: dimForCancel ? 0.55 : 1.0,
                 isSimulating: simActive,
                 renderStyle: renderStyle,
-                overload: simActive ? overload(of: comp, descriptor: desc) : nil
+                overload: simActive ? overload(of: comp, descriptor: desc) : nil,
+                labelSide: currentLabelSides()[comp.id] ?? .above
             )
             }
             if compOffset != .zero {
@@ -1019,7 +1067,7 @@ public final class CircuitCanvasNSView: NSView {
         // 4c′. Rings on the pins of the net picked in the outline
         if let net = highlightedNet {
             ctx.setStrokeColor(theme.accentBlue)
-            ctx.setLineWidth(2)
+            ctx.setLineWidth(1 / zoom)
             for pin in net.pins {
                 guard let grid = document.worldPosition(for: .componentPin(componentID: pin.componentID, pinID: pin.pinID)) else { continue }
                 let center = grid.toCanvasPoint()
@@ -1062,8 +1110,8 @@ public final class CircuitCanvasNSView: NSView {
             )
             // Start & endpoint ring highlights
             let startPt = startGrid.toCanvasPoint()
-            ctx.setStrokeColor(theme.accentBlue.copy(alpha: 0.7) ?? theme.accentBlue)
-            ctx.setLineWidth(1.8)
+            ctx.setStrokeColor(theme.accentBlue)
+            ctx.setLineWidth(1 / zoom)
             ctx.strokeEllipse(in: CGRect(x: startPt.x - 6, y: startPt.y - 6, width: 12, height: 12))
 
             let endPt = endGrid.toCanvasPoint()
@@ -1076,8 +1124,6 @@ public final class CircuitCanvasNSView: NSView {
                     in: ctx
                 )
             }
-            ctx.setStrokeColor(theme.accentBlue)
-            ctx.setLineWidth(2.0)
             ctx.strokeEllipse(in: CGRect(x: endPt.x - 7, y: endPt.y - 7, width: 14, height: 14))
         }
 
@@ -1100,12 +1146,13 @@ public final class CircuitCanvasNSView: NSView {
             ctx.fillPath()
             ctx.addPath(path)
             ctx.setStrokeColor(theme.selectionRing)
-            ctx.setLineWidth(1.2 / zoom)
+            ctx.setLineWidth(1 / zoom)
             ctx.strokePath()
         }
+    }
 
-        ctx.restoreGState()
-
+    /// Screen-coordinate overlays on top of the circuit.
+    private func drawOverlays(in ctx: CGContext, theme: CanvasTheme, showVoltage: Bool) {
         // 7b. Full-canvas alignment hairlines (screen coordinates for crisp 1px guides at any zoom)
         if shouldDrawCrosshair {
             drawCrosshair(in: ctx, theme: theme)
@@ -1749,7 +1796,6 @@ public final class CircuitCanvasNSView: NSView {
         let stroke = content.note == nil ? theme.accentBlue.copy(alpha: 0.55) ?? theme.accentBlue : theme.dangerRed
 
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 6, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25))
         ctx.addPath(path)
         ctx.setFillColor(theme.isDark ? CGColor(red: 0.12, green: 0.15, blue: 0.21, alpha: 0.94) : CGColor(red: 1, green: 1, blue: 1, alpha: 0.94))
         ctx.fillPath()
@@ -2018,7 +2064,6 @@ public final class CircuitCanvasNSView: NSView {
         let path = CGPath(roundedRect: pillRect, cornerWidth: pillH / 2, cornerHeight: pillH / 2, transform: nil)
 
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 8, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25))
         ctx.addPath(path)
         ctx.setFillColor(
             theme.isDark
@@ -2128,9 +2173,9 @@ public final class CircuitCanvasNSView: NSView {
 
     private func drawSelectedWireHandles(in ctx: CGContext, theme: CanvasTheme, wires: [Wire]) {
         guard !selection.wireIDs.isEmpty else { return }
-        let invScale = 1.0 / max(0.5, min(2.0, zoom))
-        let wpRadius: CGFloat = 5.0 * invScale
-        let diamondR: CGFloat = 4.5 * invScale
+        let invScale = 1.0 / zoom
+        let wpRadius: CGFloat = 3.5 * invScale
+        let diamondR: CGFloat = 3.5 * invScale
 
         for wire in wires where selection.wireIDs.contains(wire.id) {
             // 1. Midpoint diamond bend handles on orthogonal segments
@@ -2147,8 +2192,6 @@ public final class CircuitCanvasNSView: NSView {
                 diamond.addLine(to: CGPoint(x: h.canvasPoint.x - r, y: h.canvasPoint.y))
                 diamond.closeSubpath()
 
-                ctx.saveGState()
-                ctx.setShadow(offset: CGSize(width: 0, height: 1 * invScale), blur: 3 * invScale, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25))
                 ctx.addPath(diamond)
                 ctx.setFillColor(
                     isHovered
@@ -2156,11 +2199,10 @@ public final class CircuitCanvasNSView: NSView {
                         : (theme.isDark ? CGColor(red: 0.14, green: 0.18, blue: 0.25, alpha: 0.96) : CGColor(red: 1, green: 1, blue: 1, alpha: 0.96))
                 )
                 ctx.fillPath()
-                ctx.restoreGState()
 
                 ctx.addPath(diamond)
                 ctx.setStrokeColor(isHovered ? CGColor(red: 1, green: 1, blue: 1, alpha: 0.95) : theme.accentBlue)
-                ctx.setLineWidth(1.5 * invScale)
+                ctx.setLineWidth(invScale)
                 ctx.strokePath()
             }
 
@@ -2177,24 +2219,22 @@ public final class CircuitCanvasNSView: NSView {
                 let r = isHovered ? wpRadius * 1.25 : wpRadius
                 let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
 
-                ctx.saveGState()
-                ctx.setShadow(offset: CGSize(width: 0, height: 1 * invScale), blur: 3.5 * invScale, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.28))
                 ctx.setFillColor(
                     isHovered
                         ? theme.accentBlue
                         : (theme.isDark ? CGColor(red: 0.96, green: 0.98, blue: 1.0, alpha: 1.0) : CGColor(red: 1, green: 1, blue: 1, alpha: 1))
                 )
                 ctx.fillEllipse(in: rect)
-                ctx.restoreGState()
 
                 ctx.setStrokeColor(isHovered ? CGColor(red: 1, green: 1, blue: 1, alpha: 1) : theme.accentBlue)
-                ctx.setLineWidth((isHovered ? 2.0 : 1.7) * invScale)
+                ctx.setLineWidth(invScale)
                 ctx.strokeEllipse(in: rect)
             }
         }
     }
 
-    private func hitTestWaypointHandle(worldPoint: CGPoint, tolerance: CGFloat = 9.0) -> (wire: Wire, index: Int)? {
+    private func hitTestWaypointHandle(worldPoint: CGPoint, tolerance: CGFloat? = nil) -> (wire: Wire, index: Int)? {
+        let tolerance = tolerance ?? max(7, 8 / zoom)
         guard !selection.wireIDs.isEmpty else { return nil }
         let tol = tolerance * hitToleranceScale
         for wire in looseWires.reversed() where selection.wireIDs.contains(wire.id) {
@@ -2208,7 +2248,8 @@ public final class CircuitCanvasNSView: NSView {
         return nil
     }
 
-    private func hitTestMidpointHandle(worldPoint: CGPoint, tolerance: CGFloat = 9.0) -> WireMidpointHandle? {
+    private func hitTestMidpointHandle(worldPoint: CGPoint, tolerance: CGFloat? = nil) -> WireMidpointHandle? {
+        let tolerance = tolerance ?? max(7, 8 / zoom)
         guard !selection.wireIDs.isEmpty else { return nil }
         let tol = tolerance * hitToleranceScale
         for wire in looseWires.reversed() where selection.wireIDs.contains(wire.id) {
@@ -2302,7 +2343,7 @@ public final class CircuitCanvasNSView: NSView {
 
     private func drawWireEndpointHandles(in ctx: CGContext, theme: CanvasTheme, document doc: CircuitDocument) {
         guard tool == .select, !selection.wireIDs.isEmpty else { return }
-        let invScale = 1.0 / max(0.5, min(2.0, zoom))
+        let invScale = 1.0 / zoom
         var dragged: [WireEndpointRef] = []
         if case .draggingEndpoint(let state) = dragMode {
             dragged = state.moving
@@ -2326,15 +2367,16 @@ public final class CircuitCanvasNSView: NSView {
         if case .draggingEndpoint(let state) = dragMode, state.didMove,
            let target = state.target, let grid = document.worldPosition(for: target) {
             let center = grid.toCanvasPoint()
-            let r = 9.0 * invScale
+            let r = 7.0 * invScale
             ctx.setStrokeColor(theme.accentBlue)
-            ctx.setLineWidth(2.0 * invScale)
+            ctx.setLineWidth(invScale)
             ctx.strokeEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
         }
     }
 
     /// Nearest endpoint handle of a selected wire; the topmost wire wins ties.
-    private func hitTestEndpointHandle(worldPoint: CGPoint, tolerance: CGFloat = 9.0) -> WireEndpointRef? {
+    private func hitTestEndpointHandle(worldPoint: CGPoint, tolerance: CGFloat? = nil) -> WireEndpointRef? {
+        let tolerance = tolerance ?? max(7, 8 / zoom)
         guard tool == .select, !selection.wireIDs.isEmpty else { return nil }
         var bestDist = tolerance * hitToleranceScale
         var best: WireEndpointRef?
@@ -2595,13 +2637,8 @@ public final class CircuitCanvasNSView: NSView {
 
         ctx.saveGState()
 
-        // Translucent card background with crisp border & soft elevation shadow
+        // Translucent card background with crisp border
         ctx.saveGState()
-        ctx.setShadow(
-            offset: CGSize(width: 0, height: 2),
-            blur: 8,
-            color: CGColor(red: 0, green: 0, blue: 0, alpha: theme.isDark ? 0.42 : 0.18)
-        )
         ctx.addPath(bgPath)
         ctx.setFillColor(
             theme.isDark
@@ -2925,7 +2962,8 @@ public final class CircuitCanvasNSView: NSView {
             telemetry: snapshot.componentTelemetry[comp.id],
             isSimulating: isSimulationActive,
             showReferenceDesignators: displayOptions.showReferenceDesignators,
-            showComponentValues: displayOptions.showComponentValues
+            showComponentValues: displayOptions.showComponentValues,
+            side: currentLabelSides()[comp.id] ?? .above
         )
     }
 
@@ -3876,7 +3914,20 @@ public final class CircuitCanvasNSView: NSView {
             resetLabelOffsets(componentIDs: [comp.id])
             return
         }
-        dragMode = .draggingComponentLabel(componentID: comp.id, startWorld: wp, originalOffset: comp.labelOffset)
+        // Dragged offsets are measured from the spot above the part. Starting from wherever the label
+        // was placed automatically keeps it under the pointer.
+        var start = wp
+        if comp.labelOffset == nil, let descriptor = document.descriptor(for: comp.typeID),
+           let layout = labelLayout(for: comp) {
+            let above = LabelPlacer.rect(
+                side: .above,
+                bounds: ComponentRenderer.componentWorldBounds(component: comp, descriptor: descriptor),
+                size: layout.rect.size
+            )
+            start.x -= layout.rect.minX - above.minX
+            start.y -= layout.rect.minY - above.minY
+        }
+        dragMode = .draggingComponentLabel(componentID: comp.id, startWorld: start, originalOffset: comp.labelOffset)
     }
 
     private func dragComponentLabel(componentID: UUID, startWorld: CGPoint, originalOffset: GridPoint?, to wp: CGPoint) {
