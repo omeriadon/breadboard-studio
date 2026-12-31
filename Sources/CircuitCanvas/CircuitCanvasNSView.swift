@@ -115,6 +115,12 @@ public final class CircuitCanvasNSView: NSView {
     public var onZoomChange: ((CGFloat) -> Void)?
 
     /// A net picked outside the canvas (the Outline & Nets list), kept lit until cleared.
+    /// Connections made inside breadboard strips. The schematic draws them as lines and pares the
+    /// boards back to a faint outline; empty leaves the boards drawn in full.
+    public var breadboardLinks: [BreadboardLink] = [] {
+        didSet { if breadboardLinks != oldValue { needsDisplay = true } }
+    }
+
     public var highlightedNet: ElectricalNet? {
         didSet { if highlightedNet != oldValue { needsDisplay = true } }
     }
@@ -744,6 +750,10 @@ public final class CircuitCanvasNSView: NSView {
                     ctx.setAlpha(0.55)
                 }
             }
+            if renderStyle == .schematic, !breadboardLinks.isEmpty {
+                ctx.saveGState()
+                ctx.setAlpha(effectiveSelection.breadboardIDs.contains(bb.id) ? 0.6 : 0.16)
+            }
             ComponentRenderer.drawBreadboard(
                 bb,
                 in: ctx,
@@ -757,9 +767,16 @@ public final class CircuitCanvasNSView: NSView {
                 isSimulating: simActive,
                 renderStyle: renderStyle
             )
+            if renderStyle == .schematic, !breadboardLinks.isEmpty {
+                ctx.restoreGState()
+            }
             if bbOffset != .zero || dimForCancel {
                 ctx.restoreGState()
             }
+        }
+
+        if renderStyle == .schematic, !breadboardLinks.isEmpty {
+            drawBreadboardLinks(in: ctx, theme: theme)
         }
 
         // An endpoint drag previews its result without touching the document until mouse up.
@@ -1152,6 +1169,23 @@ public final class CircuitCanvasNSView: NSView {
         ctx.setLineDash(phase: 0, lengths: [])
         ctx.setFillColor(theme.accentBlue.copy(alpha: 0.65) ?? theme.accentBlue)
         ctx.fillEllipse(in: CGRect(x: pt.x - 2.2, y: pt.y - 2.2, width: 4.4, height: 4.4))
+        ctx.restoreGState()
+    }
+
+    private func drawBreadboardLinks(in ctx: CGContext, theme: CanvasTheme) {
+        ctx.saveGState()
+        ctx.setStrokeColor(theme.textPrimary.copy(alpha: 0.75) ?? theme.textPrimary)
+        ctx.setLineWidth(1.6)
+        ctx.setLineJoin(.round)
+        for link in breadboardLinks {
+            guard let start = document.worldPosition(for: link.from),
+                  let end = document.worldPosition(for: link.to) else { continue }
+            let points = WireRouter.route(from: start, to: end, style: .orthogonal, waypoints: []).map { $0.toCanvasPoint() }
+            guard let first = points.first else { continue }
+            ctx.move(to: first)
+            points.dropFirst().forEach { ctx.addLine(to: $0) }
+        }
+        ctx.strokePath()
         ctx.restoreGState()
     }
 
