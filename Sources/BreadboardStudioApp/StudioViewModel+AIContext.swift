@@ -33,7 +33,8 @@ extension StudioViewModel {
                 .sorted { $0.key < $1.key }
                 .map { "\($0.key)=\($0.value.stringValue ?? $0.value.doubleValue.map { String($0) } ?? "\($0.value)")" }
                 .joined(separator: ", ")
-            return "\(component.label): \(descriptor?.displayName ?? component.typeID)"
+            return "\(component.label): \(descriptor?.displayName ?? component.typeID) "
+                + "typeID=\(component.typeID) at (\(component.position.x),\(component.position.y)) rotation \(component.rotation.rawValue)"
                 + (properties.isEmpty ? "" : " [\(properties)]")
         }
         let wires = document.wires.map { "\(name($0.start)) → \(name($0.end))" }
@@ -50,6 +51,12 @@ extension StudioViewModel {
             "Circuit: \(document.title)",
             "Mode: \(isSimulating ? "Simulate (live readings)" : "Edit (DC operating point)")",
         ]
+        if let area = AICircuitActionExecutor.bounds(of: document) {
+            lines.append("Occupied area: x \(area.minX) to \(area.maxX), y \(area.minY) to \(area.maxY). "
+                + "Space below is free from y = \(area.maxY + 6); put additions “under” the design there.")
+        } else {
+            lines.append("The canvas is empty.")
+        }
         lines += list("Breadboards", boards)
         lines += list("Components", components)
         lines += list("Wires", wires)

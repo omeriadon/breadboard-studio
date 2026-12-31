@@ -1395,6 +1395,11 @@ public enum ComponentRenderer {
         let h = CGFloat(descriptor.bodySize.height) * pitch
         let rect = CGRect(x: 0, y: 0, width: w, height: h)
 
+        if let artwork = descriptor.artwork {
+            CustomPartRenderer.draw(artwork, component: component, in: ctx, theme: theme)
+            return
+        }
+
         switch descriptor.symbolKind {
         case .voltageSource:
             drawDCPowerSupply(component, rect: rect, telemetry: telemetry, in: ctx, theme: theme)
@@ -1445,7 +1450,9 @@ public enum ComponentRenderer {
         case .pnpTransistor:
             drawBJT(rect: rect, isPNP: true, telemetry: telemetry, in: ctx, theme: theme)
         case .nMosfet:
-            drawNMOSFET(rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+            drawMOSFET(isPChannel: false, telemetry: telemetry, in: ctx, theme: theme)
+        case .pMosfet:
+            drawMOSFET(isPChannel: true, telemetry: telemetry, in: ctx, theme: theme)
         case .opAmp:
             drawOpAmp(rect: rect, in: ctx, theme: theme)
         case .timer555:
@@ -1517,6 +1524,11 @@ public enum ComponentRenderer {
         let stroke = theme.textPrimary
         let cy = pitch
         let cx = rect.midX
+
+        if let artwork = descriptor.artwork {
+            CustomPartRenderer.draw(artwork, component: component, in: ctx, theme: theme)
+            return
+        }
 
         ctx.saveGState()
         ctx.setLineCap(.round)
@@ -1805,7 +1817,9 @@ public enum ComponentRenderer {
         case .pnpTransistor:
             drawBJT(rect: rect, isPNP: true, telemetry: telemetry, in: ctx, theme: theme)
         case .nMosfet:
-            drawNMOSFET(rect: rect, telemetry: telemetry, in: ctx, theme: theme)
+            drawMOSFET(isPChannel: false, telemetry: telemetry, in: ctx, theme: theme)
+        case .pMosfet:
+            drawMOSFET(isPChannel: true, telemetry: telemetry, in: ctx, theme: theme)
         case .opAmp:
             drawOpAmp(rect: rect, in: ctx, theme: theme)
 
@@ -2825,7 +2839,7 @@ public enum ComponentRenderer {
         }
     }
 
-    private static func drawNMOSFET(rect: CGRect, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
+    private static func drawMOSFET(isPChannel: Bool, telemetry: ComponentTelemetry?, in ctx: CGContext, theme: CanvasTheme) {
         let cx = pitch * 1.45
         let cy = pitch * 1.35
         let r: CGFloat = 22
@@ -2856,7 +2870,21 @@ public enum ComponentRenderer {
         ctx.move(to: CGPoint(x: cx - 4, y: cy + 9))
         ctx.addLine(to: CGPoint(x: pitch * 2, y: cy + 9))
         ctx.addLine(to: CGPoint(x: pitch * 2, y: pitch * 3))
+        // Body lead, tied to the source: drawn at the bottom on N-channel parts and the top on P-channel.
+        ctx.move(to: CGPoint(x: cx - 4, y: cy))
+        ctx.addLine(to: CGPoint(x: pitch * 2, y: cy))
+        ctx.addLine(to: CGPoint(x: pitch * 2, y: isPChannel ? cy - 9 : cy + 9))
         ctx.strokePath()
+
+        // The body arrow points into an N channel and out of a P channel.
+        let tip = isPChannel ? cx + 10 : cx - 3
+        let tail: CGFloat = isPChannel ? -6 : 6
+        ctx.setFillColor(theme.textPrimary)
+        ctx.move(to: CGPoint(x: tip, y: cy))
+        ctx.addLine(to: CGPoint(x: tip + tail, y: cy - 4))
+        ctx.addLine(to: CGPoint(x: tip + tail, y: cy + 4))
+        ctx.closePath()
+        ctx.fillPath()
     }
 
     private static func drawOpAmp(rect: CGRect, in ctx: CGContext, theme: CanvasTheme) {

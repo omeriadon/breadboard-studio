@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Every key here must be allowed by the provisioning profile, or macOS kills the app at launch.
+         The KVS identifier matches iOS/BreadboardStudioiOS.entitlements so settings and Live Sync pair. -->
+    <key>com.apple.application-identifier</key>
+    <string>P6PV2R9443.com.breadboardstudio.app</string>
+    <key>com.apple.developer.team-identifier</key>
+    <string>P6PV2R9443</string>
+    <key>com.apple.developer.ubiquity-kvstore-identifier</key>
+    <string>P6PV2R9443.com.breadboardstudio.app</string>
+    <key>com.apple.security.get-task-allow</key>
+    <true/>
+</dict>
+</plist>

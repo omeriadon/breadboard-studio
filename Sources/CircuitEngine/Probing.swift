@@ -240,7 +240,7 @@ public enum OverloadDetector {
     /// Semiconductors and ICs, whose packages share one dissipation limit. Modules and boards are
     /// left to their own models.
     private static let powerLimited: Set<SymbolKind> = [
-        .diode, .zenerDiode, .npnTransistor, .pnpTransistor, .nMosfet, .opAmp, .timer555, .customIC,
+        .diode, .zenerDiode, .npnTransistor, .pnpTransistor, .nMosfet, .pMosfet, .opAmp, .timer555, .customIC,
         .lm7805, .ams1117, .l293d, .pc817, .levelShifter, .cd4511, .cd4017,
         .ic74HC00, .ic74HC02, .ic74HC04, .ic74HC08, .ic74HC14, .ic74HC32, .ic74HC74, .ic74HC86,
         .ic74HC138, .ic74HC161, .ic74HC595,

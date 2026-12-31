@@ -234,6 +234,15 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Circuit Analyzer…", "chart.xyaxis.line", "⌥⌘A", keywords: "dc sweep bode frequency truth table parametric monte carlo tolerance logic timing pwm uart spi i2c") {
                 viewModel.showCircuitAnalyzer()
             },
+            action("Part Designer…", "square.and.pencil", keywords: "custom part symbol footprint create draw") {
+                PartDesignerSheetController.present(viewModel: viewModel)
+            },
+            action("Testbench…", "checklist", keywords: "test assert check pass fail measure") {
+                TestbenchSheetController.present(viewModel: viewModel)
+            },
+            action("Check Lab Work…", "graduationcap", keywords: "guided lab objectives grade verify") {
+                LabCheckSheetController.present(viewModel: viewModel)
+            },
             action("PCB Sync, DRC & Gerber Export…", "cpu", keywords: "eco layout ratsnest footprint fabrication manufacture") {
                 PCBSyncSheetController.present(viewModel: viewModel)
             },
@@ -369,9 +378,8 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
         let viewModel = viewModel
         let builtIn = ComponentCatalog.shared.allDescriptors
         let builtInIDs = Set(builtIn.map(\.typeID))
-        let custom = viewModel.document.subcircuits
+        let custom = viewModel.document.localDescriptors
             .filter { !builtInIDs.contains($0.typeID) }
-            .map { $0.makeDescriptor() }
 
         return (builtIn + custom).map { descriptor in
             PaletteCommand(
@@ -390,9 +398,8 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
         let viewModel = viewModel
         let builtIn = ComponentCatalog.shared.allDescriptors
         let builtInIDs = Set(builtIn.map(\.typeID))
-        let custom = viewModel.document.subcircuits
+        let custom = viewModel.document.localDescriptors
             .filter { !builtInIDs.contains($0.typeID) }
-            .map { $0.makeDescriptor() }
         let all = builtIn + custom
         let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.typeID, $0) })
 

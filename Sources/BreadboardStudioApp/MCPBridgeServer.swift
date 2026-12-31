@@ -14,6 +14,8 @@ final class MCPBridgeServer {
     private let router: MCPBridgeRouter
     private var listener: NWListener?
     private(set) var isListening = false
+    /// The port this process's bridge is serving, if any.
+    private(set) static var listeningPort: UInt16?
 
     init(router: MCPBridgeRouter) {
         self.router = router
@@ -34,7 +36,9 @@ final class MCPBridgeServer {
         listener.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
                 switch state {
-                case .ready: self?.isListening = true
+                case .ready:
+                    self?.isListening = true
+                    Self.listeningPort = port.rawValue
                 case .failed, .cancelled: self?.stop()
                 default: break
                 }
@@ -48,6 +52,7 @@ final class MCPBridgeServer {
     }
 
     func stop() {
+        if isListening { Self.listeningPort = nil }
         isListening = false
         listener?.cancel()
         listener = nil
