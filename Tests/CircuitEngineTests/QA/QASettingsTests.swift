@@ -19,7 +19,7 @@ struct QASettingsSyncTests {
         return (SyncedSettingsStore(defaults: defaults, cloud: cloud, observeSystemStore: false), defaults)
     }
 
-    @Test(arguments: SyncedSettingsStore.syncedKeys.sorted())
+    @Test(arguments: await SyncedSettingsStore.syncedKeys.sorted())
     func syncedKeyTravelsToAnotherDevice(key: String) {
         let cloud = QACloud()
         let (first, _) = store(cloud)
@@ -29,7 +29,7 @@ struct QASettingsSyncTests {
         #expect(defaults.string(forKey: key) == "qa-value")
     }
 
-    @Test(arguments: SyncedSettingsStore.syncedKeys.sorted())
+    @Test(arguments: await SyncedSettingsStore.syncedKeys.sorted())
     func overriddenKeyStaysOnThisDevice(key: String) {
         let cloud = QACloud()
         let (local, defaults) = store(cloud)
