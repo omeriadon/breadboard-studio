@@ -97,7 +97,7 @@ struct QAMacWindowTests {
     @Test(arguments: CanvasViewMode.allCases)
     func everyViewModeLaysOutACanvas(mode: CanvasViewMode) async throws {
         let (controller, root, model) = try await studio(TemplateLibrary.makeVoltageDivider())
-        model.viewMode = mode
+        model.setViewMode(mode)
         try await Task.sleep(for: .milliseconds(150))
         root.layoutSubtreeIfNeeded()
         #expect(root.bounds.width >= 1_100)
