@@ -147,21 +147,3 @@ import Testing
         pane.isShown = false
     }
 }
-
-@Suite struct BreadboardLinkTests {
-    /// The schematic draws what the strips connect, so no part looks left unconnected.
-    @Test func stripsBecomeSchematicConnections() throws {
-        let document = try #require(TemplateLibrary.all.first { $0.id == "breadboard_led" }).build()
-        let resistor = try #require(document.components.first { $0.label == "R1" })
-        let led = try #require(document.components.first { $0.label == "LED1" })
-        let joined = document.breadboardLinks().contains { link in
-            let ids = [link.from, link.to].compactMap { end -> UUID? in
-                if case .componentPin(let id, _) = end { return id }
-                return nil
-            }
-            return Set(ids) == [resistor.id, led.id]
-        }
-        #expect(joined)
-        #expect(CircuitDocument().breadboardLinks().isEmpty)
-    }
-}

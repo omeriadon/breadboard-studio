@@ -61,6 +61,10 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     public var labels: [CanvasLabel]
     public var netLabels: [NetLabel] = []
     public var wireBuses: [WireBus] = []
+    /// Where the schematic view shows notes and dragged symbols.
+    public var schematicPositions: [String: GridPoint] = [:]
+    /// Wire routes dragged by hand in the schematic view.
+    public var schematicRoutes: [String: [GridPoint]] = [:]
 
     public init(
         schemaVersion: Int = CircuitDocument.currentSchemaVersion,
@@ -101,6 +105,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
         case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels, wireBuses, customParts
+        case schematicPositions, schematicRoutes
     }
 
     /// Files saved before labels, net labels or PCB layout existed lack those keys; they decode as empty.
@@ -122,6 +127,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         netLabels = try values.decodeIfPresent([NetLabel].self, forKey: .netLabels) ?? []
         wireBuses = try values.decodeIfPresent([WireBus].self, forKey: .wireBuses) ?? []
         customParts = try values.decodeIfPresent([CustomPartDefinition].self, forKey: .customParts) ?? []
+        schematicPositions = try values.decodeIfPresent([String: GridPoint].self, forKey: .schematicPositions) ?? [:]
+        schematicRoutes = try values.decodeIfPresent([String: [GridPoint]].self, forKey: .schematicRoutes) ?? [:]
     }
 
     public func encodeJSON() throws -> Data {
@@ -362,6 +369,8 @@ extension CircuitDocument {
         apply(\.labels)
         apply(\.netLabels)
         apply(\.wireBuses)
+        if old.schematicPositions != new.schematicPositions { result.schematicPositions = new.schematicPositions }
+        if old.schematicRoutes != new.schematicRoutes { result.schematicRoutes = new.schematicRoutes }
         return result
     }
 }

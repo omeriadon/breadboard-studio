@@ -267,6 +267,9 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Schematic View", "point.3.connected.trianglepath.dotted", "⌃⌘2", keywords: "diagram symbols") {
                 viewModel.setViewMode(.schematic)
             },
+            action("Arrange Schematic", "rectangle.3.group", keywords: "schematic layout tidy reset positions") {
+                viewModel.arrangeSchematic()
+            },
             action("PCB View", "cpu", "⌃⌘3", keywords: "board footprint route trace ratsnest") {
                 viewModel.setViewMode(.pcb)
             },

@@ -443,7 +443,11 @@ public final class CircuitSimulator {
             history.removeFirst(history.count - Self.historyLimit)
         }
 
-        return SimulationSnapshot(
+        var pinCurrents: [UUID: [String: Double]] = [:]
+        for case (.pin(let part, let pin), let current) in pinInjections {
+            pinCurrents[part, default: [:]][pin] = current
+        }
+        var result = SimulationSnapshot(
             time: time,
             nodeVoltages: nodeVoltages,
             componentTelemetry: telemetry,
@@ -457,6 +461,8 @@ public final class CircuitSimulator {
             componentTemperaturesC: temperatures,
             componentFailureStates: failures
         )
+        result.pinCurrents = pinCurrents
+        return result
     }
 
     // MARK: - Transient

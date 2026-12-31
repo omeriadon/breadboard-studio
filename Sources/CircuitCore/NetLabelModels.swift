@@ -17,6 +17,11 @@ public struct NetLabel: Identifiable, Hashable, Codable, Equatable, Sendable {
     public var position: GridPoint
     public var isGlobalPower: Bool
     public var style: NetLabelStyle
+    /// How the schematic draws a generated name: as a flag even when it is a supply or ground,
+    /// and which way the flag points. Neither is saved.
+    public var drawsAsFlag = false
+    public var drawsAsSymbol = false
+    public var pointsLeft = false
 
     public init(
         id: UUID = UUID(),

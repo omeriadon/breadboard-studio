@@ -62,9 +62,9 @@ extension StudioViewModel {
     /// Edits the document as the view in use draws it, then stores the result.
     func editInFocusedView(_ edit: (inout CircuitDocument, CanvasViewMode) -> Void) {
         let mode = partViewMode
-        var updated = document.projected(for: mode)
+        var updated = drawnDocument(mode)
         edit(&updated, mode)
-        applyDocumentChange(document.mergingViewEdit(updated, from: mode), recordUndo: true)
+        commitViewEdit(updated, from: mode)
     }
 
     func deleteSelectedCopper() {
@@ -104,13 +104,8 @@ extension StudioViewModel {
     /// What both panes light up in split view; `nil` dims nothing.
     public func crossProbeHighlight() -> CrossProbeHighlight? {
         guard isSplitView else { return nil }
-        let query = CrossProbeQuery(
-            componentIDs: selection.componentIDs,
-            wireIDs: selection.wireIDs,
-            netIDs: probedNetID.map { [$0] } ?? [],
-            traceIDs: pcbTraceSelection
-        )
-        guard !query.isEmpty else { return nil }
+        guard !selection.componentIDs.isEmpty || !selection.wireIDs.isEmpty || probedNetID != nil
+            || !pcbTraceSelection.isEmpty else { return nil }
         if crossProbeNetCache?.document.components != document.components
             || crossProbeNetCache?.document.wires != document.wires
             || crossProbeNetCache?.document.breadboards != document.breadboards {
@@ -123,6 +118,21 @@ extension StudioViewModel {
             }
             crossProbeNetCache = (document, nets)
         }
-        return CrossProbeHighlight.compute(query, document: document, nets: crossProbeNetCache?.nets ?? [])
+        let nets = crossProbeNetCache?.nets ?? []
+
+        // A wire only the schematic has stands for the net of the pins it joins.
+        var wireIDs = selection.wireIDs
+        var netIDs: Set<Int> = probedNetID.map { [$0] } ?? []
+        for id in selection.wireIDs where !document.wires.contains(where: { $0.id == id }) {
+            guard let pins = schematicCache?.pins(ofWire: id), !pins.isEmpty else { continue }
+            let wanted = Set(pins.map { CrossProbePin(componentID: $0.componentID, pinID: $0.pinID) })
+            netIDs.formUnion(nets.filter { !$0.pins.isDisjoint(with: wanted) }.map(\.id))
+            wireIDs.remove(id)
+        }
+        let query = CrossProbeQuery(
+            componentIDs: selection.componentIDs, wireIDs: wireIDs, netIDs: netIDs, traceIDs: pcbTraceSelection
+        )
+        guard !query.isEmpty else { return nil }
+        return CrossProbeHighlight.compute(query, document: document, nets: nets)
     }
 }

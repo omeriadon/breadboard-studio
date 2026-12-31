@@ -290,6 +290,13 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
     public var schematicPosition: GridPoint?
     /// The part's turn in the schematic view; `nil` follows `rotation`.
     public var schematicRotation: Rotation?
+    /// The part's mirroring in the schematic view; `nil` follows the breadboard's.
+    public var schematicFlippedHorizontal: Bool?
+    public var schematicFlippedVertical: Bool?
+    /// Where the schematic draws the name and value, when dragged.
+    public var schematicLabelOffset: GridPoint?
+    /// Set on the parts of a schematic view, whose symbols are slimmer than their bodies. Not saved.
+    public var isSchematicSymbol = false
 
     public init(
         id: UUID = UUID(),
@@ -320,6 +327,7 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, typeID, label, position, rotation, properties, labelOffset
         case flippedHorizontal, flippedVertical, schematicPosition, schematicRotation
+        case schematicFlippedHorizontal, schematicFlippedVertical, schematicLabelOffset
     }
 
     /// Files saved before mirroring existed lack the flip keys; they decode as not flipped.
@@ -336,6 +344,9 @@ public struct ComponentInstance: Hashable, Codable, Sendable, Identifiable {
         flippedVertical = try values.decodeIfPresent(Bool.self, forKey: .flippedVertical) ?? false
         schematicPosition = try values.decodeIfPresent(GridPoint.self, forKey: .schematicPosition)
         schematicRotation = try values.decodeIfPresent(Rotation.self, forKey: .schematicRotation)
+        schematicFlippedHorizontal = try values.decodeIfPresent(Bool.self, forKey: .schematicFlippedHorizontal)
+        schematicFlippedVertical = try values.decodeIfPresent(Bool.self, forKey: .schematicFlippedVertical)
+        schematicLabelOffset = try values.decodeIfPresent(GridPoint.self, forKey: .schematicLabelOffset)
     }
 
     /// Mirrors the part as seen on screen. The flip flags apply before rotation,
@@ -426,8 +437,6 @@ public struct Wire: Hashable, Codable, Sendable, Identifiable {
     public var routingStyle: WireRoutingStyle
     public var waypoints: [GridPoint]
     public var label: String
-    /// Bend points used by the schematic view when a connected part is placed separately there.
-    public var schematicWaypoints: [GridPoint]?
 
     public init(
         id: UUID = UUID(),

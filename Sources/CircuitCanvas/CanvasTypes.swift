@@ -329,6 +329,9 @@ public struct CanvasInteractionCallbacks {
     /// so the host can snapshot the pre-drag document for a single undo step.
     public var onBeginUndoGroup: (() -> Void)?
 
+    /// Fired when that gesture is over.
+    public var onEndUndoGroup: (() -> Void)?
+
     /// Fired when a continuous drag gesture is cancelled (e.g. released over a sidebar exclusion zone)
     /// so the host can discard the pending undo snapshot without leaving a phantom undo entry.
     public var onCancelUndoGroup: (() -> Void)?

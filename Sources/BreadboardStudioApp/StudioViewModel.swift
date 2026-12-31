@@ -44,6 +44,10 @@ public final class StudioViewModel: ObservableObject {
     var onDocumentEdited: (() -> Void)?
     /// Set by live sync: called after a different circuit takes this one's place.
     var onDocumentReplaced: (() -> Void)?
+    /// The schematic of the circuit, and the one held still under a drag.
+    var schematicCache: SchematicSheet?
+    var schematicGesture: SchematicSheet?
+    var isDraggingOnCanvas = false
     private var isReplacingDocument = false
     @Published public var selection = CanvasSelection() {
         didSet {
@@ -474,10 +478,16 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool = true) {
+        applyDocumentChange(updated, recordUndo: recordUndo, pinningSchematic: true)
+    }
+
+    /// - Parameter pinningSchematic: keep parts where the schematic has shown them.
+    func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool, pinningSchematic: Bool) {
         var updated = updated
         // An edit built from an older copy is still the same circuit to live sync.
         if updated.id == nil { updated.id = document.id }
         guard updated != document else { return }
+        if pinningSchematic, let schematicCache { updated = schematicCache.pinning(updated) }
         if !isApplyingBridgeEdit { editedByUserDuringAIRequest = true }
         if recordUndo {
             commitUndoGroup()
@@ -599,12 +609,12 @@ public final class StudioViewModel: ObservableObject {
     private func pruneSelection() {
         let validComps = Set(document.components.map(\.id))
         let validBoards = Set(document.breadboards.map(\.id))
-        let validWires = Set(document.wires.map(\.id))
+        let validWires = Set(document.wires.map(\.id)).union(schematicCache?.wireNets.keys.map { $0 } ?? [])
         selection.componentIDs.formIntersection(validComps)
         selection.breadboardIDs.formIntersection(validBoards)
         selection.wireIDs.formIntersection(validWires)
         selection.labelIDs.formIntersection(document.labels.map(\.id))
-        selection.netLabelIDs.formIntersection(document.netLabels.map(\.id))
+        selection.netLabelIDs.formIntersection(document.netLabels.map(\.id) + (schematicCache.map { $0.labelPins.keys.map { $0 } } ?? []))
         pcbTraceSelection.formIntersection(document.pcbTraces.map(\.id))
         pcbViaSelection.formIntersection(document.pcbVias.map(\.id))
     }
@@ -645,6 +655,20 @@ public final class StudioViewModel: ObservableObject {
         lastPlacement = instance
         noteRecentComponent(typeID)
         showToast("Added \(desc.displayName) (\(label))")
+    }
+
+    private func addToSchematic(typeID: String, at position: GridPoint, rotation: Rotation) {
+        guard let desc = document.descriptor(for: typeID) else { return }
+        let instance = ComponentInstance(
+            typeID: typeID,
+            label: document.nextLabel(forPrefix: desc.shortPrefix),
+            position: position,
+            rotation: rotation,
+            properties: desc.defaultPropertyMap
+        )
+        placeOnSchematic(instance)
+        lastPlacement = instance
+        noteRecentComponent(typeID)
     }
 
     /// Commits a part placed interactively on the canvas, keeping the rotation chosen while placing.
@@ -845,7 +869,14 @@ public final class StudioViewModel: ObservableObject {
 
     public func renameNetLabel(id: UUID, name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = document.netLabels.firstIndex(where: { $0.id == id }) else { return }
+        guard !trimmed.isEmpty else { return }
+        guard let index = document.netLabels.firstIndex(where: { $0.id == id }) else {
+            // A name the schematic made up; keeping it stores it on its pin.
+            editInFocusedView { view, _ in
+                for index in view.netLabels.indices where view.netLabels[index].id == id { view.netLabels[index].name = trimmed }
+            }
+            return
+        }
         var updated = document
         updated.netLabels[index].name = trimmed
         applyDocumentChange(updated, recordUndo: true)
@@ -853,7 +884,18 @@ public final class StudioViewModel: ObservableObject {
 
     /// Live edits from the inspector. Consecutive typing in the name field undoes as one step.
     public func updateNetLabel(id: UUID, name: String? = nil, style: NetLabelStyle? = nil) {
-        guard let index = document.netLabels.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = document.netLabels.firstIndex(where: { $0.id == id }) else {
+            editInFocusedView { view, _ in
+                for index in view.netLabels.indices where view.netLabels[index].id == id {
+                    if let name { view.netLabels[index].name = name }
+                    if let style {
+                        view.netLabels[index].style = style
+                        view.netLabels[index].isGlobalPower = style == .globalPower
+                    }
+                }
+            }
+            return
+        }
         var updated = document
         if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             updated.netLabels[index].name = name
@@ -876,7 +918,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     private func promptForNetLabelName(id: UUID) {
-        guard let label = document.netLabel(id: id) else { return }
+        guard let label = document.netLabel(id: id) ?? drawnDocument(partViewMode).netLabel(id: id) else { return }
         let alert = NSAlert()
         alert.messageText = "Rename Net Label"
         alert.informativeText = "Labels with the same name are one net."
@@ -1048,7 +1090,8 @@ public final class StudioViewModel: ObservableObject {
             return
         }
         guard !selection.isEmpty, confirmBreadboardRemoval() else { return }
-        var updated = document
+        let mode = partViewMode
+        var updated = drawnDocument(mode)
         if !selection.wireIDs.isEmpty {
             updated.removeWires(ids: selection.wireIDs)
         }
@@ -1065,7 +1108,7 @@ public final class StudioViewModel: ObservableObject {
             updated.removeNetLabels(ids: selection.netLabelIDs)
         }
         selection.clear()
-        applyDocumentChange(updated, recordUndo: true)
+        commitViewEdit(updated, from: mode)
     }
 
     private func confirmBreadboardRemoval() -> Bool {
@@ -1146,20 +1189,20 @@ public final class StudioViewModel: ObservableObject {
     public func applyWireStyle(color: WireColor? = nil, routingStyle: WireRoutingStyle? = nil) {
         if let color { setSetting(\.wireColor, color) }
         if let routingStyle { setSetting(\.wireRoutingStyle, routingStyle) }
-        var updated = document
-        for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
-            if let color { updated.wires[index].color = color }
-            if let routingStyle { updated.wires[index].routingStyle = routingStyle }
+        editInFocusedView { updated, _ in
+            for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
+                if let color { updated.wires[index].color = color }
+                if let routingStyle { updated.wires[index].routingStyle = routingStyle }
+            }
         }
-        applyDocumentChange(updated, recordUndo: true)
     }
 
     public func resetSelectedWaypoints() {
-        var updated = document
-        for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
-            updated.wires[index].waypoints = []
+        editInFocusedView { updated, _ in
+            for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
+                updated.wires[index].waypoints = []
+            }
         }
-        applyDocumentChange(updated, recordUndo: true)
     }
 
     public func runRulesCheck() {
@@ -1654,6 +1697,8 @@ public final class StudioViewModel: ObservableObject {
     func replaceDocument(_ newDocument: CircuitDocument, url: URL?, isSaved: Bool = true) {
         pendingUndoSnapshot = nil
         pendingUndoKey = nil
+        schematicCache = nil
+        schematicGesture = nil
         isReplacingDocument = true
         document = newDocument
         isReplacingDocument = false
@@ -1694,7 +1739,7 @@ public final class StudioViewModel: ObservableObject {
         canvasController.zoomToFit()
         // The board canvas fits itself between the panels.
         guard canvasController.pcbView == nil else { return }
-        let content = CircuitExporter.contentBounds(for: document.projected(for: viewMode)).insetBy(dx: -56, dy: -56)
+        let content = CircuitExporter.contentBounds(for: drawnDocument(viewMode)).insetBy(dx: -56, dy: -56)
         guard content.width > 0, content.height > 0,
               unobstructedCanvasSize.width > 100, unobstructedCanvasSize.height > 100 else { return }
         func fit(_ size: CGSize) -> CGFloat {
@@ -1925,16 +1970,24 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// Exports draw the view on screen.
+    private var exportStyle: ComponentRenderStyle { viewMode == .schematic ? .schematic : .physical }
+
+    private var exportedSnapshot: SimulationSnapshot {
+        viewMode == .schematic ? schematicSheet.snapshot(exportSnapshot) : exportSnapshot
+    }
+
     public func exportPNG() {
         export("PNG", type: .png, fileName: "\(sanitizedFilename(document.title)).png") {
             CircuitExporter.exportPNG(
-                document: document,
-                snapshot: exportSnapshot,
+                document: drawnDocument(viewMode),
+                snapshot: exportedSnapshot,
                 scale: CGFloat(settings.exportScale),
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
-                showPinLabels: displayOptions.showPinLabels
+                showPinLabels: displayOptions.showPinLabels,
+                renderStyle: exportStyle
             )
         }
     }
@@ -1942,12 +1995,13 @@ public final class StudioViewModel: ObservableObject {
     public func exportPDF() {
         export("PDF", type: .pdf, fileName: "\(sanitizedFilename(document.title)).pdf") {
             CircuitExporter.exportPDF(
-                document: document,
-                snapshot: exportSnapshot,
+                document: drawnDocument(viewMode),
+                snapshot: exportedSnapshot,
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
-                showPinLabels: displayOptions.showPinLabels
+                showPinLabels: displayOptions.showPinLabels,
+                renderStyle: exportStyle
             )
         }
     }
@@ -1955,12 +2009,13 @@ public final class StudioViewModel: ObservableObject {
     public func exportSVG() {
         export("SVG", type: .svg, fileName: "\(sanitizedFilename(document.title)).svg") {
             Data(CircuitExporter.exportSVG(
-                document: document,
-                snapshot: exportSnapshot,
+                document: drawnDocument(viewMode),
+                snapshot: exportedSnapshot,
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
-                showPinLabels: displayOptions.showPinLabels
+                showPinLabels: displayOptions.showPinLabels,
+                renderStyle: exportStyle
             ).utf8)
         }
     }
@@ -2028,8 +2083,7 @@ public final class StudioViewModel: ObservableObject {
         var callbacks = CanvasInteractionCallbacks(
             onDocumentChange: { [weak self] updated, recordUndo in
                 guard let self else { return }
-                let mode = mode?() ?? circuitViewMode
-                applyDocumentChange(document.mergingViewEdit(updated, from: mode), recordUndo: recordUndo)
+                commitViewEdit(updated, from: mode?() ?? circuitViewMode, recordUndo: recordUndo)
             },
             onSelectionChange: { [weak self] newSelection in
                 self?.selection = newSelection
@@ -2038,10 +2092,20 @@ public final class StudioViewModel: ObservableObject {
                 self?.probedNetID = nil
             },
             onDropComponent: { [weak self] typeID, position in
-                self?.addComponent(typeID: typeID, at: position)
+                guard let self else { return }
+                if (mode?() ?? circuitViewMode) == .schematic {
+                    addToSchematic(typeID: typeID, at: position, rotation: .deg0)
+                } else {
+                    addComponent(typeID: typeID, at: position)
+                }
             },
             onDropBreadboard: { [weak self] kind, position in
-                self?.addBreadboard(kind: kind, at: position)
+                guard let self else { return }
+                if (mode?() ?? circuitViewMode) == .schematic {
+                    showToast("Add breadboards in Breadboard view")
+                } else {
+                    addBreadboard(kind: kind, at: position)
+                }
             },
             onToggleComponent: { [weak self] componentID, propertyKey in
                 self?.handleInteractiveToggle(componentID: componentID, pinID: propertyKey)
@@ -2052,17 +2116,25 @@ public final class StudioViewModel: ObservableObject {
                 }
             },
             onBeginUndoGroup: { [weak self] in
-                self?.beginUndoGroup()
+                guard let self else { return }
+                isDraggingOnCanvas = true
+                if (mode?() ?? circuitViewMode) == .schematic { beginSchematicGesture() }
+                beginUndoGroup()
             },
             onToolChange: { [weak self] newTool in
                 self?.tool = newTool
             }
         )
+        callbacks.onEndUndoGroup = { [weak self] in
+            self?.endSchematicGesture()
+        }
         callbacks.onCancelUndoGroup = { [weak self] in
             self?.cancelUndoGroup()
         }
         callbacks.onProbe = { [weak self] quantity in
-            self?.addProbeChannel(quantity)
+            guard let self else { return }
+            let isSchematic = (mode?() ?? circuitViewMode) == .schematic
+            addProbeChannel(isSchematic ? schematicSheet.storedQuantity(quantity) : quantity)
         }
         callbacks.onToggleCheatSheet = { [weak self] in
             self?.showCheatSheet.toggle()
@@ -2071,13 +2143,30 @@ public final class StudioViewModel: ObservableObject {
             self?.repeatLastPlacement()
         }
         callbacks.onProbePlaced = { [weak self] isRed, endpoint in
-            self?.placeProbe(isRed: isRed, at: endpoint)
+            guard let self else { return }
+            let isSchematic = (mode?() ?? circuitViewMode) == .schematic
+            placeProbe(isRed: isRed, at: isSchematic ? schematicSheet.storedEndpoint(endpoint) ?? endpoint : endpoint)
         }
         callbacks.onPlaceComponent = { [weak self] typeID, position, rotation in
-            self?.addComponent(typeID: typeID, at: position, rotation: rotation)
+            guard let self else { return }
+            if (mode?() ?? circuitViewMode) == .schematic {
+                addToSchematic(typeID: typeID, at: position, rotation: rotation)
+            } else {
+                addComponent(typeID: typeID, at: position, rotation: rotation)
+            }
         }
         callbacks.onPlacePart = { [weak self] part, position, rotation in
-            self?.addSavedPart(part, at: position, rotation: rotation)
+            guard let self else { return }
+            guard (mode?() ?? circuitViewMode) == .schematic else {
+                addSavedPart(part, at: position, rotation: rotation)
+                return
+            }
+            let installed = part.installingDefinitions(in: document)
+            guard let descriptor = installed.descriptor(for: part.typeID) else { return }
+            placeOnSchematic(part.instance(
+                label: installed.nextLabel(forPrefix: descriptor.shortPrefix), position: position, rotation: rotation
+            ), from: installed)
+            noteLastPlacement(part.instance(label: descriptor.shortPrefix, position: position, rotation: rotation))
         }
         callbacks.onSaveComponent = { [weak self] id in
             self?.savePart(componentID: id)
@@ -2133,7 +2222,7 @@ public final class StudioViewModel: ObservableObject {
               selection.labelIDs.isEmpty,
               selection.netLabelIDs.isEmpty,
               let id = selection.wireIDs.first else { return nil }
-        return document.wires.first { $0.id == id }
+        return document.wires.first { $0.id == id } ?? drawnDocument(partViewMode).wires.first { $0.id == id }
     }
 
     public var singleSelectedLabel: CanvasLabel? {
@@ -2153,7 +2242,7 @@ public final class StudioViewModel: ObservableObject {
               selection.wireIDs.isEmpty,
               selection.labelIDs.isEmpty,
               let id = selection.netLabelIDs.first else { return nil }
-        return document.netLabel(id: id)
+        return document.netLabel(id: id) ?? drawnDocument(partViewMode).netLabel(id: id)
     }
 
     public var selectedComponentsList: [ComponentInstance] {

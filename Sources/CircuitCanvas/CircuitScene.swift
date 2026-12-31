@@ -236,7 +236,8 @@ public struct CircuitScene {
 
         let connected = Set(document.wires.flatMap { [$0.start, $0.end] })
         let labelSides = ComponentRenderer.componentLabelSides(
-            in: document, telemetry: live.componentTelemetry, isSimulating: simulating,
+            in: document, avoidingWires: options.renderStyle == .schematic,
+            telemetry: live.componentTelemetry, isSimulating: simulating,
             showReferenceDesignators: options.showReferenceDesignators,
             showComponentValues: options.showComponentValues
         )

@@ -377,7 +377,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
                 .sink { [weak self] _ in MainActor.assumeIsolated { self?.liveSync.stopAll() } }
         }
         let apply: (CircuitDocument) -> Void = { [weak canvas = tab.canvas, weak viewModel = tab.viewModel] document in
-            canvas?.document = document.projected(for: viewModel?.circuitViewMode ?? .breadboard)
+            guard let viewModel, viewModel.circuitViewMode == .schematic else {
+                canvas?.document = document
+                return
+            }
+            canvas?.document = viewModel.drawnDocument(.schematic)
         }
         if let joined {
             liveSync.attach(tab.viewModel, joined: joined, onRemoteDocument: apply)
@@ -704,8 +708,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             selectedNet = net
             viewModel.probedNetID = net
             let found = electricalNets().first { $0.id == net }
-            canvas.highlightedNet = found
-            tab.secondaryCanvas?.highlightedNet = found
+            highlight(found, on: canvas)
+            tab.secondaryCanvas.map { highlight(found, on: $0) }
         }
         self.outline = outline
         return outline
@@ -991,10 +995,20 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         root.needsLayout = true
     }
 
+    /// The solver's readings, placed on whatever the canvas draws.
+    private func showReadings(on canvas: CircuitCanvasNSView) {
+        canvas.snapshot = viewModel.drawnSnapshot(canvas.displayOptions.renderStyle == .schematic ? .schematic : .breadboard)
+    }
+
+    private func highlight(_ net: ElectricalNet?, on canvas: CircuitCanvasNSView) {
+        let isSchematic = canvas.displayOptions.renderStyle == .schematic
+        canvas.highlightedNet = isSchematic ? net.map(viewModel.schematicSheet.drawn) : net
+    }
+
     /// Solver ticks only touch the views that show readings.
     private func refreshLive() {
-        canvas.snapshot = viewModel.snapshot
-        tab.secondaryCanvas?.snapshot = viewModel.snapshot
+        showReadings(on: canvas)
+        tab.secondaryCanvas.map(showReadings)
         if issuePill.update(viewModel.snapshot.diagnostics) { root.needsLayout = true }
         if isOutlineVisible, viewModel.isSimulating { updateOutlineRows() }
         if isPlaybackShown { playbackPill.update() }
@@ -1288,20 +1302,26 @@ extension StudioWindowController {
             options.isSimulating = viewModel.isSimulating
             options.renderStyle = mode == .schematic ? .schematic : .physical
             if circuit.displayOptions != options { circuit.displayOptions = options }
-            // Connectivity comes from the stored layout, not the schematic's own positions.
-            let links = mode == .schematic ? viewModel.document.breadboardLinks() : []
-            if circuit.breadboardLinks != links { circuit.breadboardLinks = links }
             if circuit.isSimulating != viewModel.isSimulating { circuit.isSimulating = viewModel.isSimulating }
             circuit.isSimulationPaused = viewModel.isPaused
-            let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
+            var probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
+            if mode == .schematic {
+                let sheet = viewModel.schematicSheet
+                probes.redEndpoint = probes.redEndpoint.flatMap(sheet.viewEndpoint)
+                probes.blackEndpoint = probes.blackEndpoint.flatMap(sheet.viewEndpoint)
+            }
             if tab.lastProbes[ObjectIdentifier(circuit)] != probes {
                 tab.lastProbes[ObjectIdentifier(circuit)] = probes
                 circuit.multimeterProbes = probes
             }
-            let document = viewModel.document.projected(for: mode)
-            if circuit.document != document { circuit.document = document }
+            // While something is being dragged on the schematic, the canvas's own copy leads.
+            if mode != .schematic || !viewModel.holdsSchematicStill {
+                let document = viewModel.drawnDocument(mode)
+                if circuit.document != document { circuit.document = document }
+            }
             if circuit.selection != viewModel.selection { circuit.selection = viewModel.selection }
-            circuit.crossProbe = highlight
+            circuit.crossProbe = mode == .schematic ? highlight.map(viewModel.schematicSheet.drawn) : highlight
+            showReadings(on: circuit)
         }
         pane.setMode(mode)
         // Swapping a pane's view takes the keyboard with it.
