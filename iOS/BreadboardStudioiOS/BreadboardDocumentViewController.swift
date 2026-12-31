@@ -306,15 +306,18 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             isEnabled: Bool = true,
             action: @escaping () -> Void
         ) -> UIBarButtonItem {
-            // The action carries the disabled state too: setting it on the item alone left it enabled on iPad.
             let item = UIBarButtonItem(
                 image: UIImage(systemName: symbol),
-                primaryAction: UIAction(title: title, attributes: isEnabled ? [] : .disabled) { _ in action() }
+                primaryAction: UIAction(title: title) { _ in action() }
             )
             item.isEnabled = isEnabled
             item.tintColor = isOn ? activeTint : nil
             item.accessibilityLabel = title
-            item.accessibilityTraits = isOn ? [.button, .selected] : [.button]
+            // Setting traits replaces the ones UIKit derives, so a disabled button has to say so itself.
+            var traits: UIAccessibilityTraits = [.button]
+            if isOn { traits.insert(.selected) }
+            if !isEnabled { traits.insert(.notEnabled) }
+            item.accessibilityTraits = traits
             return item
         }
 
