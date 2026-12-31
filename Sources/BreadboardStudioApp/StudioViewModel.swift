@@ -171,8 +171,8 @@ public final class StudioViewModel: ObservableObject {
     var onRequestInlineValueEdit: (() -> Void)?
     /// Set by the window to show a just-saved part in the left sidebar, ready to rename.
     var onShowSavedPart: ((UUID) -> Void)?
-    /// Set by the window to show the bill of materials or netlist in the right sidebar.
-    var onShowEngineering: ((EngineeringTab) -> Void)?
+    /// Set by the window to show the bill of materials in the right sidebar.
+    var onShowBillOfMaterials: (() -> Void)?
     /// Set by the window to open the issue pill's list.
     var onShowDiagnostics: (() -> Void)?
     /// Document state from before an in-progress drag or slider edit, recorded on its first change.
@@ -382,10 +382,11 @@ public final class StudioViewModel: ObservableObject {
         probeRecorder.clearSamples()
     }
 
-    /// Re-solves without advancing time (Edit mode) or takes one tiny step (Simulate mode).
+    /// Re-solves without advancing time (Edit mode or a simulation waiting for Play), or takes
+    /// one tiny step (running).
     private func refreshReadings() {
         if isSimulating {
-            advance(by: 1.0 / 60.0)
+            if isPaused { solveInitialState() } else { advance(by: 1.0 / 60.0) }
         } else {
             var solved = simulator.solveDC(document: document)
             solved.oscilloscopeHistory = scopeHistory
@@ -393,12 +394,24 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// The circuit at t = 0, before Play: capacitors still empty, nothing recorded on the scope.
+    private func solveInitialState() {
+        simulator.reset()
+        var initial = simulator.step(document: document, dt: 1e-9)
+        initial.time = 0
+        initial.oscilloscopeHistory = []
+        snapshot = checked(initial)
+    }
+
+    /// Entering Simulate only switches mode; nothing runs until Play (`togglePause`).
     public func setSimulating(_ simulating: Bool, announce: Bool = true) {
         guard simulating != isSimulating else { return }
+        // The board layout has nothing to simulate.
+        if simulating, isPCBView { isPCBView = false }
+        isPaused = simulating
         isSimulating = simulating
         displayOptions.isSimulating = simulating
         appliedSettings?.isSimulating = simulating
-        isPaused = false
         updateSimulationTimer()
         resetEngine()
         refreshReadings()
@@ -439,6 +452,8 @@ public final class StudioViewModel: ObservableObject {
     private func refreshSolverAfterEdit() {
         // A running loop picks the edit up on its next tick.
         guard !isSimulating || isPaused else { return }
+        // Still waiting for Play: an edit shows the new circuit's starting state.
+        if isSimulating, snapshot.time == 0 { return solveInitialState() }
         var solved = simulator.solveDC(document: document)
         solved.oscilloscopeHistory = scopeHistory
         snapshot = checked(solved)
@@ -723,7 +738,7 @@ public final class StudioViewModel: ObservableObject {
         drawerTab = .oscilloscope
         showOscilloscopeDrawer = true
         let title = quantity.title(in: document)
-        showToast(isSimulating ? "Probing \(title)" : "Probing \(title). Start the simulation to see it.")
+        showToast(isSimulating && !isPaused ? "Probing \(title)" : "Probing \(title). Press Play in Simulate mode to see it.")
     }
 
     public func removeProbeChannel(id: UUID) {

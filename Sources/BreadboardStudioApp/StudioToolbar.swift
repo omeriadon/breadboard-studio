@@ -12,11 +12,18 @@ private extension NSToolbarItem.Identifier {
     static let multimeter = Self("multimeter")
     static let scope = Self("scope")
     static let analyzer = Self("analyzer")
-    static let zoomFit = Self("zoomFit")
-    static let palette = Self("palette")
     static let zoom = Self("zoom")
     static let inspector = Self("inspector")
     static let liveSync = Self("liveSync")
+    // Offered in Customize Toolbar, not shown by default.
+    static let newTab = Self("newTab")
+    static let save = Self("save")
+    static let export = Self("export")
+    static let undoRedo = Self("undoRedo")
+    static let quickAdd = Self("quickAdd")
+    static let rulesCheck = Self("rulesCheck")
+    static let preview3D = Self("preview3D")
+    static let pcbSync = Self("pcbSync")
 }
 
 /// The window's native unified toolbar.
@@ -24,19 +31,28 @@ private extension NSToolbarItem.Identifier {
 final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate {
     let toolbar = NSToolbar(identifier: "StudioToolbar")
 
-    private var viewModel: StudioViewModel
+    private let viewModel: StudioViewModel
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     private let boardMenu = NSMenu()
     private let zoomMenu = NSMenu()
+    private let exportMenu = NSMenu()
+    private weak var zoomControl: NSSegmentedControl?
 
+    var onNewTab: (() -> Void)?
     var onShowDocumentPopover: (() -> Void)?
     var onShowLiveSync: ((NSView) -> Void)?
     private var liveSyncStatus = LiveSyncStatus()
     private weak var liveSyncButton: NSButton?
     private weak var documentTitleLabel: NSTextField?
-    /// Anchors the rename and move popover.
-    var documentItem: NSToolbarItem? { items[.documentMenu] }
+    /// The arrow beside the title, which the rename and move popover comes out of. Nil while
+    /// the toolbar doesn't show it.
+    private(set) weak var documentChevron: NSButton?
+
+    /// Zoom readouts always show at least three digits, so they don't change width.
+    static func zoomText(_ percentage: Int) -> String {
+        String(format: "%03d%%", percentage)
+    }
 
     private var settings: StudioSettings { viewModel.settings }
 
@@ -47,34 +63,32 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         zoomMenu.delegate = self
         menuNeedsUpdate(zoomMenu)
         buildBoardMenu()
+        buildExportMenu()
 
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
+        toolbar.allowsUserCustomization = true
+        // Saved between launches, and shared by every window's toolbar.
+        toolbar.autosavesConfiguration = true
         toolbar.centeredItemIdentifiers = [.simulate]
-    }
-
-    func bind(_ viewModel: StudioViewModel) {
-        self.viewModel = viewModel
-        update()
     }
 
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // The set never changes: playback controls float in their own pill. Anything that can turn
-        // prominent sits between spaces, so AppKit never merges it into a neighbour's glass capsule.
-        // The document chevron is the first item after the title, which follows the navigational ones;
-        // the flexible space after it keeps it there instead of beside the add button.
+        // Anything that can turn prominent sits between spaces, so AppKit never merges it into a
+        // neighbour's glass capsule. The document item follows the navigational ones; the flexible
+        // space after it keeps it there instead of beside the add button.
         [.library, .documentMenu, .flexibleSpace,
          .addBoard, .viewMode, .splitView,
          .flexibleSpace, .simulate, .flexibleSpace,
          .liveSync, .space, .multimeter, .space, .scope, .space, .analyzer, .space,
-         .zoomFit, .zoom, .space, .palette, .space, .inspector]
+         .zoom, .space, .inspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar)
+            + [.newTab, .save, .export, .undoRedo, .quickAdd, .rulesCheck, .preview3D, .pcbSync]
     }
 
     func toolbar(
@@ -88,16 +102,19 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             item = button(identifier, "Library", "sidebar.left", "Toggle Component Library (⌘1)", #selector(toggleLibrary))
             item.isNavigational = true
         case .documentMenu:
-            item = documentChevron(identifier)
+            item = documentItem(identifier, inToolbar: flag)
         case .liveSync:
+            let shown = liveSyncButton
             item = liveSyncItem(identifier)
+            if !flag {
+                // The palette's copy is only a picture.
+                (item.view as? NSButton)?.image = StudioTheme.symbol(
+                    "dot.radiowaves.left.and.right", size: 13, description: "Live Sync"
+                )
+                liveSyncButton = shown
+            }
         case .addBoard:
-            let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
-            menuItem.label = "Add Breadboard"
-            menuItem.image = StudioTheme.symbol("plus.rectangle", size: 14, description: "Add Breadboard")
-            menuItem.menu = boardMenu
-            menuItem.toolTip = "Add Breadboard"
-            item = menuItem
+            item = menuItem(identifier, "Add Breadboard", "plus.rectangle", boardMenu)
         case .viewMode:
             let group = NSToolbarItemGroup(
                 itemIdentifier: identifier,
@@ -116,7 +133,8 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         case .splitView:
             item = button(identifier, "Split View", "rectangle.split.2x1", "Side-by-Side Split View (⌥⌘S)", #selector(toggleSplit))
         case .simulate:
-            item = button(identifier, "Simulate", "play.fill", "Simulate (⌘P)", #selector(toggleSimulation))
+            item = button(identifier, "Simulate", "bolt.fill", "Simulate Mode (⌘P)", #selector(toggleSimulation))
+            item.title = "Simulate"
             item.possibleLabels = ["Simulate", "Edit"]
             item.visibilityPriority = .high
         case .multimeter:
@@ -125,30 +143,95 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             item = button(identifier, "Instruments", StudioTheme.oscilloscopeSymbol, "Oscilloscope & Logic Analyzer (⌘3)", #selector(toggleScope))
         case .analyzer:
             item = button(identifier, "Circuit Analyzer", "chart.xyaxis.line", "Circuit Analyzer (⌥⌘A)", #selector(showAnalyzer))
-        case .zoomFit:
-            item = button(identifier, "Zoom to Fit", "arrow.up.left.and.arrow.down.right", "Zoom to Fit (⌘9)", #selector(zoomToFit))
-        case .palette:
-            item = button(identifier, "Commands", "command", "Command Palette (⇧⌘P)", #selector(togglePalette))
         case .zoom:
-            let menuItem = NSMenuToolbarItem(itemIdentifier: identifier)
-            menuItem.label = "Zoom"
-            menuItem.title = "100%"
-            menuItem.menu = zoomMenu
-            menuItem.toolTip = "Zoom"
-            item = menuItem
+            item = zoomItem(identifier, inToolbar: flag)
         case .inspector:
             item = button(identifier, "Inspector", "sidebar.right", "Toggle Inspector (⌘2)", #selector(toggleInspector))
+        case .newTab:
+            item = button(identifier, "New Tab", "plus.square.on.square", "New Tab (⌘T)", #selector(newTab))
+        case .save:
+            item = button(identifier, "Save", "square.and.arrow.down", "Save (⌘S)", #selector(save))
+        case .export:
+            item = menuItem(identifier, "Export", "square.and.arrow.up", exportMenu)
+        case .undoRedo:
+            let group = NSToolbarItemGroup(
+                itemIdentifier: identifier,
+                images: [
+                    StudioTheme.symbol("arrow.uturn.backward", size: 14, description: "Undo"),
+                    StudioTheme.symbol("arrow.uturn.forward", size: 14, description: "Redo"),
+                ],
+                selectionMode: .momentary,
+                labels: ["Undo", "Redo"],
+                target: self,
+                action: #selector(undoOrRedo)
+            )
+            group.label = "Undo and Redo"
+            group.subitems.first?.toolTip = "Undo (⌘Z)"
+            group.subitems.last?.toolTip = "Redo (⇧⌘Z)"
+            group.subitems.forEach { $0.autovalidates = false }
+            item = group
+        case .quickAdd:
+            item = button(identifier, "Add Component", "plus.circle", "Quick Add Component (A)", #selector(quickAdd))
+        case .rulesCheck:
+            item = button(identifier, "Rules Check", "checkmark.shield", "Run Electrical Rules Check", #selector(checkRules))
+        case .preview3D:
+            item = button(identifier, "3D Preview", "cube", "3D PCB Preview", #selector(showPreview3D))
+        case .pcbSync:
+            item = button(identifier, "PCB Sync", "cpu", "PCB Sync & Design Rules", #selector(showPCBSync))
         default:
             return nil
         }
-        if flag { items[identifier] = item }
-        update()
+        item.paletteLabel = item.label
+        if flag {
+            items[identifier] = item
+            update()
+        }
         return item
     }
 
-    /// Document title paired directly with its compact 20×20pt rename/move chevron so the
-    /// chevron stays hugged right beside the title on the leading side of the unified toolbar.
-    private func documentChevron(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
+    private func menuItem(
+        _ identifier: NSToolbarItem.Identifier, _ label: String, _ symbol: String, _ menu: NSMenu
+    ) -> NSToolbarItem {
+        let item = NSMenuToolbarItem(itemIdentifier: identifier)
+        item.label = label
+        item.image = StudioTheme.symbol(symbol, size: 14, description: label)
+        item.menu = menu
+        item.toolTip = label
+        return item
+    }
+
+    /// Zoom to Fit and the percentage, which opens the zoom menu, as one control.
+    private func zoomItem(_ identifier: NSToolbarItem.Identifier, inToolbar: Bool) -> NSToolbarItem {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        let control = NSSegmentedControl()
+        control.segmentCount = 2
+        control.trackingMode = .momentary
+        control.font = font
+        control.setImage(StudioTheme.symbol(
+            "arrow.up.left.and.arrow.down.right", size: 13, description: "Zoom to Fit"
+        ), forSegment: 0)
+        control.setToolTip("Zoom to Fit (⌘9)", forSegment: 0)
+        control.setLabel(Self.zoomText(viewModel.canvasController.zoomPercentage), forSegment: 1)
+        control.setToolTip("Zoom", forSegment: 1)
+        // Room for four digits.
+        control.setWidth(ceil(("0000%" as NSString).size(withAttributes: [.font: font]).width) + 16, forSegment: 1)
+        control.setWidth(34, forSegment: 0)
+        control.target = self
+        control.action = #selector(pickZoom)
+        control.setAccessibilityLabel("Zoom")
+
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = "Zoom"
+        item.view = control
+        let overflow = NSMenuItem(title: "Zoom", action: nil, keyEquivalent: "")
+        overflow.submenu = zoomMenu.copy() as? NSMenu
+        item.menuFormRepresentation = overflow
+        if inToolbar { zoomControl = control }
+        return item
+    }
+
+    /// Document title paired directly with a small arrow for rename and move.
+    private func documentItem(_ identifier: NSToolbarItem.Identifier, inToolbar: Bool) -> NSToolbarItem {
         let title = "Rename or Move Document"
         let label = UI.label(viewModel.documentDisplayName, size: 13, weight: .semibold)
         label.lineBreakMode = .byTruncatingMiddle
@@ -158,10 +241,9 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         label.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
         let click = NSClickGestureRecognizer(target: self, action: #selector(showDocumentPopover))
         label.addGestureRecognizer(click)
-        documentTitleLabel = label
 
         let button = NSButton(
-            image: StudioTheme.symbol("chevron.down", size: 10, weight: .semibold, description: title),
+            image: StudioTheme.symbol("chevron.down", size: 8, weight: .bold, description: title),
             target: self,
             action: #selector(showDocumentPopover)
         )
@@ -169,13 +251,17 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         button.showsBorderOnlyWhileMouseInside = true
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleNone
-        button.contentTintColor = .secondaryLabelColor
+        button.contentTintColor = .tertiaryLabelColor
         button.setAccessibilityLabel(title)
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(equalToConstant: 20).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        button.widthAnchor.constraint(equalToConstant: 16).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 16).isActive = true
+        if inToolbar {
+            documentTitleLabel = label
+            documentChevron = button
+        }
 
-        let container = UI.stack([label, button], spacing: 4, insets: NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 0))
+        let container = UI.stack([label, button], spacing: 2, insets: NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 0))
         container.setHuggingPriority(.required, for: .horizontal)
 
         let item = NSToolbarItem(itemIdentifier: identifier)
@@ -258,24 +344,27 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             documentTitleLabel?.toolTip = displayTitle
         }
         let simulating = viewModel.isSimulating
-        // The primary action is always prominent; its title and symbol say what a click does.
+        // Never tinted: it switches mode, and Play runs the simulation.
         if let simulate = items[.simulate] {
             let title = simulating ? "Edit" : "Simulate"
             simulate.title = title
             simulate.label = title
-            simulate.image = StudioTheme.symbol(simulating ? "pencil" : "play.fill", size: 14, description: title)
-            simulate.toolTip = simulating ? "Back to Edit (⌘P)" : "Simulate (⌘P)"
-            highlight(.simulate, true, symbol: simulating ? "pencil" : "play.fill")
+            simulate.image = StudioTheme.symbol(simulating ? "pencil" : "bolt.fill", size: 14, description: title)
+            simulate.toolTip = simulating ? "Back to Edit (⌘P)" : "Simulate Mode (⌘P)"
         }
         if let group = items[.viewMode] as? NSToolbarItemGroup {
             group.selectedIndex = Self.viewSymbols.firstIndex { $0.mode == viewModel.viewMode } ?? 0
+        }
+        if let group = items[.undoRedo] as? NSToolbarItemGroup, group.subitems.count == 2 {
+            group.subitems[0].isEnabled = viewModel.canUndo
+            group.subitems[1].isEnabled = viewModel.canRedo
         }
         highlight(.splitView, viewModel.isSplitView, symbol: "rectangle.split.2x1")
 
         updateLiveSync(liveSyncStatus)
         highlight(.multimeter, viewModel.showMultimeter, symbol: StudioTheme.multimeterSymbol)
         highlight(.scope, viewModel.showOscilloscopeDrawer, symbol: StudioTheme.oscilloscopeSymbol)
-        (items[.zoom] as? NSMenuToolbarItem)?.title = "\(viewModel.canvasController.zoomPercentage)%"
+        zoomControl?.setLabel(Self.zoomText(viewModel.canvasController.zoomPercentage), forSegment: 1)
     }
 
     private func highlight(_ identifier: NSToolbarItem.Identifier, _ on: Bool, symbol: String) {
@@ -303,6 +392,18 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         let custom = NSMenuItem(title: "Custom Size Breadboard…", action: #selector(addCustomBoard), keyEquivalent: "")
         custom.target = self
         boardMenu.addItem(custom)
+    }
+
+    private func buildExportMenu() {
+        let entries: [(String, Selector)] = [
+            ("PNG…", #selector(exportPNG)), ("PDF…", #selector(exportPDF)), ("SVG…", #selector(exportSVG)),
+            ("SPICE Netlist (.cir)…", #selector(exportSPICE)),
+            ("Bill of Materials (Markdown)…", #selector(exportMarkdownBOM)),
+            ("Bill of Materials (CSV)…", #selector(exportCSVBOM)),
+        ]
+        for (title, action) in entries {
+            exportMenu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -347,7 +448,26 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     @objc private func showAnalyzer() { viewModel.showCircuitAnalyzer() }
     @objc private func toggleMeter() { viewModel.setMultimeterVisible(!viewModel.showMultimeter) }
     @objc private func toggleScope() { viewModel.showOscilloscopeDrawer.toggle() }
-    @objc private func togglePalette() { viewModel.toggleCommandPalette() }
+    @objc private func pickZoom(_ control: NSSegmentedControl) {
+        guard control.selectedSegment == 1 else { return zoomToFit() }
+        zoomMenu.popUp(positioning: nil, at: NSPoint(x: control.width(forSegment: 0), y: control.bounds.maxY + 6),
+                       in: control)
+    }
+    @objc private func newTab() { onNewTab?() }
+    @objc private func save() { viewModel.saveDocument() }
+    @objc private func quickAdd() { viewModel.openAddComponentPalette() }
+    @objc private func checkRules() { viewModel.runRulesCheck() }
+    @objc private func showPreview3D() { PCB3DPreviewWindowController.present(viewModel: viewModel) }
+    @objc private func showPCBSync() { PCBSyncSheetController.present(viewModel: viewModel) }
+    @objc private func undoOrRedo(_ group: NSToolbarItemGroup) {
+        if group.selectedIndex == 0 { viewModel.undo() } else { viewModel.redo() }
+    }
+    @objc private func exportPNG() { viewModel.exportPNG() }
+    @objc private func exportPDF() { viewModel.exportPDF() }
+    @objc private func exportSVG() { viewModel.exportSVG() }
+    @objc private func exportSPICE() { viewModel.exportSPICE() }
+    @objc private func exportMarkdownBOM() { viewModel.exportBOM(.markdown) }
+    @objc private func exportCSVBOM() { viewModel.exportBOM(.csv) }
     @objc private func zoomIn() { viewModel.canvasController.zoomIn() }
     @objc private func zoomOut() { viewModel.canvasController.zoomOut() }
     @objc private func actualSize() { viewModel.canvasController.resetZoom() }
@@ -365,7 +485,7 @@ final class ToolRailView: NSView {
     /// Add Label is a one-off action rather than a canvas mode, so the owner performs it.
     var onAddLabel: (() -> Void)?
 
-    private var viewModel: StudioViewModel
+    private let viewModel: StudioViewModel
     private var buttons: [(tool: CanvasTool, button: NSButton)] = []
 
     init(viewModel: StudioViewModel) {
@@ -420,11 +540,6 @@ final class ToolRailView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    func bind(_ viewModel: StudioViewModel) {
-        self.viewModel = viewModel
-        update()
-    }
 
     func update() {
         let settings = viewModel.settings

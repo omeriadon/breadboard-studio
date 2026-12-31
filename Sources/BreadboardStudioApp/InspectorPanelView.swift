@@ -745,7 +745,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
         form.section("Export") {
             form.buttonGrid([
                 [form.button("PNG") { viewModel.exportPNG() }, form.button("PDF") { viewModel.exportPDF() }],
-                [form.button("SVG") { viewModel.exportSVG() }, form.button("SPICE") { viewModel.exportSPICE() }],
+                [form.button("SVG") { viewModel.exportSVG() }],
             ])
             let analyzer = form.button("Circuit Analyzer…", symbol: "chart.xyaxis.line") { viewModel.showCircuitAnalyzer() }
             analyzer.bezelColor = StudioTheme.accent

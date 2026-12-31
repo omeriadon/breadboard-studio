@@ -5,7 +5,7 @@ private final class AboutWindow: NSWindow {
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
 }
 
-/// Minimal About window displaying the app icon, name, version, GitHub link, and credits.
+/// Minimal About window displaying the app icon, name, version, GitHub link, credits and copyright.
 @MainActor
 final class AboutWindowController: NSWindowController {
     private static let width: CGFloat = 340
@@ -63,20 +63,18 @@ final class AboutWindowController: NSWindowController {
         icon.heightAnchor.constraint(equalToConstant: 96).isActive = true
 
         let title = UI.label("Breadboard Studio", size: 22, weight: .bold)
-        let versionLabel = makePill(versionText)
+        let versionLabel = UI.label(versionText, size: 11, weight: .medium, color: .secondaryLabelColor, digits: true)
+        versionLabel.isSelectable = true
 
-        let github = ActionButton("GitHub Repository", symbol: "arrow.up.forward.square") {
+        let github = ActionButton("GitHub", symbol: "arrow.up.forward.square") {
             if let url = URL(string: Self.repository) { NSWorkspace.shared.open(url) }
         }
 
-        let footer = UI.label(
-            "© 2026 Adon Omeri · Built with Luminare, Haze & SF Giant",
-            size: 10.5,
-            color: .tertiaryLabelColor
-        )
+        let credits = UI.label("Built with Luminare, Haze & SF Giant", size: 10.5, color: .secondaryLabelColor)
+        let copyright = UI.label("© 2026 Adon Omeri", size: 10.5, color: .tertiaryLabelColor)
 
         let stack = UI.stack(
-            [icon, title, versionLabel, github, footer],
+            [icon, title, versionLabel, github, credits, copyright],
             .vertical,
             spacing: 10,
             alignment: .centerX,
@@ -85,24 +83,8 @@ final class AboutWindowController: NSWindowController {
         stack.setCustomSpacing(6, after: title)
         stack.setCustomSpacing(16, after: versionLabel)
         stack.setCustomSpacing(16, after: github)
+        stack.setCustomSpacing(8, after: credits)
         stack.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
         return stack
-    }
-
-    private func makePill(_ text: String) -> NSView {
-        let label = UI.label(text, size: 11, weight: .medium, color: .secondaryLabelColor, digits: true)
-        label.isSelectable = true
-        let box = NSBox()
-        box.boxType = .custom
-        box.titlePosition = .noTitle
-        box.cornerRadius = StudioMetrics.panelRadius
-        box.borderWidth = StudioMetrics.hairlineWidth
-        box.borderColor = StudioMetrics.cardStrokeColor
-        box.fillColor = NSColor.labelColor.withAlphaComponent(0.07)
-        box.contentViewMargins = .zero
-        let holder = NSView()
-        UI.pin(label, to: holder, insets: NSEdgeInsets(top: 3, left: 10, bottom: 3, right: 10))
-        box.contentView = holder
-        return box
     }
 }

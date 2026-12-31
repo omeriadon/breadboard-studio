@@ -47,6 +47,11 @@ public final class CircuitCanvasNSView: NSView {
         }
     }
 
+    /// Holds the current-flow animation still while the simulation isn't running.
+    public var isSimulationPaused = false {
+        didSet { if isSimulationPaused != oldValue { updateAnimationTimer() } }
+    }
+
     public var tool: CanvasTool = .select {
         didSet {
             if tool != oldValue {
@@ -441,7 +446,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func updateAnimationTimer() {
-        if let window, window.occlusionState.contains(.visible), isSimulationActive {
+        if let window, window.occlusionState.contains(.visible), isSimulationActive, !isSimulationPaused {
             if animationTimer == nil {
                 lastTickTime = CACurrentMediaTime()
                 let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in

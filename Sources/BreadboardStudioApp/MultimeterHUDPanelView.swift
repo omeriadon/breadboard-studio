@@ -85,7 +85,7 @@ final class MultimeterHUDPanelView: FlippedView {
         }
         swapButton = ActionButton("Swap", symbol: "arrow.left.arrow.right") { [weak viewModel] in viewModel?.swapProbes() }
         clearButton = ActionButton("Clear", symbol: "xmark") { [weak viewModel] in viewModel?.clearProbes() }
-        startButton = ActionButton("Start Simulate", symbol: "play.fill") { [weak viewModel] in viewModel?.setSimulating(true) }
+        startButton = ActionButton("Simulate", symbol: "bolt.fill") { [weak viewModel] in viewModel?.setSimulating(true) }
         for button in [redButton!, blackButton!, swapButton!, clearButton!, startButton!] {
             button.controlSize = .small
         }

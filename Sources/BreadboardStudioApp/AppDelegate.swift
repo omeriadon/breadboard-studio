@@ -12,11 +12,16 @@ private final class CommandItem: NSMenuItem {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
-    /// The document the studio window opens with.
-    private lazy var firstViewModel = StudioViewModel()
-    /// The front tab's document.
-    private var viewModel: StudioViewModel { windowController?.activeViewModel ?? firstViewModel }
-    private var windowController: StudioWindowController?
+    private lazy var windows = StudioWindows { [weak self] in self?.showSettings() }
+    /// Held for the next window while none is open, so the MCP bridge can edit before one shows.
+    private var spare: StudioViewModel?
+    private var spareViewModel: StudioViewModel {
+        let viewModel = spare ?? StudioViewModel()
+        spare = viewModel
+        return viewModel
+    }
+    /// The front window's document.
+    private var viewModel: StudioViewModel { windows.front?.activeViewModel ?? spareViewModel }
     private var settingsController: SettingsWindowController?
     private var welcomeController: WelcomeWindowController?
     private var tourController: GuidedTourController?
@@ -59,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// Puts the circuit on screen for an MCP edit without taking focus.
     private func showStudioBehindOtherWindows() {
-        let controller = makeStudioController()
+        let controller = frontController()
         if controller.window?.isVisible == false {
             controller.window?.orderBack(nil)
         }
@@ -75,21 +80,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func open(_ url: URL) {
         showStudio()
-        windowController?.open(url)
+        windows.open(url)
     }
 
-    /// Shows the main window, creating it on first use, and dismisses the Welcome window.
-    private func showStudio() {
-        makeStudioController().showWindow(nil)
-        welcomeController?.close()
-    }
-
-    private func makeStudioController() -> StudioWindowController {
-        let controller = windowController ?? StudioWindowController(viewModel: firstViewModel) { [weak self] in
-            self?.showSettings()
-        }
-        windowController = controller
+    /// The front studio window, made when there is none.
+    private func frontController() -> StudioWindowController {
+        if let front = windows.front { return front }
+        let controller = windows.makeController(for: spareViewModel)
+        spare = nil
         return controller
+    }
+
+    /// Shows the front window, creating it on first use, and dismisses the Welcome window.
+    @discardableResult
+    private func showStudio() -> StudioWindowController {
+        let controller = frontController()
+        controller.showWindow(nil)
+        welcomeController?.close()
+        return controller
+    }
+
+    /// An untouched front window, or else a new one, to start a circuit in.
+    private func blankWindow() -> StudioWindowController {
+        if let front = windows.front, !front.activeViewModel.isUntouched {
+            windows.newWindow()
+        }
+        return showStudio()
+    }
+
+    private func newWindow(_ prepare: (StudioViewModel) -> Void) {
+        welcomeController?.close()
+        let controller = windows.front == nil ? showStudio() : windows.newWindow()
+        prepare(controller.activeViewModel)
+    }
+
+    private func newTab() {
+        welcomeController?.close()
+        if windows.front == nil {
+            showStudio()
+        } else {
+            showStudio().newTab()
+        }
     }
 
     private func showWelcome() {
@@ -118,8 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func startTour() {
-        showStudio()
-        guard let window = windowController?.window else { return }
+        guard let window = showStudio().window else { return }
         if tourViewModel !== viewModel { tourController = nil }
         let tour = tourController ?? GuidedTourController(viewModel: viewModel)
         tourController = tour
@@ -138,16 +168,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func perform(_ action: WelcomeAction) {
         switch action {
         case .newFreeForm:
-            showStudio()
-            viewModel.newFreeFormDocument()
+            blankWindow().activeViewModel.newFreeFormDocument()
         case .newBreadboard:
-            showStudio()
-            viewModel.newBreadboardDocument()
+            blankWindow().activeViewModel.newBreadboardDocument()
+        case .newCustomBreadboard:
+            let viewModel = blankWindow().activeViewModel
+            viewModel.newFreeFormDocument()
+            viewModel.showCustomBreadboardSheet = true
         case .open:
-            _ = makeStudioController()
+            _ = frontController()
             if viewModel.openDocument() { showStudio() }
         case .openRecent(let url):
-            if makeStudioController().open(url) { showStudio() }
+            _ = frontController()
+            if windows.open(url) { showStudio() }
         case .templates:
             showStudio()
             viewModel.showTemplatesSheet = true
@@ -157,9 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let confirmed = windowController?.confirmAllTabs(actionTitle: "quitting")
-            ?? viewModel.confirmDiscardIfNeeded(actionTitle: "quitting")
-        return confirmed ? .terminateNow : .terminateCancel
+        windows.confirm(windows.controllers, actionTitle: "quitting") ? .terminateNow : .terminateCancel
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -181,13 +212,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private var isStudioFrontmost: Bool {
-        // Without the unwrap, no key window and no studio window would compare as identical.
-        guard let window = windowController?.window else { return false }
-        return NSApp.modalWindow == nil && NSApp.keyWindow === window && window.attachedSheet == nil
+        guard NSApp.modalWindow == nil, let controller = windows.controller(for: NSApp.keyWindow) else { return false }
+        return controller.window?.attachedSheet == nil
     }
 
     private var isUnblocked: Bool {
-        NSApp.modalWindow == nil && windowController?.window?.attachedSheet == nil
+        NSApp.modalWindow == nil && windows.front?.window?.attachedSheet == nil
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -292,6 +322,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             chain("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             chain("Zoom", #selector(NSWindow.performZoom(_:))),
             .separator(),
+            chain("Show Previous Tab", #selector(NSWindow.selectPreviousTab(_:)), "\u{19}", [.control, .shift]),
+            chain("Show Next Tab", #selector(NSWindow.selectNextTab(_:)), "\t", .control),
+            chain("Move Tab to New Window", #selector(NSWindow.moveTabToNewWindow(_:))),
+            chain("Merge All Windows", #selector(NSWindow.mergeAllWindows(_:))),
+            .separator(),
             command("Welcome to Breadboard Studio", "1", [.command, .shift]) { [unowned self] in showWelcome() },
             .separator(),
             chain("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
@@ -321,9 +356,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 command("About Breadboard Studio") { [unowned self] in showAbout() },
                 .separator(),
                 command("Settings…", ",") { [unowned self] in showSettings() },
-                command("Interactive Guided Tour…", available: { [unowned self] in isUnblocked }) { [unowned self] in
-                    startTour()
-                },
                 .separator(),
                 servicesItem,
                 .separator(),
@@ -336,6 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             fileMenu(),
             editMenu(),
             circuitMenu(),
+            arrangeMenu(),
             simulationMenu(),
             viewMenu(),
             window,
@@ -351,13 +384,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         recent.submenu = recentMenu
 
         return submenu("File", [
-            command("New Circuit", "n", available: unblocked) { [unowned self] in perform(.newFreeForm) },
-            command("New Breadboard Circuit", "n", [.command, .shift], available: unblocked) { [unowned self] in
-                perform(.newBreadboard)
+            command("New Circuit", "n", available: unblocked) { [unowned self] in
+                newWindow { $0.newFreeFormDocument() }
             },
-            command("New Tab", "t", available: unblocked) { [unowned self] in
-                showStudio()
-                windowController?.newTab()
+            command("New Tab", "t", available: unblocked) { [unowned self] in newTab() },
+            command("New Breadboard Circuit", "n", [.command, .shift], available: unblocked) { [unowned self] in
+                newWindow { $0.newBreadboardDocument() }
             },
             command("New from Template…", "n", [.command, .option], available: unblocked) { [unowned self] in
                 perform(.templates)
@@ -366,15 +398,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             recent,
             .separator(),
             closeItem(),
-            command("Close Window", "w", [.command, .shift], available: { NSApp.keyWindow != nil }) {
-                NSApp.keyWindow?.performClose(nil)
+            command("Close Window", "w", [.command, .shift], available: { NSApp.keyWindow != nil }) { [unowned self] in
+                if let controller = windows.controller(for: NSApp.keyWindow) {
+                    windows.closeAllTabs(with: controller)
+                } else {
+                    NSApp.keyWindow?.performClose(nil)
+                }
             },
             studio("Save", "s") { [unowned self] in viewModel.saveDocument() },
             studio("Save As…", "s", [.command, .shift]) { [unowned self] in viewModel.saveDocumentAs() },
-            studio("Rename…") { [unowned self] in windowController?.showDocumentPopover() },
+            studio("Rename…") { [unowned self] in windows.front?.showDocumentPopover() },
             studio("Move To…") { [unowned self] in viewModel.chooseFolderAndMoveDocument() },
             studio("Revert to Saved", when: { [unowned self] in viewModel.canRevert }) { [unowned self] in
                 viewModel.revertToSaved()
+            },
+            studio("Show in Finder", when: { [unowned self] in viewModel.currentFileURL != nil }) { [unowned self] in
+                if let url = viewModel.syncFileLocation() {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
             },
             .separator(),
             command("Import SPICE Netlist or Model…", available: unblocked) { [unowned self] in
@@ -382,31 +423,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 viewModel.importSPICENetlist()
             },
             submenu("Export", [
-                studio("PNG…") { [unowned self] in viewModel.exportPNG() },
+                studio("PNG…", "e", [.command, .shift]) { [unowned self] in viewModel.exportPNG() },
                 studio("PDF…") { [unowned self] in viewModel.exportPDF() },
                 studio("SVG…") { [unowned self] in viewModel.exportSVG() },
                 .separator(),
                 studio("SPICE Netlist (.cir)…") { [unowned self] in viewModel.exportSPICE() },
-                studio("BOM (Markdown)…") { [unowned self] in viewModel.exportBOM(.markdown) },
-                studio("BOM (CSV)…") { [unowned self] in viewModel.exportBOM(.csv) },
+                studio("Bill of Materials (Markdown)…") { [unowned self] in viewModel.exportBOM(.markdown) },
+                studio("Bill of Materials (CSV)…") { [unowned self] in viewModel.exportBOM(.csv) },
+                .separator(),
+                studio("PCB Gerber & Drill Files…") { [unowned self] in PCBSyncSheetController.present(viewModel: viewModel) },
             ]),
-            studio("Show Bill of Materials") { [unowned self] in viewModel.showEngineering(.bom) },
         ])
     }
 
-    /// ⌘W closes a tab in the studio window and the window everywhere else.
+    /// ⌘W closes the key window, which for a tabbed studio window is just its front tab.
     private func closeItem() -> NSMenuItem {
-        let studioIsKey: () -> Bool = { [unowned self] in
-            windowController?.window != nil && NSApp.keyWindow === windowController?.window
+        let item = command("Close", "w", available: { NSApp.keyWindow != nil && NSApp.modalWindow == nil }) {
+            NSApp.keyWindow?.performClose(nil)
         }
-        let item = command("Close", "w", available: { NSApp.keyWindow != nil && NSApp.modalWindow == nil }) { [unowned self] in
-            if studioIsKey() {
-                windowController?.closeActiveTab()
-            } else {
-                NSApp.keyWindow?.performClose(nil)
-            }
-        }
-        item.dynamicTitle = { studioIsKey() ? "Close Tab" : "Close" }
+        item.dynamicTitle = { (NSApp.keyWindow?.tabbedWindows?.count ?? 0) > 1 ? "Close Tab" : "Close" }
         return item
     }
 
@@ -449,23 +484,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Deselect All", "a", [.command, .shift], when: selected) { [unowned self] in
                 viewModel.selection.clear()
             },
-            .separator(),
-            studio("Command Palette", "p", [.command, .shift]) { [unowned self] in viewModel.toggleCommandPalette() },
         ])
     }
 
-    private func circuitMenu() -> NSMenuItem {
-        // Bare-letter shortcuts must never steal typing.
-        let rotatable: () -> Bool = { [unowned self] in
-            focusedTextView == nil && !viewModel.selection.componentIDs.isEmpty
-        }
+    /// Bare-letter shortcuts must never steal typing.
+    private var isNotTyping: Bool { focusedTextView == nil }
 
-        let boards: [(String, BreadboardKind)] = BreadboardKind.allCases
-            .filter { $0 != .custom }
-            .map { ($0.displayName, $0) }
-        let boardItems = boards.map { title, kind in
-            studio(title) { [unowned self] in viewModel.addBreadboard(kind: kind) }
-        } + [studio("Custom Size Breadboard…") { [unowned self] in viewModel.showCustomBreadboardSheet = true }]
+    private var hasRotatableSelection: Bool { isNotTyping && !viewModel.selection.componentIDs.isEmpty }
+
+    private func circuitMenu() -> NSMenuItem {
+        let boards = BreadboardKind.allCases.filter { $0 != .custom }.map { kind in
+            studio(kind.displayName) { [unowned self] in viewModel.addBreadboard(kind: kind) }
+        } + [.separator(), studio("Custom Size Breadboard…") { [unowned self] in viewModel.showCustomBreadboardSheet = true }]
 
         let parts: [(String, String)] = [
             ("Resistor", "resistor"), ("Red LED", "led_red"), ("Capacitor", "capacitor_electrolytic"),
@@ -477,6 +507,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio(title) { [unowned self] in viewModel.addComponent(typeID: typeID) }
         }
 
+        let tools: [(CanvasTool, String)] = [(.select, "v"), (.wire, "w"), (.pan, "h"), (.probe, "p")]
+        let toolItems = tools.map { tool, key in
+            studio(tool.displayName, key, [], when: { [unowned self] in isNotTyping },
+                   checked: { [unowned self] in viewModel.tool == tool }) { [unowned self] in
+                viewModel.tool = tool
+            }
+        }
+
+        let layers: [(String, PCBCopperLayer)] = [("Front Copper", .frontCopper), ("Back Copper", .backCopper)]
+        let layerItems = layers.map { title, layer in
+            studio(title, when: { [unowned self] in viewModel.viewMode == .pcb },
+                   checked: { [unowned self] in viewModel.pcbRouteLayer == layer }) { [unowned self] in
+                viewModel.pcbRouteLayer = layer
+            }
+        }
+
+        return submenu("Circuit", [
+            studio("Quick Add Component…", "a", [], when: { [unowned self] in isNotTyping }) { [unowned self] in
+                viewModel.openAddComponentPalette()
+            },
+            submenu("Add Breadboard", boards),
+            submenu("Add Component", partItems),
+            studio("Add Label", "t", [], when: { [unowned self] in isNotTyping }) { [unowned self] in
+                viewModel.addLabel()
+            },
+            studio("Add Net Label", "l", [], when: { [unowned self] in isNotTyping }) { [unowned self] in
+                viewModel.addNetLabel()
+            },
+            studio("Add Power Port…", "p", .shift, when: { [unowned self] in isNotTyping }) { [unowned self] in
+                viewModel.requestPowerPort()
+            },
+            studio("Add Equation Block") { [unowned self] in viewModel.addEquationBlock() },
+            .separator(),
+            submenu("Tool", toolItems),
+            studio("Quick Edit Value…", "e", [], when: { [unowned self] in
+                isNotTyping && viewModel.primaryEditableProperty != nil
+            }) { [unowned self] in
+                viewModel.requestInlineValueEdit()
+            },
+            setting("Allow Free-Form Placement", \.allowFreeFormPlacement),
+            .separator(),
+            studio("Save Selected Part", when: { [unowned self] in viewModel.selection.componentIDs.count == 1 }) {
+                [unowned self] in
+                if let id = viewModel.selection.componentIDs.first { viewModel.savePart(componentID: id) }
+            },
+            studio("Package Selection as Custom IC…", when: { [unowned self] in
+                !viewModel.selection.componentIDs.isEmpty
+            }) { [unowned self] in viewModel.showCreateICSheet = true },
+            studio("Part Designer…") { [unowned self] in PartDesignerSheetController.present(viewModel: viewModel) },
+            .separator(),
+            studio("PCB Sync & Design Rules…") { [unowned self] in PCBSyncSheetController.present(viewModel: viewModel) },
+            submenu("PCB Routing Layer", layerItems),
+        ])
+    }
+
+    private func arrangeMenu() -> NSMenuItem {
+        let rotatable: () -> Bool = { [unowned self] in hasRotatableSelection }
         let align = ComponentAlignment.allCases.map { alignment in
             studio(alignment.title, when: { [unowned self] in viewModel.canAlignSelection }) { [unowned self] in
                 viewModel.alignSelected(alignment)
@@ -501,30 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return item
         }
 
-        return submenu("Circuit", [
-            setting("Allow Free-Form Placement", \.allowFreeFormPlacement),
-            .separator(),
-            studio("Quick Add Component…", "a", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
-                viewModel.openAddComponentPalette()
-            },
-            submenu("Add Breadboard", boardItems),
-            submenu("Add Component", partItems),
-            studio("Add Label", "t", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
-                viewModel.addLabel()
-            },
-            studio("Add Net Label", "l", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
-                viewModel.addNetLabel()
-            },
-            studio("Add Power Port…", "p", .shift, when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
-                viewModel.requestPowerPort()
-            },
-            studio("Add Equation Block") { [unowned self] in viewModel.addEquationBlock() },
-            studio("Quick Edit Value…", "e", [], when: { [unowned self] in
-                focusedTextView == nil && viewModel.primaryEditableProperty != nil
-            }) { [unowned self] in
-                viewModel.requestInlineValueEdit()
-            },
-            .separator(),
+        return submenu("Arrange", [
             studio("Rotate Clockwise", "r", [], when: rotatable) { [unowned self] in
                 viewModel.rotateSelected(clockwise: true)
             },
@@ -537,19 +601,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Flip Vertical", "y", [], when: rotatable) { [unowned self] in
                 viewModel.flipSelected(horizontal: false)
             },
-            studio("Probe Tool", "p", [], when: { [unowned self] in focusedTextView == nil }) { [unowned self] in
-                viewModel.tool = viewModel.tool == .probe ? .select : .probe
-            },
+            .separator(),
             submenu("Align", align),
             submenu("Distribute", distribute),
-            studio("Package Selection as Custom IC…", when: { [unowned self] in
-                !viewModel.selection.componentIDs.isEmpty
-            }) { [unowned self] in viewModel.showCreateICSheet = true },
-            studio("Part Designer…") { [unowned self] in PartDesignerSheetController.present(viewModel: viewModel) },
-            studio("PCB Sync, DRC & Gerber Export…") { [unowned self] in
-                PCBSyncSheetController.present(viewModel: viewModel)
-            },
-            studio("3D PCB Preview…") { [unowned self] in PCB3DPreviewWindowController.present(viewModel: viewModel) },
             .separator(),
             submenu("Wire Routing Style", routing),
             submenu("Wire Color", colors),
@@ -569,35 +623,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func simulationMenu() -> NSMenuItem {
-        let speeds = [0.25, 0.5, 1.0, 2.0].map { speed in
+        let simulating: () -> Bool = { [unowned self] in viewModel.isSimulating }
+        let speeds = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0].map { speed in
             studio("\(speed.formatted())×", checked: { [unowned self] in viewModel.simulationSpeed == speed }) { [unowned self] in
                 viewModel.simulationSpeed = speed
             }
         }
-        let pause = studio("Pause", "p", [.command, .option], when: { [unowned self] in viewModel.isSimulating }) {
-            [unowned self] in viewModel.togglePause()
+        let play = studio("Play", "p", [.command, .option], when: simulating) { [unowned self] in viewModel.togglePause() }
+        play.dynamicTitle = { [unowned self] in viewModel.isSimulating && !viewModel.isPaused ? "Pause" : "Play" }
+
+        let scopes: [(String, DrawerTab, String)] = [("Oscilloscope", .oscilloscope, "3"), ("Logic Analyzer", .logicAnalyzer, "")]
+        let scopeItems = scopes.map { title, tab, key in
+            studio(title, key, checked: { [unowned self] in
+                viewModel.showOscilloscopeDrawer && viewModel.drawerTab == tab
+            }) { [unowned self] in
+                let shown = viewModel.showOscilloscopeDrawer && viewModel.drawerTab == tab
+                viewModel.drawerTab = tab
+                viewModel.showOscilloscopeDrawer = !shown
+            }
         }
-        pause.dynamicTitle = { [unowned self] in viewModel.isPaused ? "Resume" : "Pause" }
+        let meterShown: () -> Bool = { [unowned self] in viewModel.showMultimeter }
 
         return submenu("Simulation", [
-            studio("Toggle Edit / Simulate Mode", "p", checked: { [unowned self] in viewModel.isSimulating }) {
-                [unowned self] in viewModel.toggleSimulation()
+            studio("Simulate Mode", "p", checked: simulating) { [unowned self] in viewModel.toggleSimulation() },
+            play,
+            studio("Step Once", "p", [.command, .option, .shift]) { [unowned self] in viewModel.stepOnce() },
+            studio("Reset Simulation", "k", [.command, .shift], when: simulating) { [unowned self] in
+                viewModel.resetSimulation()
             },
-            pause,
-            studio("Single Step", "p", [.command, .option, .shift]) { [unowned self] in viewModel.stepOnce() },
-            studio("Reset Simulation", "k", [.command, .shift]) { [unowned self] in viewModel.resetSimulation() },
             submenu("Simulation Speed", speeds),
             .separator(),
-            studio("Benchtop Multimeter", "m", [.command, .shift], checked: { [unowned self] in viewModel.showMultimeter }) {
-                [unowned self] in viewModel.setMultimeterVisible(!viewModel.showMultimeter)
+        ] + scopeItems + [
+            studio("Clear Oscilloscope") { [unowned self] in viewModel.clearOscilloscope() },
+            .separator(),
+            studio("Multimeter", "m", [.command, .shift], checked: meterShown) { [unowned self] in
+                viewModel.setMultimeterVisible(!viewModel.showMultimeter)
             },
+            studio("Place Red Probe (+)", when: meterShown) { [unowned self] in viewModel.toggleProbePlacement(.placingRed) },
+            studio("Place Black Probe (−)", when: meterShown) { [unowned self] in viewModel.toggleProbePlacement(.placingBlack) },
+            studio("Swap Probes", when: meterShown) { [unowned self] in viewModel.swapProbes() },
+            studio("Clear Probes", when: meterShown) { [unowned self] in viewModel.clearProbes() },
+            .separator(),
             command("Circuit Analyzer…", "a", [.command, .option], available: { [unowned self] in isUnblocked }) {
                 [unowned self] in viewModel.showCircuitAnalyzer()
             },
             studio("Testbench…") { [unowned self] in TestbenchSheetController.present(viewModel: viewModel) },
             studio("Check Lab Work…") { [unowned self] in LabCheckSheetController.present(viewModel: viewModel) },
-            studio("Run Electrical Rules Check (ERC)") { [unowned self] in viewModel.runRulesCheck() },
-            studio("Clear Oscilloscope") { [unowned self] in viewModel.clearOscilloscope() },
+            studio("Run Electrical Rules Check") { [unowned self] in viewModel.runRulesCheck() },
         ])
     }
 
@@ -631,16 +703,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
         }
 
+        let libraryPages: [(String, StudioWindowController.LibraryPage)] = [
+            ("Components", .components), ("Saved Parts", .saved), ("Outline & Connections", .outline),
+        ]
+        let libraryItems = libraryPages.map { title, page in
+            studio(title, checked: { [unowned self] in
+                viewModel.showLeftSidebar && windows.front?.libraryPage == page
+            }) { [unowned self] in windows.front?.showLibraryPage(page) }
+        }
+        let inspectorPages: [(String, StudioWindowController.InspectorPage, String)] = [
+            ("Properties", .properties, ""), ("Bill of Materials", .billOfMaterials, "b"), ("AI Assistant", .assistant, ""),
+        ]
+        let inspectorItems = inspectorPages.map { title, page, key in
+            studio(title, key, [.command, .option], checked: { [unowned self] in
+                viewModel.showRightSidebar && windows.front?.inspectorPage == page
+            }) { [unowned self] in windows.front?.showInspectorPage(page) }
+        }
+
         return submenu("View", views + [
             studio("Side-by-Side Split View", "s", [.command, .option], checked: { [unowned self] in viewModel.isSplitView }) {
                 [unowned self] in viewModel.toggleSplitView()
             },
             studio("3D PCB Preview…") { [unowned self] in PCB3DPreviewWindowController.present(viewModel: viewModel) },
             .separator(),
-            studio("Toggle Library", "1") { [unowned self] in viewModel.showLeftSidebar.toggle() },
-            studio("Toggle Inspector", "2") { [unowned self] in viewModel.showRightSidebar.toggle() },
-            studio("Toggle Oscilloscope", "3") { [unowned self] in viewModel.showOscilloscopeDrawer.toggle() },
-            setting("Toggle Mini-Map", \.showMiniMap, "4"),
+            studio("Command Palette…", "p", [.command, .shift]) { [unowned self] in viewModel.toggleCommandPalette() },
+            .separator(),
+            studio("Library Sidebar", "1", checked: { [unowned self] in viewModel.showLeftSidebar }) { [unowned self] in
+                viewModel.showLeftSidebar.toggle()
+            },
+            studio("Inspector Sidebar", "2", checked: { [unowned self] in viewModel.showRightSidebar }) { [unowned self] in
+                viewModel.showRightSidebar.toggle()
+            },
+            setting("Mini-Map", \.showMiniMap, "4"),
+            submenu("Library", libraryItems),
+            submenu("Inspector", inspectorItems),
             .separator(),
             submenu("Color Theme", themes),
             submenu("Render Style", renderStyles),
@@ -658,6 +754,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Zoom Out", "-") { [unowned self] in viewModel.canvasController.zoomOut() },
             studio("Actual Size", "0") { [unowned self] in viewModel.canvasController.resetZoom() },
             studio("Zoom to Fit", "9") { [unowned self] in viewModel.zoomToFit() },
+            .separator(),
+            chain("Show Toolbar", #selector(NSWindow.toggleToolbarShown(_:)), "t", [.command, .option]),
+            chain("Customize Toolbar…", #selector(NSWindow.runToolbarCustomizationPalette(_:))),
+            chain("Show Tab Bar", #selector(NSWindow.toggleTabBar(_:)), "t", [.command, .shift]),
+            chain("Show All Tabs", #selector(NSWindow.toggleTabOverview(_:)), "\\", [.command, .shift]),
             .separator(),
             chain("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])

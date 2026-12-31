@@ -69,7 +69,7 @@ final class StatusBarPanelView: FlippedView {
             state.stringValue = "Editing"
             color = .secondaryLabelColor
         } else if viewModel.isPaused {
-            state.stringValue = "Paused"
+            state.stringValue = viewModel.snapshot.time == 0 ? "Ready" : "Paused"
             color = .systemOrange
         } else {
             state.stringValue = "Simulating"

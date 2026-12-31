@@ -35,13 +35,6 @@ public enum CommandPaletteMode: Equatable, Sendable {
     case addComponent
 }
 
-public enum EngineeringTab: String, CaseIterable, Identifiable {
-    case bom = "Bill of Materials"
-    case spice = "SPICE Netlist (.cir)"
-
-    public var id: String { rawValue }
-}
-
 /// A selected component with its footprint in grid units.
 private struct Footprint {
     var index: Int
@@ -207,8 +200,8 @@ extension StudioViewModel {
         controller.window?.makeKeyAndOrderFront(nil)
     }
 
-    public func showEngineering(_ tab: EngineeringTab) {
+    public func showBillOfMaterials() {
         showRightSidebar = true
-        onShowEngineering?(tab)
+        onShowBillOfMaterials?()
     }
 }

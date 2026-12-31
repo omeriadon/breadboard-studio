@@ -29,7 +29,6 @@ final class KeyboardShortcutsWindowController: NSWindowController {
             guard let submenu = top.submenu else { continue }
             add(submenu.title, shortcuts(in: submenu))
         }
-        add("Canvas", [("Select Tool", "V"), ("Wire Tool", "W"), ("Pan Tool", "H")])
 
         let content = FlippedView()
         UI.pin(UI.scroll(UI.column(views, spacing: StudioMetrics.spaceSM, insets: StudioMetrics.sheetInsets)),
@@ -50,7 +49,11 @@ final class KeyboardShortcutsWindowController: NSWindowController {
             if flags.contains(.option) { keys += "⌥" }
             if flags.contains(.shift) { keys += "⇧" }
             if flags.contains(.command) { keys += "⌘" }
-            keys += item.keyEquivalent == "\u{8}" ? "⌫" : item.keyEquivalent.uppercased()
+            switch item.keyEquivalent {
+            case "\u{8}": keys += "⌫"
+            case "\t", "\u{19}": keys += "⇥"
+            default: keys += item.keyEquivalent.uppercased()
+            }
             return [(item.title, keys)]
         }
     }

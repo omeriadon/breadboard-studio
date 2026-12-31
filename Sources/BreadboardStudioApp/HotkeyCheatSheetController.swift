@@ -23,7 +23,7 @@ final class HotkeyCheatSheetController {
             ("⌘Z / ⇧⌘Z", "Undo / redo"), ("⌘C / ⌘X / ⌘V", "Copy / cut / paste"),
         ]),
         Column(title: "Probing & Sim", rows: [
-            ("⌘P", "Simulate / edit"), ("⌥⌘P", "Pause"), ("⌥⇧⌘P", "Single step"),
+            ("⌘P", "Simulate / edit"), ("⌥⌘P", "Play / pause"), ("⌥⇧⌘P", "Single step"),
             ("Click", "Probe V or I (probe tool)"), ("Drag", "Probe V(A) − V(B)"),
             ("⌥ Click", "Probe a part's power"), ("⇧⌘M", "Multimeter"),
             ("⌘3", "Oscilloscope"), ("⌥⌘A", "Circuit analyzer"),

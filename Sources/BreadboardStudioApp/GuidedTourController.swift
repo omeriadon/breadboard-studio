@@ -51,8 +51,8 @@ final class GuidedTourController: NSWindowController {
         ),
         TourStep(
             title: "Edit vs. Simulate Mode",
-            body: "Edit mode is completely still. Press ⌘P to simulate: switches respond, current flows "
-                + "and readings update. Pause or single-step at any time.",
+            body: "Edit mode is completely still. Press ⌘P for Simulate mode, then Play: switches respond, "
+                + "current flows and readings update. Pause or single-step at any time.",
             symbol: "play.circle"
         ),
         TourStep(

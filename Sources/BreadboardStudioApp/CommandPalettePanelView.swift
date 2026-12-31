@@ -227,7 +227,7 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
 
         let viewModel = viewModel
         var commands = [
-            action("Toggle Simulate Mode", "play.circle", "⌘P", keywords: "run edit") { viewModel.toggleSimulation() },
+            action("Toggle Simulate Mode", "bolt.circle", "⌘P", keywords: "run edit") { viewModel.toggleSimulation() },
             action("Open Benchtop Multimeter", StudioTheme.multimeterSymbol, "⇧⌘M", keywords: "probe voltmeter ohm") {
                 viewModel.setMultimeterVisible(true)
             },
@@ -295,9 +295,9 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
                 viewModel.showOscilloscopeDrawer.toggle()
             },
             action("View Bill of Materials", "list.bullet.rectangle", keywords: "bom parts csv markdown viewer") {
-                viewModel.showEngineering(.bom)
+                viewModel.showBillOfMaterials()
             },
-            action("View SPICE Netlist", "doc.plaintext", keywords: "cir viewer export") { viewModel.showEngineering(.spice) },
+            action("Export SPICE Netlist…", "doc.plaintext", keywords: "cir") { viewModel.exportSPICE() },
             action("Export PNG…", "photo") { viewModel.exportPNG() },
             action("Export PDF…", "doc.richtext") { viewModel.exportPDF() },
             action("Export SVG…", "square.on.circle") { viewModel.exportSVG() },

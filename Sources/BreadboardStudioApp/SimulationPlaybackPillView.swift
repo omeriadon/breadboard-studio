@@ -15,7 +15,7 @@ final class SimulationPlaybackPillView: NSView {
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
-        pauseButton = TransportButton("pause.fill", label: "Pause Simulation (⌥⌘P)", prominent: true) {
+        pauseButton = TransportButton("play.fill", label: "Play Simulation (⌥⌘P)", prominent: true) {
             viewModel.togglePause()
         }
         super.init(frame: .zero)
@@ -62,7 +62,7 @@ final class SimulationPlaybackPillView: NSView {
         let paused = viewModel.isPaused
         if paused != showsPaused {
             showsPaused = paused
-            let title = paused ? "Resume" : "Pause"
+            let title = paused ? "Play" : "Pause"
             pauseButton.setSymbol(paused ? "play.fill" : "pause.fill", description: title)
             pauseButton.toolTip = "\(title) Simulation (⌥⌘P)"
             pauseButton.setAccessibilityLabel("\(title) Simulation")

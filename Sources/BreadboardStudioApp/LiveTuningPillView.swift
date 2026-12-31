@@ -170,7 +170,7 @@ public enum LiveTunableResolver {
 final class LiveTuningPillView: NSView {
     static let height: CGFloat = 36
 
-    private var viewModel: StudioViewModel
+    private let viewModel: StudioViewModel
     private var currentTarget: LiveTunableTarget?
 
     private let iconView = NSImageView()
@@ -229,12 +229,6 @@ final class LiveTuningPillView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    func bind(_ viewModel: StudioViewModel) {
-        self.viewModel = viewModel
-        currentTarget = nil
-        update()
-    }
 
     /// Updates the pill from the active view model. Returns `true` if the pill should be visible.
     @discardableResult

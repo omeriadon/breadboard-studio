@@ -1,7 +1,7 @@
 import AppKit
 
 enum WelcomeAction {
-    case newFreeForm, newBreadboard, open, templates, tour
+    case newFreeForm, newBreadboard, newCustomBreadboard, open, templates, tour
     case openRecent(URL)
 }
 
@@ -237,13 +237,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     @objc private func newBreadboard() { perform(.newBreadboard) }
 
     /// A blank circuit, then the studio's custom board sheet.
-    @objc private func newCustomBreadboard() {
-        perform(.newFreeForm)
-        let studio = NSApp.windows.lazy.compactMap { $0.windowController as? StudioWindowController }.first
-        // Still unsaved means the user cancelled the discard prompt.
-        guard let viewModel = studio?.activeViewModel, !viewModel.hasUnsavedChanges else { return }
-        viewModel.showCustomBreadboardSheet = true
-    }
+    @objc private func newCustomBreadboard() { perform(.newCustomBreadboard) }
 
     // MARK: - Recents
 

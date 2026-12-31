@@ -23,6 +23,7 @@ extension StudioViewModel {
     public func setViewMode(_ mode: CanvasViewMode) {
         switch mode {
         case .pcb:
+            setSimulating(false, announce: false)
             canvasController.cancelInteractivePlacement()
             preparePCB()
             isPCBView = true
@@ -33,7 +34,10 @@ extension StudioViewModel {
     }
 
     public func setSecondaryViewMode(_ mode: CanvasViewMode) {
-        if mode == .pcb { preparePCB() }
+        if mode == .pcb {
+            setSimulating(false, announce: false)
+            preparePCB()
+        }
         secondaryViewMode = mode
     }
 

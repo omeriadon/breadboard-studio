@@ -19,12 +19,13 @@ final class DocumentPopoverController: NSViewController, NSPopoverDelegate, NSTe
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func show(relativeTo item: NSToolbarItem) {
+    /// Points out of `anchor`, below it.
+    func show(relativeTo rect: NSRect, of anchor: NSView) {
         viewModel.syncFileLocation()
         popover.contentViewController = self
         popover.behavior = .transient
         popover.delegate = self
-        popover.show(relativeTo: item)
+        popover.show(relativeTo: rect, of: anchor, preferredEdge: anchor.isFlipped ? .maxY : .minY)
         view.window?.makeFirstResponder(nameField)
     }
 

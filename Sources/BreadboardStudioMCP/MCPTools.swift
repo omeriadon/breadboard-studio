@@ -69,7 +69,7 @@ struct MCPTool {
                              "color": choice(WireColor.allCases.map(\.rawValue)),
                              "routingStyle": choice(WireRoutingStyle.allCases.map(\.rawValue))],
                 required: ["start", "end"]),
-        MCPTool(name: "set_simulate_mode", description: "Start or stop the simulation and return its readings.",
+        MCPTool(name: "set_simulate_mode", description: "Switch Simulate mode on or off and return readings. Turning it on does not start the clock: readings are the state at t = 0 until the user presses Play.",
                 properties: ["enabled": ["type": "boolean"]], required: ["enabled"]),
         MCPTool(name: "run_erc_lint", description: "Simulate and run the electrical rules check."),
         MCPTool(name: "load_template", description: "Open a starter template. Omit templateID to list them.",

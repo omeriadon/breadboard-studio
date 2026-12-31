@@ -57,23 +57,24 @@ private final class DocumentTab {
         }
         return view
     }
-
-    var title: String { viewModel.documentDisplayName }
 }
 
-/// Owns the studio window: the document tabs, the full-bleed canvas, the floating panels and the sheets.
+/// Owns one studio window, which is one document's tab: the full-bleed canvas, the floating panels and the sheets.
 @MainActor
 final class StudioWindowController: NSWindowController, NSWindowDelegate {
-    private var tabs: [DocumentTab]
-    private var tab: DocumentTab
+    private let tab: DocumentTab
+    let windows: StudioWindows
     private var viewModel: StudioViewModel { tab.viewModel }
     private var canvas: CircuitCanvasNSView { tab.canvas }
     /// What the main pane shows: a circuit canvas or the board.
     private var primaryContent: NSView { primaryPane.content ?? tab.canvas }
-    /// The front tab's document, for the menu bar and the MCP bridge.
+    /// This window's document, for the menu bar and the MCP bridge.
     var activeViewModel: StudioViewModel { tab.viewModel }
     private var settings: StudioSettings { viewModel.settings }
-    private let showSettings: () -> Void
+    private var isClosed = false
+    /// Unsaved and simulating, as last shown on the tab.
+    private var tabMarks: [Bool] = [false, false]
+    private var layoutObservation: NSKeyValueObservation?
     private var isWindowOccluded = false
     /// The main pane's share of the room between the sidebars.
     private var splitFraction: CGFloat = 0.5
@@ -83,21 +84,18 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let canvasSplit = CanvasSplitView()
     private let primaryPane = CanvasPaneView(isSecondary: false)
     private let secondaryPane = CanvasPaneView(isSecondary: true)
-    private let tabBar = DocumentTabBarView(frame: .zero)
     private let toolbarController: StudioToolbarController
     private let toolRail: ToolRailView
 
-    // Rebuilt for each tab, because they are bound to one view model.
-    private var library: ComponentLibraryPanelView
-    private var inspector: InspectorPanelView
-    private var statusBar: StatusBarPanelView
+    private let library: ComponentLibraryPanelView
+    private let inspector: InspectorPanelView
+    private let statusBar: StatusBarPanelView
     // Made when first shown.
     private var drawer: OscilloscopeDrawerPanelView?
     private var meter: MultimeterHUDPanelView?
     private var outline: OutlineNetsPanelView?
     private var savedPartsPanel: SavedPartsPanelView?
     private var billOfMaterials: BillOfMaterialsPanelView?
-    private var netlist: NetlistPanelView?
     private var savedPartsObserver: AnyCancellable?
     private var netCache: (document: CircuitDocument, nets: [ElectricalNet])?
     private var selectedNet: Int?
@@ -105,12 +103,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let toastIcon = UI.image("bolt.circle.fill", size: 13)
 
     private let toolbarHaze = ToolbarHazeView()
-    private var playbackPill: SimulationPlaybackPillView
+    private let playbackPill: SimulationPlaybackPillView
     private var playbackTop: NSLayoutConstraint!
     private var isPlaybackShown = false
     private let tuningPill: LiveTuningPillView
     private let libraryGlass: SidebarContainerView
-    private let tabGlass: any GlassSurface
     private let inspectorGlass: SidebarContainerView
     private let statusGlass: any GlassSurface
     let instrumentsPane: DockablePane
@@ -126,12 +123,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private var palette: CommandPalettePanelView?
     private var cheatSheet: HotkeyCheatSheetController?
-    private let liveSync: LiveSyncManager
+    private var liveSync: LiveSyncManager { windows.liveSync }
     private var liveSyncPopover: LiveSyncPopoverController?
-    private var liveSyncSetting: AnyCancellable?
     /// Join prompts on screen, by request.
     private var joinAlerts: [UUID: NSAlert] = [:]
-    private var quitObserver: AnyCancellable?
     private let inlineValuePopover = InlineValuePopoverController()
     private let powerPortPicker = PowerPortPickerController()
     private var documentPopover: DocumentPopoverController?
@@ -152,16 +147,22 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     /// Tab order of the two sidebars.
     enum LibraryPage: Int { case components, saved, outline }
-    enum InspectorPage: Int { case properties, billOfMaterials, netlist, assistant }
+    enum InspectorPage: Int { case properties, billOfMaterials, assistant }
 
     /// - Parameter liveSync: replaces the Bonjour sessions, e.g. in tests.
-    init(viewModel: StudioViewModel, liveSync: LiveSyncManager? = nil, paneDefaults: UserDefaults = .standard,
-         showSettings: @escaping () -> Void) {
+    convenience init(viewModel: StudioViewModel, liveSync: LiveSyncManager? = nil, paneDefaults: UserDefaults = .standard,
+                     showSettings: @escaping () -> Void) {
+        self.init(viewModel: viewModel, windows: StudioWindows(
+            liveSync: liveSync, settings: viewModel.settings, paneDefaults: paneDefaults, showSettings: showSettings
+        ))
+    }
+
+    /// - Parameter joined: a sync session that already shows another device's circuit.
+    init(viewModel: StudioViewModel, windows: StudioWindows, joined: DocumentSyncSession? = nil) {
         let first = DocumentTab(viewModel: viewModel)
-        tabs = [first]
         tab = first
-        self.showSettings = showSettings
-        self.liveSync = liveSync ?? LiveSyncManager(isEnabled: viewModel.settings.liveLANSync)
+        self.windows = windows
+        let paneDefaults = windows.paneDefaults
         toolbarController = StudioToolbarController(viewModel: viewModel)
         toolRail = ToolRailView(viewModel: viewModel)
         library = ComponentLibraryPanelView(viewModel: viewModel)
@@ -175,10 +176,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         inspectorGlass = SidebarContainerView([
             ("slider.horizontal.3", "Properties", inspector),
             ("list.bullet.rectangle", "Bill of Materials", nil),
-            ("doc.plaintext", "SPICE Netlist", nil),
             ("sparkles", "AI Assistant", nil),
         ])
-        tabGlass = StudioTheme.glass(tabBar, interactive: false)
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
         tuningPill = LiveTuningPillView(viewModel: viewModel)
         statusGlass = StudioTheme.glass(statusBar)
@@ -238,22 +237,30 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
+        window.tabbingMode = .automatic
+        window.tabbingIdentifier = StudioWindows.tabbingIdentifier
         window.toolbar = toolbarController.toolbar
+        toolbarController.onNewTab = { [weak self] in self?.newTab() }
         toolbarController.onShowDocumentPopover = { [weak self] in self?.showDocumentPopover() }
         toolbarController.onShowLiveSync = { [weak self] view in self?.showLiveSync(from: view) }
 
         buildViewHierarchy()
         window.contentView = root
         window.center()
-        window.setFrameAutosaveName("StudioWindow")
+        window.setFrameUsingName(StudioWindows.frameName)
+        window.setFrameAutosaveName(StudioWindows.frameName)
         window.initialFirstResponder = canvas
 
         wirePanes()
         wireSidebars()
         connect(viewModel)
-        startLiveSync(for: first)
-        observeActiveTab()
+        startLiveSync(for: first, joined: joined)
+        windows.add(self)
+        observeModel()
+        // The tab bar appearing or going moves everything below it.
+        layoutObservation = window.observe(\.contentLayoutRect) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.root.needsLayout = true }
+        }
         refresh()
         refreshLive()
         window.makeFirstResponder(canvas)
@@ -288,7 +295,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         primaryPane.content = canvas
         canvasSplit.addArrangedSubview(primaryPane)
 
-        for view in [canvasSplit, toolbarHaze, tabGlass, statusGlass, tuningPill, toolRail,
+        for view in [canvasSplit, toolbarHaze, statusGlass, tuningPill, toolRail,
                      instrumentsPane.surface, meterPane.surface, splitBar, issuePill, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
@@ -308,12 +315,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         root.onLayout = { [weak self] in self?.layoutPanels() }
     }
 
-    /// The pill slides out from behind the tab strip, so it sits underneath it.
+    /// The pill slides out from behind the toolbar.
     private func installPlaybackPill() {
         playbackPill.translatesAutoresizingMaskIntoConstraints = false
         playbackPill.isHidden = true
         playbackPill.alphaValue = 0
-        root.addSubview(playbackPill, positioned: .below, relativeTo: tabGlass)
+        root.addSubview(playbackPill, positioned: .below, relativeTo: statusGlass)
         playbackTop = playbackPill.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: -20)
         NSLayoutConstraint.activate([
             playbackTop,
@@ -322,7 +329,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         isPlaybackShown = false
     }
 
-    // MARK: - Tabs
+    // MARK: - Model Callbacks
 
     private func connect(_ viewModel: StudioViewModel) {
         viewModel.onStatusTextChange = { [weak self] in self?.statusBar.updateStatusText() }
@@ -330,7 +337,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         viewModel.onRequestInlineValueEdit = { [weak self] in self?.presentInlineValuePopover() }
         viewModel.onRequestPowerPortPicker = { [weak self] in self?.presentPowerPortPicker() }
         viewModel.onShowSavedPart = { [weak self] id in self?.showSavedPart(id) }
-        viewModel.onShowEngineering = { [weak self] tab in self?.showEngineering(tab) }
+        viewModel.onShowBillOfMaterials = { [weak self] in self?.showInspectorPage(.billOfMaterials) }
         viewModel.onShowDiagnostics = { [weak self] in
             // After the refresh that shows the pill and gives it a frame.
             DispatchQueue.main.async {
@@ -364,21 +371,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Live Sync
 
     private func startLiveSync(for tab: DocumentTab, joined: DocumentSyncSession? = nil) {
-        if liveSync.onStatusChange == nil {
-            liveSync.onStatusChange = { [weak self] in self?.refreshLiveSync() }
-            liveSync.onJoinRequest = { [weak self] viewModel, info, respond in
-                guard let self else { return respond(false) }
-                presentJoinRequest(info, for: viewModel, respond: respond)
-            }
-            liveSync.onJoinRequestWithdrawn = { [weak self] info in self?.dismissJoinRequest(info) }
-            liveSync.onJoinedSession = { [weak self] session in self?.openJoined(session) }
-            liveSyncSetting = settings.$liveLANSync.dropFirst().sink { [weak self] enabled in
-                self?.liveSync.setEnabled(enabled)
-            }
-            // Sends any edit still waiting on the debounce.
-            quitObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
-                .sink { [weak self] _ in MainActor.assumeIsolated { self?.liveSync.stopAll() } }
-        }
         let apply: (CircuitDocument) -> Void = { [weak canvas = tab.canvas, weak viewModel = tab.viewModel] document in
             canvas?.document = document.projected(for: viewModel?.circuitViewMode ?? .breadboard)
         }
@@ -389,22 +381,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// The host's circuit opens in a tab of its own.
-    private func openJoined(_ session: DocumentSyncSession) {
-        let viewModel = StudioViewModel()
-        viewModel.replaceDocument(session.document, url: nil, isSaved: false)
-        connect(viewModel)
-        let new = DocumentTab(viewModel: viewModel)
-        startLiveSync(for: new, joined: session)
-        tabs.append(new)
-        activate(new)
-        window?.makeKeyAndOrderFront(nil)
-        viewModel.scheduleZoomToFit()
-    }
-
-    private func presentJoinRequest(
-        _ info: JoinRequestInfo, for viewModel: StudioViewModel, respond: @escaping @Sendable (Bool) -> Void
-    ) {
+    func presentJoinRequest(_ info: JoinRequestInfo, respond: @escaping @Sendable (Bool) -> Void) {
         guard let window else { return respond(false) }
         let title = info.documentTitle.isEmpty ? viewModel.document.title : info.documentTitle
         let alert = NSAlert()
@@ -422,12 +399,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func dismissJoinRequest(_ info: JoinRequestInfo) {
+    func dismissJoinRequest(_ info: JoinRequestInfo) {
         guard let alert = joinAlerts.removeValue(forKey: info.id) else { return }
         window?.endSheet(alert.window, returnCode: .abort)
     }
 
-    private func refreshLiveSync() {
+    func refreshLiveSync() {
         toolbarController.updateLiveSync(liveSync.status(for: viewModel))
         if liveSyncPopover?.isShown == true { liveSyncPopover?.rebuild() }
     }
@@ -470,7 +447,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         )
     }
 
-    private func observeActiveTab() {
+    private func observeModel() {
         modelObserver = Coalescer([viewModel.objectWillChange, viewModel.canvasController.objectWillChange]) { [weak self] in
             self?.refresh()
         }
@@ -479,168 +456,73 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func newTab() {
-        let new = makeTab(StudioViewModel())
-        tabs.append(new)
-        activate(new)
+    // MARK: - Tabs
+
+    @discardableResult
+    func newTab() -> StudioWindowController {
+        windows.newTab(beside: self)
     }
 
-    private func makeTab(_ viewModel: StudioViewModel) -> DocumentTab {
-        connect(viewModel)
-        let tab = DocumentTab(viewModel: viewModel)
-        startLiveSync(for: tab)
-        return tab
+    /// The tab bar's + button, and what makes AppKit show it.
+    @objc override func newWindowForTab(_ sender: Any?) {
+        newTab()
     }
 
-    /// Opens a file in its own tab, reusing a lone blank one or a tab already showing it.
+    /// Opens a file in its own tab, reusing an untouched one or a tab already showing it.
     @discardableResult
     func open(_ url: URL) -> Bool {
-        // Synced first, so a file renamed in Finder is still recognised as already open.
-        if let existing = tabs.first(where: { $0.viewModel.syncFileLocation()?.standardizedFileURL == url.standardizedFileURL }) {
-            activate(existing)
-            return true
-        }
-        if tabs.count == 1, viewModel.isUntouched {
-            return viewModel.openDocument(at: url)
-        }
-        let new = makeTab(StudioViewModel())
-        guard new.viewModel.openDocument(at: url) else {
-            liveSync.detach(new.viewModel)
-            return false
-        }
-        tabs.append(new)
-        activate(new)
-        return true
-    }
-
-    private func activate(_ new: DocumentTab) {
-        guard new !== tab else { return }
-        let old = tab
-        // Sheets, the palette and probe placement belong to the tab being left.
-        old.viewModel.showTemplatesSheet = false
-        old.viewModel.showCreateICSheet = false
-        old.viewModel.showCustomBreadboardSheet = false
-        old.viewModel.showCommandPalette = false
-        old.viewModel.showCheatSheet = false
-        syncSheet()
-        syncPalette()
-        syncCheatSheet()
-        liveSyncPopover?.close()
-        liveSyncPopover = nil
-        inlineValuePopover.dismiss()
-        documentPopover?.close()
-        issuePill.closeList()
-        old.canvas.cancelInteractivePlacement()
-        old.canvas.multimeterProbes.placementMode = .none
-        old.viewModel.isWindowOccluded = true
-
-        tab = new
-        // The sidebars are part of the window, not of any one document.
-        viewModel.showLeftSidebar = old.viewModel.showLeftSidebar
-        viewModel.showRightSidebar = old.viewModel.showRightSidebar
-        viewModel.canvasSize = old.viewModel.canvasSize
-        viewModel.unobstructedCanvasSize = old.viewModel.unobstructedCanvasSize
-        viewModel.isWindowOccluded = isWindowOccluded
-        netCache = nil
-        clearSelectedNet()
-
-        old.canvas.cancelGrab()
-        old.secondaryCanvas?.cancelGrab()
-        rebindPanels()
-        observeActiveTab()
-        refresh()
-        refreshLive()
-        window?.initialFirstResponder = primaryContent
-        window?.makeFirstResponder(primaryContent)
-    }
-
-    private func rebindPanels() {
-        toolbarController.bind(viewModel)
-        toolRail.bind(viewModel)
-        library = ComponentLibraryPanelView(viewModel: viewModel)
-        inspector = InspectorPanelView(viewModel: viewModel)
-        if #available(macOS 26.0, *) { inspector.prefersCompactControlSizeMetrics = true }
-        statusBar = StatusBarPanelView(viewModel: viewModel)
-        // Hidden while emptied, so the outgoing meter drops its event monitor and the next
-        // one is unhidden (and installs its own) on the following refresh.
-        instrumentsPane.isShown = false
-        meterPane.isShown = false
-        drawer = nil
-        meter = nil
-        libraryGlass.setPage(library, at: 0)
-        inspectorGlass.setPage(inspector, at: 0)
-        statusGlass.contentView = statusBar
-        instrumentsPane.setContent(nil)
-        meterPane.setContent(nil)
-        playbackPill.removeFromSuperview()
-        playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
-        installPlaybackPill()
-        tuningPill.bind(viewModel)
+        windows.open(url, from: self)
     }
 
     func closeActiveTab() {
-        close(tab)
+        guard windowShouldClose() else { return }
+        window?.close()
     }
 
-    private func close(_ closing: DocumentTab) {
-        guard tabs.contains(where: { $0 === closing }) else { return }
-        if closing.viewModel.hasUnsavedChanges {
-            activate(closing)
-            guard closing.viewModel.confirmDiscardIfNeeded(actionTitle: "closing") else { return }
-        }
-        let wasLast = tabs.count == 1
-        remove([closing])
-        // The app stays alive; reopening the window finds a blank tab.
-        if wasLast { window?.close() }
+    /// The sidebars are part of the window, not of any one document.
+    func adoptSidebars(of other: StudioWindowController) {
+        viewModel.showLeftSidebar = other.viewModel.showLeftSidebar
+        viewModel.showRightSidebar = other.viewModel.showRightSidebar
     }
 
-    private func remove(_ closing: [DocumentTab]) {
-        guard !closing.isEmpty else { return }
-        var remaining = tabs.filter { candidate in !closing.contains { $0 === candidate } }
-        if remaining.isEmpty { remaining = [makeTab(StudioViewModel())] }
-        if closing.contains(where: { $0 === tab }) {
-            let index = tabs.firstIndex { $0 === tab } ?? 0
-            activate(remaining[min(index, remaining.count - 1)])
-        }
-        tabs = remaining
-        for old in closing {
-            liveSync.detach(old.viewModel)
-            old.viewModel.setSimulating(false, announce: false)
-            old.viewModel.analyzerController?.close()
-            old.viewModel.analyzerController = nil
-        }
-        refresh()
+    /// A tab behind another takes its torn-off panes with it.
+    func updateTabVisibility() {
+        let isHiddenTab = window.map { window in
+            window.tabGroup.map { $0.windows.count > 1 && $0.selectedWindow !== window } ?? false
+        } ?? false
+        instrumentsPane.isSuspended = isMainClosed || isHiddenTab
+        meterPane.isSuspended = isMainClosed || isHiddenTab
     }
 
-    /// Asks about every unsaved tab. On Cancel, nothing is discarded.
-    func confirmAllTabs(actionTitle: String, closingDiscarded: Bool = false) -> Bool {
-        var discarded: [DocumentTab] = []
-        for candidate in tabs where candidate.viewModel.hasUnsavedChanges {
-            activate(candidate)
-            guard candidate.viewModel.confirmDiscardIfNeeded(actionTitle: actionTitle) else {
-                discarded.forEach { $0.viewModel.hasUnsavedChanges = true }
-                return false
-            }
-            if !candidate.viewModel.matchesSavedFile { discarded.append(candidate) }
+    /// What the tab says beside its title: simulating, and unsaved changes.
+    private func updateTabMarks() {
+        let marks = [viewModel.isSimulating, viewModel.hasUnsavedChanges]
+        window?.tab.toolTip = viewModel.currentFileURL?.path ?? viewModel.documentDisplayName
+        guard marks != tabMarks else { return }
+        tabMarks = marks
+        let text = NSMutableAttributedString()
+        let dots: [(Bool, NSColor, String)] = [
+            (marks[0], .systemGreen, "Simulating"), (marks[1], .secondaryLabelColor, "Unsaved changes"),
+        ]
+        for (shown, color, _) in dots where shown {
+            text.append(NSAttributedString(string: "●", attributes: [
+                .font: NSFont.systemFont(ofSize: 8), .foregroundColor: color,
+            ]))
         }
-        if closingDiscarded { remove(discarded) }
-        return true
+        guard text.length > 0 else {
+            window?.tab.accessoryView = nil
+            return
+        }
+        let label = NSTextField(labelWithAttributedString: text)
+        label.toolTip = dots.filter(\.0).map(\.2).joined(separator: ", ")
+        label.setAccessibilityLabel(label.toolTip)
+        window?.tab.accessoryView = label
     }
 
     // MARK: - Sidebars
 
     private func wireSidebars() {
         toolRail.onAddLabel = { [weak self] in self?.activeViewModel.addLabel() }
-        tabBar.onSelectTab = { [weak self] id in
-            guard let self, let chosen = tabs.first(where: { $0.id == id }) else { return }
-            activate(chosen)
-        }
-        tabBar.onCloseTab = { [weak self] id in
-            guard let self, let chosen = tabs.first(where: { $0.id == id }) else { return }
-            close(chosen)
-        }
-        tabBar.onNewTab = { [weak self] in self?.newTab() }
-
         libraryGlass.onSelectPage = { [weak self] _ in self?.refresh() }
         inspectorGlass.onSelectPage = { [weak self] _ in self?.refresh() }
 
@@ -658,10 +540,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             case .billOfMaterials:
                 let view = BillOfMaterialsPanelView(viewModel: current)
                 billOfMaterials = view
-                return view
-            case .netlist:
-                let view = NetlistPanelView(viewModel: current)
-                netlist = view
                 return view
             case .assistant:
                 return makeAIPanel()
@@ -691,9 +569,19 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         savedPartsPanel?.beginRenaming(id)
     }
 
-    private func showEngineering(_ tab: EngineeringTab) {
+    var libraryPage: LibraryPage { LibraryPage(rawValue: libraryGlass.selectedPage) ?? .components }
+    var inspectorPage: InspectorPage { InspectorPage(rawValue: inspectorGlass.selectedPage) ?? .properties }
+
+    func showLibraryPage(_ page: LibraryPage) {
+        viewModel.showLeftSidebar = true
+        libraryGlass.isHidden = false
+        libraryGlass.select(page.rawValue)
+    }
+
+    func showInspectorPage(_ page: InspectorPage) {
+        viewModel.showRightSidebar = true
         inspectorGlass.isHidden = false
-        inspectorGlass.select((tab == .bom ? InspectorPage.billOfMaterials : .netlist).rawValue)
+        inspectorGlass.select(page.rawValue)
     }
 
     private func makeOutline() -> OutlineNetsPanelView {
@@ -718,7 +606,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         AIPanelView(
             circuitContextProvider: { [weak self] in self?.viewModel.aiCircuitContext() ?? "" },
             viewModelProvider: { [weak self] in self?.viewModel },
-            onOpenSettings: { [weak self] in self?.showSettings() }
+            onOpenSettings: { [weak self] in self?.windows.showSettings() }
         )
     }
 
@@ -793,15 +681,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Layout
 
-    /// The document tabs only show once there is something to switch between.
-    private var showsTabBar: Bool { tabs.count > 1 }
-
-    /// How far the tab bar reaches below the toolbar; nothing while it is hidden.
-    private var tabBarExtent: CGFloat { showsTabBar ? sidebarInset + DocumentTabBarView.height : 0 }
-
     /// The room between the sidebars, toolbar and status bar that docked panes share.
     private var paneArea: CGRect {
-        let top = root.safeAreaInsets.top + tabBarExtent + inset
+        let top = root.safeAreaInsets.top + inset
         let left = viewModel.showLeftSidebar ? sidebarInset + CGFloat(settings.leftSidebarWidth) + inset : inset
         let right = viewModel.showRightSidebar ? sidebarInset + CGFloat(settings.rightSidebarWidth) + inset : inset
         return CGRect(x: left, y: top, width: max(0, root.bounds.width - left - right),
@@ -841,7 +723,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private func layoutPanels() {
         let bounds = root.bounds
-        let top = root.safeAreaInsets.top + tabBarExtent + inset
+        let top = root.safeAreaInsets.top + inset
         let coverage = instrumentsPane.bottomCoverage(in: paneArea)
         drawerInset = coverage > 0 ? coverage + 8 : 0
         let leftWidth = viewModel.showLeftSidebar ? CGFloat(settings.leftSidebarWidth) : 0
@@ -861,14 +743,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let minX = leftWidth > 0 ? edge + leftWidth + inset : inset
         let maxX = rightWidth > 0 ? bounds.width - edge - rightWidth - inset : bounds.width - inset
         let width = max(0, maxX - minX)
-        // The tabs belong to the middle column, between the two sidebars.
-        tabGlass.frame = NSRect(x: minX, y: sidebarTop, width: width,
-                                height: showsTabBar ? DocumentTabBarView.height : 0)
-
         var bottom = bounds.height - inset
         statusGlass.frame = NSRect(x: minX, y: bottom - 30, width: width, height: 30)
         bottom -= 38
-        let visibleTop = root.safeAreaInsets.top + tabBarExtent
+        let visibleTop = root.safeAreaInsets.top
         let area = CGRect(x: minX, y: top, width: width, height: max(0, bottom - top))
         let docked = layoutDockedPanes(in: area)
         bottom -= drawerInset
@@ -896,7 +774,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         let toastSize = toastGlass.contentView?.fittingSize ?? .zero
         let toastWidth = min(toastSize.width, width)
-        // Clear of the playback pill, which hangs `playbackGap` below the tab strip.
+        // Clear of the playback pill, which hangs `playbackGap` below the toolbar.
         var toastY = isPlaybackShown
             ? visibleTop + playbackGap + SimulationPlaybackPillView.height + 14
             : top
@@ -939,15 +817,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
         syncCanvas()
 
-        tabBar.update(tabs: tabs.map {
-            DocumentTabItem(
-                id: $0.id, title: $0.title,
-                isDirty: $0.viewModel.hasUnsavedChanges, isSimulating: $0.viewModel.isSimulating
-            )
-        }, selectedID: tab.id)
-        tabGlass.isHidden = !showsTabBar
-        tabBar.isHidden = !showsTabBar
-        window?.title = viewModel.document.title.isEmpty ? "Breadboard Studio" : viewModel.document.title
+        window?.title = viewModel.documentDisplayName
+        updateTabMarks()
         window?.subtitle = viewModel.currentFileURL?.lastPathComponent ?? ""
         // Drives the native proxy icon and path menu.
         if window?.representedURL != viewModel.currentFileURL { window?.representedURL = viewModel.currentFileURL }
@@ -973,7 +844,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             inspector.update()
             switch InspectorPage(rawValue: inspectorGlass.selectedPage) {
             case .billOfMaterials: billOfMaterials?.update()
-            case .netlist:         netlist?.update()
             default:               break
             }
         }
@@ -1012,12 +882,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func syncPlaybackPill() {
         let shown = viewModel.isSimulating
         if shown { playbackPill.update() }
-        let shownOffset = tabBarExtent + playbackGap
-        guard shown != isPlaybackShown else {
-            // Opening or closing a tab moves the strip the pill hangs from.
-            if shown, playbackTop.constant != shownOffset { playbackTop.constant = shownOffset }
-            return
-        }
+        guard shown != isPlaybackShown else { return }
         isPlaybackShown = shown
         if shown {
             playbackPill.isHidden = false
@@ -1026,7 +891,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            playbackTop.animator().constant = shown ? shownOffset : -20
+            playbackTop.animator().constant = shown ? playbackGap : -20
             playbackPill.animator().alphaValue = shown ? 1 : 0
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
@@ -1087,37 +952,56 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Document
 
     func showDocumentPopover() {
-        guard let item = toolbarController.documentItem else { return }
         documentPopover?.close()
         let popover = DocumentPopoverController(viewModel: viewModel)
         documentPopover = popover
-        popover.show(relativeTo: item)
+        if let chevron = toolbarController.documentChevron, chevron.window != nil, !chevron.isHiddenOrHasHiddenAncestor {
+            popover.show(relativeTo: chevron.bounds, of: chevron)
+        } else {
+            // Taken out of the toolbar, or pushed into its overflow: drop from the top of the window.
+            let top = NSRect(x: root.bounds.midX - 1, y: root.safeAreaInsets.top, width: 2, height: 2)
+            popover.show(relativeTo: top, of: root)
+        }
     }
 
     // MARK: - Window
 
     func windowDidBecomeKey(_ notification: Notification) {
         viewModel.syncFileLocation()
-        setMainClosed(false)
+        windows.becameMain(self)
+        root.needsLayout = true
     }
 
     func windowDidBecomeMain(_ notification: Notification) {
-        setMainClosed(false)
+        windows.becameMain(self)
     }
 
+    /// Ends everything the document had running and takes its torn-off panes with it.
     func windowWillClose(_ notification: Notification) {
-        setMainClosed(true)
-    }
-
-    /// Torn-off panes go with the main window, and come back with it.
-    private func setMainClosed(_ closed: Bool) {
-        isMainClosed = closed
-        instrumentsPane.isSuspended = closed
-        meterPane.isSuspended = closed
+        guard !isClosed else { return }
+        isClosed = true
+        window?.saveFrame(usingName: StudioWindows.frameName)
+        modelObserver = nil
+        liveObserver = nil
+        layoutObservation = nil
+        isMainClosed = true
+        updateTabVisibility()
+        liveSyncPopover?.close()
+        documentPopover?.close()
+        inlineValuePopover.dismiss()
+        issuePill.closeList()
+        liveSync.detach(viewModel)
+        viewModel.setSimulating(false, announce: false)
+        viewModel.analyzerController?.close()
+        viewModel.analyzerController = nil
+        windows.didClose(self)
+        // AppKit is still closing the window this controller owns.
+        DispatchQueue.main.async { _ = self }
     }
 
     /// The simulation only idles when nothing that shows it is on screen.
     private func updateOcclusion() {
+        guard !isClosed else { return }
         let occluded = isWindowOccluded && !instrumentsPane.isFloatingVisible && !meterPane.isFloatingVisible
         if viewModel.isWindowOccluded != occluded { viewModel.isWindowOccluded = occluded }
     }
@@ -1125,11 +1009,16 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard let window else { return }
         isWindowOccluded = !window.occlusionState.contains(.visible)
+        updateTabVisibility()
         updateOcclusion()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        confirmAllTabs(actionTitle: "closing", closingDiscarded: true)
+        windowShouldClose()
+    }
+
+    private func windowShouldClose() -> Bool {
+        viewModel.confirmDiscardIfNeeded(actionTitle: "closing")
     }
 
     // MARK: - Standard Edit Actions
@@ -1203,7 +1092,7 @@ extension StudioWindowController {
         let split = viewModel.isSplitView && !isSplitMinimised
         // Clear of the playback and issue pills, which float at the same height.
         let pills = isPlaybackShown || !issuePill.isHidden
-        let top = root.safeAreaInsets.top + tabBarExtent + 6 + (split && pills ? 40 : 0)
+        let top = root.safeAreaInsets.top + 6 + (split && pills ? 40 : 0)
         canvasSplit.frame = root.bounds
 
         primaryPane.setInsets(left: leftInset, right: split ? 0 : rightInset, top: top, bottom: drawerInset)
@@ -1239,11 +1128,10 @@ extension StudioWindowController {
 
     /// Refits when a pane appears, goes, or changes drawing, once it has its new size.
     private func refitPanesIfRearranged() {
-        let arrangement = "\(tab.id)|\(viewModel.isSplitView && !isSplitMinimised)|\(viewModel.isSplitView ? viewModel.secondaryViewMode.rawValue : "")"
+        let arrangement = "\(viewModel.isSplitView && !isSplitMinimised)|\(viewModel.isSplitView ? viewModel.secondaryViewMode.rawValue : "")"
         let previous = shownArrangement
         shownArrangement = arrangement
-        // Switching tabs keeps each canvas where it was left.
-        guard let previous, previous != arrangement, previous.hasPrefix("\(tab.id)|") else { return }
+        guard let previous, previous != arrangement else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             root.layoutSubtreeIfNeeded()
@@ -1289,6 +1177,7 @@ extension StudioWindowController {
             let links = mode == .schematic ? viewModel.document.breadboardLinks() : []
             if circuit.breadboardLinks != links { circuit.breadboardLinks = links }
             if circuit.isSimulating != viewModel.isSimulating { circuit.isSimulating = viewModel.isSimulating }
+            circuit.isSimulationPaused = viewModel.isPaused
             let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
             if tab.lastProbes[ObjectIdentifier(circuit)] != probes {
                 tab.lastProbes[ObjectIdentifier(circuit)] = probes
