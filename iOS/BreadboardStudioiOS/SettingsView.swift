@@ -42,6 +42,18 @@ struct SettingsView: View {
                             ForEach(CanvasGridStyle.allCases) { Text($0.displayName).tag($0) }
                         }
                     }
+                    row(.gridOpacity) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Grid Opacity")
+                                Spacer()
+                                Text("\(Int((settings.gridOpacity * 100).rounded()))%")
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            Slider(value: $settings.gridOpacity, in: 0...1, step: 0.01)
+                        }
+                    }
                     row(.showPinLabels) { Toggle("Pin Labels", isOn: $settings.showPinLabels) }
                     row(.showDesignators) { Toggle("Designators", isOn: $settings.showReferenceDesignators) }
                     row(.showValues) { Toggle("Values", isOn: $settings.showComponentValues) }

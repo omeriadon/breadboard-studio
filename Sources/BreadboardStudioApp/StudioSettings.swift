@@ -58,7 +58,7 @@ public enum BOMFormat: String, SettingChoice, Sendable {
 /// Each user-facing setting that syncs through iCloud and can be overridden on this device.
 public enum SyncedSetting: String, CaseIterable, Sendable {
     case confirmBreadboardDelete, showToasts, zoomToFitOnLoad
-    case gridStyle, majorGridInterval, crosshairStyle, snapToGrid, allowFreeForm, showMiniMap
+    case gridStyle, gridOpacity, majorGridInterval, crosshairStyle, snapToGrid, allowFreeForm, showMiniMap
     case showPinLabels, showDesignators, showValues, showTooltips, highlightNet
     case zoomSensitivity, invertScrollZoom
     case autoWire, routingStyle, wireColor, wireThickness
@@ -86,7 +86,13 @@ public final class StudioSettings: ObservableObject {
 
     public static let leftWidthRange: ClosedRange<Double> = 210...360
     public static let rightWidthRange: ClosedRange<Double> = 250...380
+    public static let gridOpacityRange: ClosedRange<Double> = 0.0...1.0
     static let finishes = ["Classic Ivory", "Slate Dark", "Translucent Blue"]
+
+    public static func clampGridOpacity(_ value: Double) -> Double {
+        guard value.isFinite else { return 1.0 }
+        return min(gridOpacityRange.upperBound, max(gridOpacityRange.lowerBound, value))
+    }
 
     private static let prefix = "studio."
     private let defaults: UserDefaults
@@ -101,6 +107,16 @@ public final class StudioSettings: ObservableObject {
 
     // Canvas & Grid
     @Published public var gridStyle: CanvasGridStyle { didSet { save(gridStyle.rawValue, "gridStyle") } }
+    @Published public var gridOpacity: Double {
+        didSet {
+            let clamped = Self.clampGridOpacity(gridOpacity)
+            if clamped != gridOpacity {
+                gridOpacity = clamped
+                return
+            }
+            save(clamped, "gridOpacity")
+        }
+    }
     @Published public var majorGridInterval: Int { didSet { save(majorGridInterval, "majorGridInterval") } }
     @Published public var snapToGrid: Bool { didSet { save(snapToGrid, "snapToGrid") } }
     @Published public var allowFreeFormPlacement: Bool { didSet { save(allowFreeFormPlacement, "allowFreeForm") } }
@@ -187,6 +203,7 @@ public final class StudioSettings: ObservableObject {
         zoomToFitOnLoad = value("zoomToFitOnLoad", true)
 
         gridStyle = choice("gridStyle", .blueprintLines)
+        gridOpacity = Self.clampGridOpacity(value("gridOpacity", 1.0))
         majorGridInterval = value("majorGridInterval", 5)
         snapToGrid = value("snapToGrid", true)
         allowFreeFormPlacement = value("allowFreeForm", true)
@@ -291,6 +308,7 @@ public final class StudioSettings: ObservableObject {
         showToasts = fresh.showToasts
         zoomToFitOnLoad = fresh.zoomToFitOnLoad
         gridStyle = fresh.gridStyle
+        gridOpacity = fresh.gridOpacity
         majorGridInterval = fresh.majorGridInterval
         snapToGrid = fresh.snapToGrid
         allowFreeFormPlacement = fresh.allowFreeFormPlacement
