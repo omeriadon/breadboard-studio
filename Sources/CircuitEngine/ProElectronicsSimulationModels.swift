@@ -359,7 +359,14 @@ struct SwitchingConverterModel: ComponentSimulationModel {
         let wasSourcing = c.state["sourcing"] == 1
         let wasBlocked = c.state["blocked"] == 1
         let isBlocked = wasBlocked ? measured > wanted : wasSourcing && measured > previous + 1e-4
-        let isSourcing = !isBlocked && wanted > 0
+        // A supply too weak for the load collapses under the draw, which lets it recover, which
+        // starts the converter again. The real part hiccups; here it stays off for 10 ms.
+        let input = c.voltage("in", "gnd")
+        if wasSourcing, (c.state["draw"] ?? 0) > 0, input < (isBoost ? 2 : 3) {
+            c.state["brownout"] = c.time + 0.01
+        }
+        let isBrownedOut = c.time < (c.state["brownout"] ?? -1) || (c.isDC && c.state["brownout"] != nil)
+        let isSourcing = !isBlocked && !isBrownedOut && wanted > 0
 
         let load = wasSourcing && isSourcing ? max(previous - measured, 0) / Self.outputResistance : 0
         let efficiency = min(max(c.double("efficiency", 0.85), 0.05), 1)

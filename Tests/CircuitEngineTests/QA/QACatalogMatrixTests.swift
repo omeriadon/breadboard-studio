@@ -5,9 +5,6 @@ import CircuitEngine
 
 /// Parts whose supply pin is pushed above the only supply in the circuit. A real chip cannot do that:
 /// current sunk by an output must leave through ground, not flow back into VCC.
-private let knownBackfeed: Set<String> = [
-    "opamp_tl072", "opamp_ne5532", "dac_mcp4725", "ota_lm13700", "hbridge_drv8833", "rs485_max485", "lipo_charger_tp4056"
-]
 
 /// The MT3608 boost module behind series resistance never converges and costs seconds per step.
 private let knownRunaway = "boost_mt3608"
@@ -179,10 +176,8 @@ struct QACatalogSimulationTests {
         let snapshot = simulator.step(document: bench.document, dt: 0.001)
         let elapsed = ContinuousClock.now - start
         #expect(snapshot.qaIsFinite)
-        withKnownIssue("BUG: boost_mt3608 does not converge and one 1 ms step takes seconds, freezing the app") {
-            #expect(snapshot.isConverged)
-            #expect(elapsed < .milliseconds(250), "one 1 ms step took \(elapsed)")
-        }
+        #expect(snapshot.isConverged)
+        #expect(elapsed < .milliseconds(250), "one 1 ms step took \(elapsed)")
     }
 
     @Test(arguments: qaAllTypeIDs.filter { $0 != knownRunaway })
@@ -197,15 +192,8 @@ struct QACatalogSimulationTests {
         }
         let bench = try stimulated(typeID, volts: 5, ohms: 1000)
         let dc = bench.solve()
-        func check() {
-            for (pin, volts) in bench.reading("DUT", in: dc).pinVoltages {
-                #expect(volts > -0.6 && volts < 5.6, "\(typeID).\(pin) sits at \(volts) V on a 5 V circuit")
-            }
-        }
-        if knownBackfeed.contains(typeID) {
-            withKnownIssue("BUG: chip pushes a pin above the only supply voltage", check)
-        } else {
-            check()
+        for (pin, volts) in bench.reading("DUT", in: dc).pinVoltages {
+            #expect(volts > -0.6 && volts < 5.6, "\(typeID).\(pin) sits at \(volts) V on a 5 V circuit")
         }
     }
 }
