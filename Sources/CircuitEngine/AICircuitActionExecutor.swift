@@ -2,7 +2,7 @@ import CircuitCore
 import Foundation
 
 /// What one batch of AI circuit actions did.
-public struct AICircuitActionReport: Sendable, Equatable {
+public struct AICircuitActionReport: Sendable, Equatable, Codable {
     public var componentsAdded = 0
     public var wiresAdded = 0
     public var netLabelsAdded = 0
