@@ -517,7 +517,7 @@ public final class StudioViewModel: ObservableObject {
         return (report, document)
     }
 
-    // MARK: - Live Sync
+    // MARK: - Live Share
 
     /// Gives the open circuit its sync identity without making it look edited.
     func adoptSyncIdentity(_ id: UUID) {

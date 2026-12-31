@@ -164,32 +164,22 @@ struct LuminareIOSSettingsView: View {
                 caption("No local overrides. Use the cloud button beside a setting to keep it on this device only.")
             }
         }
-        SettingsCard("Live Sync", symbol: "arrow.triangle.2.circlepath") {
-            Toggle(isOn: $settings.liveLANSync) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Live Sync")
-                    caption("Keeps a circuit that is open on your other devices in step.")
+        SettingsCard("Live Share", symbol: "dot.radiowaves.left.and.right") {
+            Toggle("Live Share", isOn: $settings.liveLANSync)
+            if SyncTransports.canSyncAnywhere {
+                Divider()
+                Toggle(isOn: $syncAnywhere) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Share Anywhere")
+                        caption("Uses your private iCloud when your devices aren’t nearby.")
+                    }
                 }
+                .disabled(!settings.liveLANSync)
+                .accessibilityLabel("Share Anywhere")
             }
             Divider()
-            Toggle(isOn: $syncAnywhere) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Sync Anywhere")
-                    caption(SyncTransports.canSyncAnywhere
-                            ? "Uses your private iCloud storage when your devices aren’t near each other."
-                            : "Not available in this copy of the app. Your devices sync when they are near each other.")
-                }
-            }
-            .disabled(!settings.liveLANSync || !SyncTransports.canSyncAnywhere)
-            .accessibilityLabel("Sync Anywhere")
-            Divider()
-            Toggle(isOn: $allowsNearbyRequests) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Allow Nearby Requests")
-                    caption("Lets people nearby ask to edit the open circuit. You approve each one.")
-                }
-            }
-            .disabled(!settings.liveLANSync)
+            Toggle("Allow Join Requests", isOn: $allowsNearbyRequests)
+                .disabled(!settings.liveLANSync)
         }
         SettingsCard("All Settings", symbol: "arrow.counterclockwise") {
             Button("Reset to Defaults…", role: .destructive) { confirmsReset = true }

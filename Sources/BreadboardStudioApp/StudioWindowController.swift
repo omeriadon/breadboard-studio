@@ -304,7 +304,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    // MARK: - Live Sync
+    // MARK: - Live Share
 
     private func startLiveSync(for tab: DocumentTab, joined: DocumentSyncSession? = nil) {
         if liveSync.onStatusChange == nil {

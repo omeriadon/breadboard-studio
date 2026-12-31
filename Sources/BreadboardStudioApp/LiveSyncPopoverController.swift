@@ -97,9 +97,8 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
     }
 
     private func name(_ text: String) -> NSTextField {
-        let label = UI.label(text, size: 12)
-        label.lineBreakMode = .byTruncatingMiddle
-        label.toolTip = text
+        // Wraps rather than truncates: the end of a name is what tells two devices apart.
+        let label = UI.wrapping(text, size: 12, color: .labelColor)
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return label
     }
@@ -109,7 +108,7 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
         let allow = button("Allow", action: #selector(allowRequest))
         decline.tag = index
         allow.tag = index
-        return UI.stack([name(request.name), UI.spacer(), decline, allow], spacing: 6)
+        return UI.column([name(request.name), UI.stack([UI.spacer(), decline, allow], spacing: 6)], spacing: 4)
     }
 
     private func deviceRow(_ device: LiveShareDevice, at index: Int) -> NSView {
