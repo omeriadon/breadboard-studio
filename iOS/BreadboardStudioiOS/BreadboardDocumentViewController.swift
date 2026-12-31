@@ -299,11 +299,19 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         let activeTint = UIColor(red: 0, green: 0.478, blue: 1.0, alpha: 1.0)
         navigationItem.leftItemsSupplementBackButton = true
 
-        func item(_ title: String, _ symbol: String, isOn: Bool = false, action: @escaping () -> Void) -> UIBarButtonItem {
+        func item(
+            _ title: String,
+            _ symbol: String,
+            isOn: Bool = false,
+            isEnabled: Bool = true,
+            action: @escaping () -> Void
+        ) -> UIBarButtonItem {
+            // The action carries the disabled state too: setting it on the item alone left it enabled on iPad.
             let item = UIBarButtonItem(
                 image: UIImage(systemName: symbol),
-                primaryAction: UIAction(title: title) { _ in action() }
+                primaryAction: UIAction(title: title, attributes: isEnabled ? [] : .disabled) { _ in action() }
             )
+            item.isEnabled = isEnabled
             item.tintColor = isOn ? activeTint : nil
             item.accessibilityLabel = title
             item.accessibilityTraits = isOn ? [.button, .selected] : [.button]
@@ -349,10 +357,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             ]
         }
         if chrome.canEdit {
-            let undo = item("Undo", "arrow.uturn.backward") { [weak model] in model?.undo() }
-            undo.isEnabled = model.canUndo
-            let redo = item("Redo", "arrow.uturn.forward") { [weak model] in model?.redo() }
-            redo.isEnabled = model.canRedo
+            let undo = item("Undo", "arrow.uturn.backward", isEnabled: model.canUndo) { [weak model] in model?.undo() }
+            let redo = item("Redo", "arrow.uturn.forward", isEnabled: model.canRedo) { [weak model] in model?.redo() }
             trailing += [.fixedSpace(12), redo, undo]
         }
         navigationItem.leftBarButtonItems = leading.isEmpty ? nil : leading
