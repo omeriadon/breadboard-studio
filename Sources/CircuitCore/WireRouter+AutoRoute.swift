@@ -25,7 +25,8 @@ extension WireRouter {
         from start: GridPoint,
         to end: GridPoint,
         in field: RoutingField,
-        maxExpandedNodes: Int = autoRouteNodeBudget
+        maxExpandedNodes: Int = autoRouteNodeBudget,
+        onExpanded: ((Int) -> Void)? = nil
     ) -> [GridPoint] {
         let fallback = route(from: start, to: end, style: .orthogonal)
         guard start != end else { return fallback }
@@ -62,7 +63,8 @@ extension WireRouter {
         return search(
             from: start, to: end, area: area, hard: hard, soft: soft, occupancy: occupancy,
             costs: SearchCosts(bend: 22, crossing: 12, overlap: 200, ownBody: 60, clearance: 6, vertex: 80),
-            maxExpandedNodes: maxExpandedNodes
+            maxExpandedNodes: maxExpandedNodes,
+            onExpanded: onExpanded
         ) ?? fallback
     }
 }

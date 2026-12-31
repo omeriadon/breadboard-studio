@@ -131,7 +131,8 @@ extension WireRouter {
         soft: [RoutingObstacle],
         occupancy: Occupancy,
         costs: SearchCosts,
-        maxExpandedNodes: Int
+        maxExpandedNodes: Int,
+        onExpanded: ((Int) -> Void)? = nil
     ) -> [GridPoint]? {
         let width = area.maxX - area.minX + 1
         let height = area.maxY - area.minY + 1
@@ -176,6 +177,7 @@ extension WireRouter {
         var open = MinHeap<Int>()
         open.push(origin, priority: estimate(start), tie: estimate(start), cost: 0)
         var expanded = 0
+        defer { onExpanded?(expanded) }
 
         while let (state, cost) = open.pop() {
             if cost > best[state] { continue }
