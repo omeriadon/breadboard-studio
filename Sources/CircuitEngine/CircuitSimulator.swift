@@ -399,6 +399,10 @@ public final class CircuitSimulator {
             let owner = element.flat.ownerID
             temperatures[owner] = max(temperatures[owner] ?? temperature, temperature)
             failures[owner] = max(failures[owner] ?? state, state)
+            if element.model.modelID == "capacitor", let limit = profile.maximumVoltage,
+               ThermalPhysicsEngine.stress(for: element.context).voltage > limit {
+                diagnostics.append(.make(.warning, "\(element.flat.instance.label) is above its voltage rating.", owner))
+            }
             if state == .thermalShutdown && profile.shutdownTemperatureC != nil {
                 diagnostics.append(.make(.warning, "\(element.flat.instance.label) has shut down to protect itself from overheating.", owner))
             }

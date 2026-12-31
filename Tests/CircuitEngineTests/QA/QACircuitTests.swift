@@ -380,24 +380,18 @@ struct QAEdgeCaseTests {
 
     @Test func capacitorOverItsEditedVoltageRatingIsOverloaded() {
         let (bench, snapshot) = charged(volts: 20, rating: 10)
-        withKnownIssue("BUG: the capacitor's Max Voltage property is ignored (the engine reads voltageRating)") {
-            #expect((snapshot.componentFailureStates[bench.id("C1")] ?? .nominal) >= .overloaded)
-        }
+        #expect((snapshot.componentFailureStates[bench.id("C1")] ?? .nominal) >= .overloaded)
     }
 
     @Test func capacitorWithinItsEditedVoltageRatingIsNominal() {
         let (bench, snapshot) = charged(volts: 30, rating: 100)
-        withKnownIssue("BUG: a capacitor rated 100 V reports overload at 30 V") {
-            #expect((snapshot.componentFailureStates[bench.id("C1")] ?? .nominal) < .overloaded)
-        }
+        #expect((snapshot.componentFailureStates[bench.id("C1")] ?? .nominal) < .overloaded)
     }
 
     @Test func overVoltageCapacitorIsExplainedToTheUser() {
         let (bench, snapshot) = charged(volts: 30, rating: 10)
         let findings = snapshot.diagnostics + CircuitLinter.lint(document: bench.document, snapshot: snapshot)
-        withKnownIssue("BUG: an over-voltage capacitor produces no diagnostic or rules-check message") {
-            #expect(findings.contains { $0.componentID == bench.id("C1") && $0.severity != .info })
-        }
+        #expect(findings.contains { $0.componentID == bench.id("C1") && $0.severity != .info })
     }
 
     @Test func rapidSwitchTogglingNeverDesynchronises() {
