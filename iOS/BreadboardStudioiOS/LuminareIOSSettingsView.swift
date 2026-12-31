@@ -261,6 +261,11 @@ struct LuminareIOSSettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
+            Divider()
+            VStack(spacing: 4) {
+                settingHeader("Grid Opacity", .gridOpacity, value: "\(Int((settings.gridOpacity * 100).rounded()))%")
+                Slider(value: $settings.gridOpacity, in: 0...1, step: 0.01) { Text("Grid Opacity") }
+            }
         }
         SettingsCard("Labels", symbol: "tag") {
             toggle("Show Pin Labels", $settings.showPinLabels, .showPinLabels)
@@ -559,6 +564,7 @@ private extension SyncedSetting {
         case .gridStyle: "Grid Style"
         case .crosshairStyle: "Crosshair Style"
         case .majorGridInterval: "Major Grid Interval"
+        case .gridOpacity: "Grid Opacity"
         case .showPinLabels: "Pin Labels"
         case .showDesignators: "Designators"
         case .showValues: "Values"
