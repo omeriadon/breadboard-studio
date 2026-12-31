@@ -207,6 +207,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
     public var wireRoutingStyle: WireRoutingStyle
     public var isSimulating: Bool = false
     public var gridStyle: CanvasGridStyle = .blueprintLines
+    public var gridOpacity: Double = 1.0
     public var majorGridInterval: Int = 5
     public var showReferenceDesignators: Bool = true
     public var showComponentValues: Bool = true
@@ -247,6 +248,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         wireRoutingStyle: WireRoutingStyle = .orthogonal,
         isSimulating: Bool = false,
         gridStyle: CanvasGridStyle = .blueprintLines,
+        gridOpacity: Double = 1.0,
         majorGridInterval: Int = 5,
         showReferenceDesignators: Bool = true,
         showComponentValues: Bool = true,
@@ -275,6 +277,7 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         self.wireRoutingStyle = wireRoutingStyle
         self.isSimulating = isSimulating
         self.gridStyle = gridStyle
+        self.gridOpacity = gridOpacity.isFinite ? min(1.0, max(0.0, gridOpacity)) : 1.0
         self.majorGridInterval = majorGridInterval
         self.showReferenceDesignators = showReferenceDesignators
         self.showComponentValues = showComponentValues
@@ -443,15 +446,18 @@ public struct CanvasTheme: Sendable {
     public let isDark: Bool
     public let themePreset: CanvasThemePreset
     public let accentHex: String
+    public let gridOpacity: Double
     private let resolvedAccent: CGColor
 
     public init(
         isDark: Bool,
         accentHex: String = "007AFF",
-        themePreset: CanvasThemePreset = .xcodeBlue
+        themePreset: CanvasThemePreset = .xcodeBlue,
+        gridOpacity: Double = 1.0
     ) {
         self.isDark = isDark
         self.themePreset = themePreset
+        self.gridOpacity = gridOpacity.isFinite ? min(1.0, max(0.0, gridOpacity)) : 1.0
         let normalized = accentHex.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
             .uppercased()
@@ -490,7 +496,8 @@ public struct CanvasTheme: Sendable {
         for appearance: NSAppearance?,
         override: CanvasAppearanceOverride = .system,
         accentHex: String = "007AFF",
-        themePreset: CanvasThemePreset
+        themePreset: CanvasThemePreset,
+        gridOpacity: Double = 1.0
     ) -> CanvasTheme {
         let isDark: Bool
         if let forcedDark = themePreset.forcesDarkAppearance {
@@ -506,7 +513,7 @@ public struct CanvasTheme: Sendable {
                 isDark = match == .darkAqua
             }
         }
-        return CanvasTheme(isDark: isDark, accentHex: accentHex, themePreset: themePreset)
+        return CanvasTheme(isDark: isDark, accentHex: accentHex, themePreset: themePreset, gridOpacity: gridOpacity)
     }
 
     public static func previewColors(
@@ -601,67 +608,79 @@ public struct CanvasTheme: Sendable {
         }
     }
 
+    private func applyingGridOpacity(to color: CGColor) -> CGColor {
+        guard gridOpacity < 0.999 else { return color }
+        let scaledAlpha = color.alpha * CGFloat(gridOpacity)
+        return color.copy(alpha: scaledAlpha) ?? color
+    }
+
     public var gridMinorLine: CGColor {
+        let base: CGColor
         switch themePreset {
         case .xcodeBlue:
-            return isDark
+            base = isDark
                 ? CGColor(red: 0.15, green: 0.20, blue: 0.28, alpha: 0.55)
                 : CGColor(red: 0.80, green: 0.84, blue: 0.90, alpha: 0.55)
         case .midnightBlueprint:
-            return CGColor(red: 0.114, green: 0.208, blue: 0.341, alpha: 0.55) // #1D3557
+            base = CGColor(red: 0.114, green: 0.208, blue: 0.341, alpha: 0.55) // #1D3557
         case .warmLabPaper:
-            return CGColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 0.55) // #CBD5E1
+            base = CGColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 0.55) // #CBD5E1
         case .oscilloscopePhosphor:
-            return CGColor(red: 0.090, green: 0.220, blue: 0.157, alpha: 0.58) // #173828
+            base = CGColor(red: 0.090, green: 0.220, blue: 0.157, alpha: 0.58) // #173828
         case .retroPCB:
-            return CGColor(red: 0.114, green: 0.231, blue: 0.169, alpha: 0.55) // #1D3B2B
+            base = CGColor(red: 0.114, green: 0.231, blue: 0.169, alpha: 0.55) // #1D3B2B
         case .monochrome:
-            return isDark
+            base = isDark
                 ? CGColor(red: 0.16, green: 0.16, blue: 0.18, alpha: 0.65)
                 : CGColor(red: 0.86, green: 0.86, blue: 0.88, alpha: 0.65)
         }
+        return applyingGridOpacity(to: base)
     }
 
     public var gridMajorLine: CGColor {
+        let base: CGColor
         switch themePreset {
         case .xcodeBlue:
-            return isDark
+            base = isDark
                 ? CGColor(red: 0.20, green: 0.28, blue: 0.40, alpha: 0.75)
                 : CGColor(red: 0.66, green: 0.73, blue: 0.84, alpha: 0.75)
         case .midnightBlueprint:
-            return CGColor(red: 0.157, green: 0.294, blue: 0.478, alpha: 0.78) // #284B7A
+            base = CGColor(red: 0.157, green: 0.294, blue: 0.478, alpha: 0.78) // #284B7A
         case .warmLabPaper:
-            return CGColor(red: 0.580, green: 0.639, blue: 0.722, alpha: 0.72) // #94A3B8
+            base = CGColor(red: 0.580, green: 0.639, blue: 0.722, alpha: 0.72) // #94A3B8
         case .oscilloscopePhosphor:
-            return CGColor(red: 0.133, green: 0.329, blue: 0.231, alpha: 0.78) // #22543B
+            base = CGColor(red: 0.133, green: 0.329, blue: 0.231, alpha: 0.78) // #22543B
         case .retroPCB:
-            return CGColor(red: 0.220, green: 0.341, blue: 0.176, alpha: 0.72) // #38572D gold-green
+            base = CGColor(red: 0.220, green: 0.341, blue: 0.176, alpha: 0.72) // #38572D gold-green
         case .monochrome:
-            return isDark
+            base = isDark
                 ? CGColor(red: 0.28, green: 0.28, blue: 0.31, alpha: 0.78)
                 : CGColor(red: 0.70, green: 0.70, blue: 0.73, alpha: 0.78)
         }
+        return applyingGridOpacity(to: base)
     }
 
     public var gridDot: CGColor {
+        let base: CGColor
         switch themePreset {
         case .xcodeBlue:
-            return isDark
+            base = isDark
                 ? CGColor(red: 0.34, green: 0.44, blue: 0.58, alpha: 0.75)
                 : CGColor(red: 0.58, green: 0.66, blue: 0.78, alpha: 0.75)
         case .midnightBlueprint:
-            return CGColor(red: 0.294, green: 0.537, blue: 0.722, alpha: 0.78) // #4B89B8
+            base = CGColor(red: 0.294, green: 0.537, blue: 0.722, alpha: 0.78) // #4B89B8
         case .warmLabPaper:
-            return CGColor(red: 0.490, green: 0.553, blue: 0.639, alpha: 0.75) // #7D8DA3
+            base = CGColor(red: 0.490, green: 0.553, blue: 0.639, alpha: 0.75) // #7D8DA3
         case .oscilloscopePhosphor:
-            return CGColor(red: 0.204, green: 0.478, blue: 0.341, alpha: 0.78) // #347A57
+            base = CGColor(red: 0.204, green: 0.478, blue: 0.341, alpha: 0.78) // #347A57
         case .retroPCB:
-            return CGColor(red: 0.357, green: 0.478, blue: 0.247, alpha: 0.78) // #5B7A3F
+            base = CGColor(red: 0.357, green: 0.478, blue: 0.247, alpha: 0.78) // #5B7A3F
         case .monochrome:
-            return isDark
+            base = isDark
                 ? CGColor(red: 0.46, green: 0.46, blue: 0.50, alpha: 0.80)
                 : CGColor(red: 0.52, green: 0.52, blue: 0.56, alpha: 0.78)
         }
+        return applyingGridOpacity(to: base)
     }
 
     public var textPrimary: CGColor {

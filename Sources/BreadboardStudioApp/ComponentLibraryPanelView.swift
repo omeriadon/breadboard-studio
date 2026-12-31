@@ -121,7 +121,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     }
 
     func update() {
-        let custom = viewModel.document.subcircuits.map { $0.makeDescriptor() }
+        let custom = viewModel.document.localDescriptors
         templatesButton.bezelColor = StudioTheme.accent
         countLabel.stringValue = "\(ComponentCatalog.shared.allDescriptors.count + custom.count)"
 
@@ -228,7 +228,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         // Searching shows every match, so there is nothing to toggle on screen.
         let searching = !query.isEmpty
         if collapsed.remove(id) == nil { collapsed.insert(id) }
-        let custom = viewModel.document.subcircuits.map { $0.makeDescriptor() }
+        let custom = viewModel.document.localDescriptors
         builtKey = contentKey(custom: custom)
         let updated = makeRows(custom: custom)
         guard !searching,

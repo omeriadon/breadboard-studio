@@ -30,6 +30,9 @@ struct MCPBridgeRouter {
     private var document: CircuitDocument { viewModel.document }
 
     func call(_ method: String, _ params: [String: JSONValue]) throws -> JSONValue {
+        let target = viewModel
+        target.isApplyingBridgeEdit = true
+        defer { target.isApplyingBridgeEdit = false }
         switch method {
         case "get_circuit_state": return state()
         case "get_circuit_screenshot": return try screenshot()

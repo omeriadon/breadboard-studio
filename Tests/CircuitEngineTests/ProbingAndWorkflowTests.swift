@@ -232,4 +232,15 @@ struct ProbingAndWorkflowTests {
         viewModel.undo()
         #expect(viewModel.document.components.count == 2)
     }
+
+    @Test func circuitsOpenStoppedUntilSimulateIsPressed() {
+        let viewModel = StudioViewModel()
+        #expect(!viewModel.isSimulating)
+
+        viewModel.toggleSimulation()
+        #expect(viewModel.isSimulating)
+        viewModel.replaceDocument(TemplateLibrary.all[0].build(), url: nil)
+        #expect(!viewModel.isSimulating)
+        #expect(!viewModel.displayOptions.isSimulating)
+    }
 }

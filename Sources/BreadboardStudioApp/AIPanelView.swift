@@ -1,11 +1,18 @@
 import AppKit
+import CircuitCore
+import CircuitEngine
 
 /// The "AI" tab of the right sidebar. The conversation and its attachments live only in this view.
 @MainActor
 final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     var circuitContextProvider: (() -> String)?
     var onOpenSettings: (() -> Void)?
+    /// The circuit in front; captured when a message is sent, so the reply edits that one.
+    var viewModelProvider: (() -> StudioViewModel?)?
 
+    private weak var requestTarget: StudioViewModel?
+    /// What Undo on a reply's chip would revert, and the state it expects to find.
+    private var undoTargets: [UUID: (viewModel: StudioViewModel?, result: CircuitDocument)] = [:]
     private let client = AIChatClient()
     private var messages: [AIMessage] = []
     private var attachments: [AIAttachment] = []
@@ -33,8 +40,10 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     private let composer = AIComposerTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
     private var sendButton: ActionButton!
 
-    init(circuitContextProvider: (() -> String)? = nil, onOpenSettings: (() -> Void)? = nil) {
+    init(circuitContextProvider: (() -> String)? = nil, viewModelProvider: (() -> StudioViewModel?)? = nil,
+         onOpenSettings: (() -> Void)? = nil) {
         self.circuitContextProvider = circuitContextProvider
+        self.viewModelProvider = viewModelProvider
         self.onOpenSettings = onOpenSettings
         super.init(frame: .zero)
         build()
@@ -198,11 +207,17 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         let history = messages
         let files = attachments
         let context = circuitContextProvider?()
-        request = Task { [weak self, client] in
+        let target = viewModelProvider?()
+        target?.beginAIRequest()
+        requestTarget = target
+        let document = target?.document ?? CircuitDocument()
+        let mcp = AIMCPServer.current()
+        request = Task { [weak self, weak target, client] in
             do {
-                let reply = try await client.send(messages: history, attachments: files, circuitContext: context, settings: settings)
+                let reply = try await client.send(messages: history, attachments: files, circuitContext: context,
+                                                  settings: settings, document: document, mcp: mcp)
                 guard !Task.isCancelled else { return }
-                self?.finish(reply: reply)
+                self?.finish(reply: reply, on: target)
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.fail(error.localizedDescription, draft: draft)
@@ -212,9 +227,15 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         refreshControls()
     }
 
-    private func finish(reply: String) {
+    private func finish(reply: String, on target: StudioViewModel?) {
         request = nil
-        messages.append(AIMessage(role: .assistant, text: reply))
+        requestTarget = nil
+        let outcome = target?.finishAIRequest(reply: reply)
+        let message = AIMessage(role: .assistant, text: reply, applied: outcome?.report)
+        if let outcome, !outcome.report.summary.isEmpty {
+            undoTargets[message.id] = (target, outcome.result)
+        }
+        messages.append(message)
         rebuildMessages()
         refreshControls()
     }
@@ -222,6 +243,7 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     /// Takes the unanswered message back into the composer so it can be retried.
     private func fail(_ description: String?, draft: String) {
         request = nil
+        endAbandonedRequest()
         if messages.last?.role == .user { messages.removeLast() }
         if composer.string.isEmpty { composer.string = draft }
         show(error: description)
@@ -235,12 +257,20 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         fail(nil, draft: draft)
     }
 
+    /// A stopped or failed request may still have edited through MCP tools; group those for undo.
+    private func endAbandonedRequest() {
+        _ = requestTarget?.finishAIRequest(reply: "")
+        requestTarget = nil
+    }
+
     private func clearChat() {
         request?.cancel()
         request = nil
+        endAbandonedRequest()
         session += 1
         loadingFiles = 0
         messages = []
+        undoTargets = [:]
         attachments = []
         show(error: nil)
         rebuildMessages()
@@ -282,23 +312,68 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
 
     private func bubble(_ message: AIMessage) -> NSView {
         let isUser = message.role == .user
-        let text = UI.wrapping(message.text, size: 12, color: .labelColor)
+        var shown = message.text
+        if !isUser {
+            shown = AICircuitActionExecutor.split(message.text).text
+            if shown.isEmpty { shown = message.applied?.summary.isEmpty == false ? "Done." : "No changes were made." }
+        }
+        let text = UI.wrapping(shown, size: 12, color: .labelColor)
         text.isSelectable = true
 
         let copy = ActionButton.icon("doc.on.doc", label: "Copy Message", size: 10) {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(message.text, forType: .string)
+            NSPasteboard.general.setString(shown, forType: .string)
         }
         let name = UI.label(isUser ? "You" : "Assistant", size: 10, weight: .semibold, color: .secondaryLabelColor)
         let title = UI.stack([name, UI.spacer(), copy])
 
-        let content = UI.column([title, text], spacing: 2)
+        let content = UI.column([title, text] + actionRows(for: message), spacing: 2)
         let box = BoxView(
             fill: isUser ? StudioTheme.accent.withAlphaComponent(0.14) : .quaternarySystemFill,
             radius: 10
         )
         UI.pin(content, to: box, insets: NSEdgeInsets(top: 4, left: 10, bottom: 8, right: 6))
         return box
+    }
+
+    /// The "Applied" chip and any actions that failed.
+    private func actionRows(for message: AIMessage) -> [NSView] {
+        guard let report = message.applied else { return [] }
+        var rows: [NSView] = []
+        if !report.summary.isEmpty {
+            let label = UI.wrapping("Applied: \(report.summary)", size: 11)
+            var views: [NSView] = [UI.image("checkmark.circle.fill", size: 11), label]
+            if let target = undoTargets[message.id] {
+                let undo = ActionButton("Undo") { [weak self] in self?.undo(message.id) }
+                undo.controlSize = .small
+                undo.isEnabled = target.viewModel?.document == target.result
+                undo.toolTip = "Undo everything this reply changed (⌘Z after later edits)"
+                views.append(undo)
+            }
+            let chip = BoxView(fill: StudioTheme.accent.withAlphaComponent(0.16), radius: StudioMetrics.controlRadius)
+            UI.pin(UI.stack(views, spacing: 5), to: chip, insets: NSEdgeInsets(top: 3, left: 6, bottom: 3, right: 4))
+            rows.append(chip)
+        }
+        if !report.errors.isEmpty {
+            let more = report.errors.count > 6 ? "\n…and \(report.errors.count - 6) more" : ""
+            let errors = UI.wrapping("Not applied:\n" + report.errors.prefix(6).joined(separator: "\n") + more,
+                                     size: 11, color: .systemRed)
+            errors.isSelectable = true
+            rows.append(errors)
+        }
+        return rows
+    }
+
+    private func undo(_ id: UUID) {
+        guard let target = undoTargets[id], let viewModel = target.viewModel else { return }
+        // Undo steps back once, so it is only right while nothing else has changed since.
+        if viewModel.document == target.result {
+            viewModel.undo()
+            undoTargets[id] = nil
+        } else {
+            viewModel.showToast("The circuit changed since then. Use ⌘Z to undo.")
+        }
+        rebuildMessages()
     }
 
     // MARK: - Composer

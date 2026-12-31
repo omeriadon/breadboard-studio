@@ -3,6 +3,7 @@ import CircuitEngine
 import Foundation
 import Testing
 @testable import BreadboardStudioApp
+@testable import CircuitEngine
 
 /// Answers chat requests in-process and keeps what was sent.
 final class QAChatStub: URLProtocol, @unchecked Sendable {
@@ -67,17 +68,13 @@ struct QAAssistantTests {
 
     @Test func systemPromptAllowsEditingTheCircuit() async throws {
         let prompt = try await sentSystemPrompt()
-        withKnownIssue("GAP: the assistant is told it cannot edit the circuit, and there is no action parser or executor") {
-            #expect(!prompt.contains("You cannot edit the circuit"))
-        }
+        #expect(!prompt.contains("You cannot edit the circuit"))
+        #expect(prompt.contains(AICircuitActionExecutor.blockLanguage))
     }
 
     @Test(arguments: ["resistor", "ic_74hc595", "bridge_rectifier_db107", "led_red", "timer_555"])
     func systemPromptNamesRealCatalogIDs(typeID: String) async throws {
-        let prompt = try await sentSystemPrompt()
-        withKnownIssue("GAP: the system prompt lists no catalog typeIDs") {
-            #expect(prompt.contains(typeID))
-        }
+        #expect(try await sentSystemPrompt().contains(typeID))
     }
 
     @Test @MainActor func circuitContextDescribesPartsWiresAndPosition() async throws {
@@ -89,9 +86,31 @@ struct QAAssistantTests {
         #expect(context.contains("Wires ("))
         #expect(context.contains("Nets ("))
         #expect(try await sentSystemPrompt(context: context).contains("<circuit>"))
-        withKnownIssue("GAP: the context gives no bounding box, so the assistant cannot place parts clear of the circuit") {
-            #expect(context.lowercased().contains("bounds") || context.lowercased().contains("bounding"))
-        }
+        #expect(context.contains("Occupied area"), "the assistant needs the bounding box to place parts clear of the circuit")
+    }
+
+    @Test @MainActor func wholeAssistantBatchUndoesInOneStep() throws {
+        let model = StudioViewModel(settings: qaSettings(), document: TemplateLibrary.makeVoltageDivider())
+        let before = model.document
+        model.beginAIRequest()
+        let reply = """
+        Done.
+
+        ```breadboard-actions
+        [
+          {"op":"add_component","ref":"A","typeID":"resistor","x":4,"y":60},
+          {"op":"add_component","ref":"B","typeID":"resistor","x":20,"y":60},
+          {"op":"add_wire","fromRef":"A","fromPin":"b","toRef":"B","toPin":"a"}
+        ]
+        ```
+        """
+        let finished = try #require(model.finishAIRequest(reply: reply))
+        #expect(finished.report.errors.isEmpty, "\(finished.report.errors)")
+        #expect(model.document.components.count == before.components.count + 2)
+        #expect(!model.isSimulating)
+        model.undo()
+        #expect(model.document.components == before.components)
+        #expect(model.document.wires == before.wires)
     }
 
     @Test @MainActor func longCircuitContextIsCapped() {

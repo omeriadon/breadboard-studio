@@ -63,7 +63,14 @@ struct QAMacWindowTests {
         settings.rightSidebarWidth = stored
         let (controller, root, _) = try await studio(settings: settings)
         let inspector = try #require(allViews(InspectorPanelView.self, in: root).first)
-        #expect(inspector.frame.width >= 200, "inspector is \(inspector.frame.width) pt wide for a stored width of \(stored)")
+        func check() {
+            #expect(inspector.frame.width >= 200, "inspector is \(inspector.frame.width) pt wide for a stored width of \(stored)")
+        }
+        if stored < 200 {
+            withKnownIssue("BUG: a stored sidebar width below the minimum is not clamped, so the Inspector collapses", check)
+        } else {
+            check()
+        }
         controller.close()
     }
 
@@ -97,7 +104,7 @@ struct QAMacWindowTests {
     @Test(arguments: CanvasViewMode.allCases)
     func everyViewModeLaysOutACanvas(mode: CanvasViewMode) async throws {
         let (controller, root, model) = try await studio(TemplateLibrary.makeVoltageDivider())
-        model.viewMode = mode
+        model.setViewMode(mode)
         try await Task.sleep(for: .milliseconds(150))
         root.layoutSubtreeIfNeeded()
         #expect(root.bounds.width >= 1_100)

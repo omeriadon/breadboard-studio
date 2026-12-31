@@ -63,6 +63,7 @@ public struct DocumentSyncMerger: Sendable {
         diff(.labels, old.labels, new.labels, into: &changes)
         diff(.netLabels, old.netLabels, new.netLabels, into: &changes)
         diff(.wireBuses, old.wireBuses, new.wireBuses, into: &changes)
+        diff(.customParts, old.customParts, new.customParts, into: &changes)
 
         document = new
         document.id = old.id ?? new.id
@@ -188,6 +189,7 @@ public struct DocumentSyncMerger: Sendable {
         case .labels: return decodes(CanvasLabel.self)
         case .netLabels: return decodes(NetLabel.self)
         case .wireBuses: return decodes(WireBus.self)
+        case .customParts: return decodes(CustomPartDefinition.self)
         }
     }
 
@@ -226,7 +228,8 @@ public struct DocumentSyncMerger: Sendable {
             pcbFootprints: items(.pcbFootprints),
             netLabels: items(.netLabels),
             id: document.id,
-            wireBuses: items(.wireBuses)
+            wireBuses: items(.wireBuses),
+            customParts: items(.customParts)
         )
 
         // A wire drawn on one device to something another device deleted would dangle. Hide

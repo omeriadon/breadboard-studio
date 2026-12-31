@@ -287,6 +287,8 @@ struct LuminareSettingsView: View {
             }
         }
         LuminareSection("Grid & Placement") {
+            slider("Grid opacity", gridOpacityPercent, 0...100, step: 1, suffix: "%",
+                   setting: .gridOpacity, hint: "How strongly the background grid stands out behind your circuit. At 0%, the grid is completely hidden.")
             menu("Major grid interval", $settings.majorGridInterval, [4, 5, 8, 10],
                  setting: .majorGridInterval, hint: "Every this-many grid steps is drawn stronger, to help you count distances.") { "\($0)" }
             toggle("Snap to grid", $settings.snapToGrid,
@@ -676,6 +678,13 @@ struct LuminareSettingsView: View {
                 settings.syncedStore.set(mode.rawValue, forKey: Self.crosshairKey)
                 settings.showFullCrosshair = mode == .full
             }
+        )
+    }
+
+    private var gridOpacityPercent: Binding<Double> {
+        Binding(
+            get: { (settings.gridOpacity * 100).rounded() },
+            set: { settings.gridOpacity = StudioSettings.clampGridOpacity($0 / 100) }
         )
     }
 

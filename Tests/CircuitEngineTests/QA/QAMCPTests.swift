@@ -256,22 +256,23 @@ struct QAMCPWorkflowTests {
         #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
     }
 
-    /// The assistant builds a bridge rectifier under an existing circuit.
-    @Test func bridgeRectifierBuiltBelowDoesNotOverlapAndUndoesInOneStep() async throws {
+    /// The assistant builds four diodes under an existing circuit with tool calls.
+    @Test func toolBuiltPartsGoBelowAndUndoInOneStep() async throws {
         let session = QAMCPSession(document: TemplateLibrary.makeVoltageDivider())
         let before = session.viewModel.document
         let floor = before.components.map(\.position.y).max() ?? 0
+        session.viewModel.beginAIRequest()
         for index in 0..<4 {
             _ = try await session.add("diode", x: index * 10, y: floor + 30)
         }
+        let finished = session.viewModel.finishAIRequest(reply: "Built it.")
+        #expect(finished?.report.componentsAdded == 4)
         let existing = Set(before.components.map(\.id))
         let added = session.viewModel.document.components.filter { !existing.contains($0.id) }
         #expect(added.count == 4)
         #expect(added.allSatisfy { $0.position.y > floor })
         session.viewModel.undo()
-        withKnownIssue("GAP: an assistant's multi-step build takes one undo per call, not one for the batch") {
-            #expect(session.viewModel.document.components == before.components)
-        }
+        #expect(session.viewModel.document.components == before.components)
     }
 
     @Test(arguments: TemplateLibrary.all.map(\.id))

@@ -5,26 +5,27 @@ final class QALaunchUITests: QAAppTestCase {
     func testLaunchScreenOffersTheThreeWaysIn() {
         require("New Circuit")
         require("Starter Templates")
-        require("Join Network")
+        requireJoin()
     }
 
     func testLaunchScreenWorksInLandscape() {
         XCUIDevice.shared.orientation = .landscapeLeft
-        for title in ["New Circuit", "Starter Templates", "Join Network"] {
+        for title in ["New Circuit", "Starter Templates"] {
             XCTAssertTrue(require(title).isHittable, "\(title) is off screen in landscape")
         }
+        XCTAssertTrue(requireJoin().isHittable, "the join button is off screen in landscape")
     }
 
     func testNoScreenShowsTheWordLAN() {
-        require("Join Network")
+        requireJoin()
         XCTAssertFalse(visibleText().contains { $0.range(of: #"\bLAN\b"#, options: .regularExpression) != nil })
-        tap("Join Network")
+        requireJoin().tap()
         require("Cancel")
         XCTAssertFalse(visibleText().contains { $0.range(of: #"\bLAN\b"#, options: .regularExpression) != nil })
     }
 
     func testJoinNetworkCanBeCancelled() {
-        tap("Join Network")
+        requireJoin().tap()
         tap("Cancel")
         require("New Circuit")
     }
