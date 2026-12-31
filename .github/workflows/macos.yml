@@ -83,6 +83,7 @@ jobs:
             -project iOS/BreadboardStudioiOS.xcodeproj \
             -scheme BreadboardStudioiOS \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -parallel-testing-enabled NO \
             -resultBundlePath TestResults.xcresult
 
       - name: Keep the test results

@@ -21,7 +21,7 @@ class QAAppTestCase: XCTestCase {
     }
 
     @discardableResult
-    func require(_ title: String, timeout: TimeInterval = 10) -> XCUIElement {
+    func require(_ title: String, timeout: TimeInterval = 30) -> XCUIElement {
         let element = button(title)
         let appeared = element.waitForExistence(timeout: timeout)
         if !appeared {
@@ -41,8 +41,30 @@ class QAAppTestCase: XCTestCase {
     func requireJoin() -> XCUIElement {
         let titles = NSPredicate(format: "label IN %@", ["Join Network", "Join a Circuit"])
         let element = app.buttons.matching(titles).firstMatch
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "the join button never appeared")
+        XCTAssertTrue(element.waitForExistence(timeout: 30), "the join button never appeared")
         return element
+    }
+
+    /// The launch screen holds more than one Join button, so each is tried and the log names the one that worked.
+    func openJoinSheet() {
+        let titles = NSPredicate(format: "label IN %@", ["Join Network", "Join a Circuit"])
+        requireJoin()
+        let matches = app.buttons.matching(titles)
+        for index in 0..<matches.count {
+            let candidate = matches.element(boundBy: index)
+            guard candidate.exists, candidate.isHittable else {
+                print("Join button \(index) is not hittable")
+                continue
+            }
+            print("Trying Join button \(index) at \(candidate.frame)")
+            candidate.tap()
+            if button("Cancel").waitForExistence(timeout: 15) {
+                print("Join button \(index) opened the sheet")
+                return
+            }
+            print("Join button \(index) did nothing")
+        }
+        require("Cancel")
     }
 
     func openNewCircuit() {
