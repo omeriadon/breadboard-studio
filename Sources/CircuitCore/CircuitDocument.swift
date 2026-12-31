@@ -38,6 +38,14 @@ public struct CanvasLabel: Identifiable, Hashable, Codable, Equatable, Sendable 
     }
 }
 
+public enum CircuitDocumentError: LocalizedError, Equatable {
+    case newerVersion
+
+    public var errorDescription: String? {
+        "This circuit was made by a newer version of Breadboard Studio. Update the app to open it."
+    }
+}
+
 /// The complete serializable circuit document (.breadboard JSON).
 public struct CircuitDocument: Hashable, Codable, Sendable {
     public static let currentSchemaVersion = 1
@@ -120,6 +128,9 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decodeIfPresent(UUID.self, forKey: .id)
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
+        // Opening it would drop whatever this version does not know about, and saving would
+        // then lose it for good.
+        guard schemaVersion <= Self.currentSchemaVersion else { throw CircuitDocumentError.newerVersion }
         title = try values.decode(String.self, forKey: .title)
         notes = try values.decode(String.self, forKey: .notes)
         breadboards = try values.decode([BreadboardInstance].self, forKey: .breadboards)

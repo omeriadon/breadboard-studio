@@ -351,10 +351,8 @@ struct QAFileFormatTests {
         var document = TemplateLibrary.makeBreadboardLED()
         document.schemaVersion = CircuitDocument.currentSchemaVersion + 1
         let data = try document.encodeJSON()
-        withKnownIssue("BUG: a file from a newer schema version opens with no warning and can be saved over, losing data") {
-            #expect(throws: (any Error).self) {
-                try CircuitDocument.decodeJSON(data)
-            }
+        #expect(throws: CircuitDocumentError.newerVersion) {
+            try CircuitDocument.decodeJSON(data)
         }
     }
 
