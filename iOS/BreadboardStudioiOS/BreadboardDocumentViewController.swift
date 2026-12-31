@@ -28,6 +28,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     }()
     private var workspaceHost: UIHostingController<AdaptiveWorkspaceView>?
     private var editorModel: EditorModel?
+    private var chromeController: WorkspaceChromeController?
+    private var workspaceObservers: Set<AnyCancellable> = []
     private var settingsObserver: AnyCancellable?
     private var hasPresentedLegacyBrowser = false
     private var hasConfiguredLaunchOptions = false
@@ -147,8 +149,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
         let joined = pendingJoin?.documentID == breadboardDoc.circuit.id ? pendingJoin : nil
         if joined != nil { pendingJoin = nil }
-        navigationItem.rightBarButtonItem = nil
         let model = EditorModel(file: breadboardDoc, joined: joined)
+        let chrome = WorkspaceChromeController()
         model.sync.presenter = { [weak self] in
             guard let self, view.window != nil else { return nil }
             return topmostViewController(from: self)
@@ -164,6 +166,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         let workspace = AdaptiveWorkspaceView(
             model: model,
             settings: model.settings,
+            chrome: chrome,
             showsNavigationChrome: false,
             onClose: { [weak self] in
                 self?.closeCurrentDocument()
@@ -188,9 +191,12 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         host.didMove(toParent: self)
 
         self.editorModel = model
+        self.chromeController = chrome
         self.workspaceHost = host
 
+        observeWorkspaceToolbar(model: model, chrome: chrome)
         refreshDocumentNavigationItem()
+        refreshWorkspaceToolbar()
     }
 
     override func navigationItemDidUpdate() {
@@ -214,6 +220,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     }
 
     private func teardownActiveWorkspace() {
+        workspaceObservers.removeAll()
+        chromeController = nil
         editorModel?.detach()
         editorModel = nil
 
@@ -222,6 +230,143 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             host.view.removeFromSuperview()
             host.removeFromParent()
             workspaceHost = nil
+        }
+        navigationItem.leftBarButtonItems = nil
+        navigationItem.rightBarButtonItems = nil
+    }
+
+    private func observeWorkspaceToolbar(model: EditorModel, chrome: WorkspaceChromeController) {
+        workspaceObservers.removeAll()
+        let scheduleRefresh: () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.refreshWorkspaceToolbar()
+            }
+        }
+        chrome.objectWillChange
+            .sink { _ in scheduleRefresh() }
+            .store(in: &workspaceObservers)
+        model.$canUndo
+            .removeDuplicates()
+            .sink { _ in scheduleRefresh() }
+            .store(in: &workspaceObservers)
+        model.$canRedo
+            .removeDuplicates()
+            .sink { _ in scheduleRefresh() }
+            .store(in: &workspaceObservers)
+        model.sync.objectWillChange
+            .sink { _ in scheduleRefresh() }
+            .store(in: &workspaceObservers)
+    }
+
+    private func refreshWorkspaceToolbar() {
+        guard let model = editorModel, let chrome = chromeController else { return }
+
+        let activeTint = UIColor(red: 0, green: 0.478, blue: 1.0, alpha: 1.0)
+        navigationItem.leftItemsSupplementBackButton = true
+
+        if chrome.mode == .fullEditor {
+            let libraryItem = UIBarButtonItem(
+                image: UIImage(systemName: "sidebar.left"),
+                primaryAction: UIAction(title: "Library") { [weak chrome] _ in
+                    chrome?.onToggleLibrary?()
+                }
+            )
+            libraryItem.tintColor = chrome.showsLibrary ? activeTint : nil
+            libraryItem.accessibilityLabel = "Library"
+            libraryItem.accessibilityTraits = chrome.showsLibrary ? [.button, .selected] : [.button]
+            navigationItem.leftBarButtonItems = [libraryItem]
+        } else {
+            navigationItem.leftBarButtonItems = nil
+        }
+
+        let syncSymbol = model.sync.errorMessage != nil
+            ? "exclamationmark.triangle"
+            : model.sync.isRunning
+                ? "antenna.radiowaves.left.and.right"
+                : "antenna.radiowaves.left.and.right.slash"
+        let syncItem = UIBarButtonItem(
+            image: UIImage(systemName: syncSymbol),
+            primaryAction: UIAction(title: "Live LAN Sync") { [weak chrome] _ in
+                chrome?.onShowSync?()
+            }
+        )
+        syncItem.tintColor = model.sync.errorMessage != nil
+            ? .systemOrange
+            : (model.sync.peers.isEmpty ? nil : .systemGreen)
+        syncItem.accessibilityLabel = model.sync.summary
+
+        let zoomItem = UIBarButtonItem(
+            image: UIImage(systemName: "arrow.up.left.and.down.right.magnifyingglass"),
+            primaryAction: UIAction(title: "Zoom to Fit") { [weak chrome] _ in
+                chrome?.onZoomToFit?()
+            }
+        )
+        zoomItem.accessibilityLabel = "Zoom to Fit"
+
+        let outlineItem = UIBarButtonItem(
+            image: UIImage(systemName: "list.bullet.rectangle"),
+            primaryAction: UIAction(title: "Outline") { [weak chrome] _ in
+                chrome?.onShowOutline?()
+            }
+        )
+        outlineItem.accessibilityLabel = "Outline"
+
+        let settingsItem = UIBarButtonItem(
+            image: UIImage(systemName: "gearshape"),
+            primaryAction: UIAction(title: "Settings") { [weak chrome] _ in
+                chrome?.onShowSettings?()
+            }
+        )
+        settingsItem.accessibilityLabel = "Settings"
+
+        if chrome.mode == .fullEditor {
+            let undoItem = UIBarButtonItem(
+                image: UIImage(systemName: "arrow.uturn.backward"),
+                primaryAction: UIAction(title: "Undo") { [weak model] _ in
+                    model?.undo()
+                }
+            )
+            undoItem.isEnabled = model.canUndo
+            undoItem.accessibilityLabel = "Undo"
+
+            let redoItem = UIBarButtonItem(
+                image: UIImage(systemName: "arrow.uturn.forward"),
+                primaryAction: UIAction(title: "Redo") { [weak model] _ in
+                    model?.redo()
+                }
+            )
+            redoItem.isEnabled = model.canRedo
+            redoItem.accessibilityLabel = "Redo"
+
+            let inspectorItem = UIBarButtonItem(
+                image: UIImage(systemName: "sidebar.right"),
+                primaryAction: UIAction(title: "Inspector") { [weak chrome] _ in
+                    chrome?.onToggleInspector?()
+                }
+            )
+            inspectorItem.tintColor = chrome.showsInspector ? activeTint : nil
+            inspectorItem.accessibilityLabel = "Inspector"
+            inspectorItem.accessibilityTraits = chrome.showsInspector ? [.button, .selected] : [.button]
+
+            // UIKit lays out rightBarButtonItems right-to-left; fixedSpace splits them into clean Liquid Glass groups.
+            navigationItem.rightBarButtonItems = [
+                inspectorItem,
+                .fixedSpace(12),
+                settingsItem,
+                outlineItem,
+                zoomItem,
+                syncItem,
+                .fixedSpace(12),
+                redoItem,
+                undoItem
+            ]
+        } else {
+            navigationItem.rightBarButtonItems = [
+                settingsItem,
+                outlineItem,
+                zoomItem,
+                syncItem
+            ]
         }
     }
 
