@@ -765,7 +765,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         statusGlass.frame = NSRect(x: minX, y: bottom - 30, width: width, height: 30)
         bottom -= 38
         let visibleTop = root.safeAreaInsets.top
-        let area = CGRect(x: minX, y: top, width: width, height: max(0, bottom - top))
+        // A pane docked at the top goes below the playback pill, never over pause, step and speed.
+        let dockTop = isPlaybackShown
+            ? max(top, visibleTop + playbackGap + SimulationPlaybackPillView.height + 8)
+            : top
+        let area = CGRect(x: minX, y: dockTop, width: width, height: max(0, bottom - dockTop))
         let docked = layoutDockedPanes(in: area)
         bottom -= drawerInset
         if !tuningPill.isHidden {
@@ -918,6 +922,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if shown { playbackPill.update() }
         guard shown != isPlaybackShown else { return }
         isPlaybackShown = shown
+        // Docked panes move out of the pill's way.
+        root.needsLayout = true
         if shown {
             playbackPill.isHidden = false
             root.layoutSubtreeIfNeeded()
