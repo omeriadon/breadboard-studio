@@ -501,7 +501,7 @@ public enum CircuitExporter {
                 voltageColor: voltageCol,
                 current: wTel?.current ?? 0,
                 showCurrentFlow: false,
-                wireThickness: wireWidth,,
+                wireThickness: wireWidth,
                 renderStyle: renderStyle,
                 theme: theme,
                 path: paths[wire.id],
@@ -511,11 +511,6 @@ public enum CircuitExporter {
         ComponentRenderer.drawSolderJunctionDots(
             for: document, wireThickness: wireWidth, size: wiring.junction, theme: theme, in: ctx
         )
-
-        // A schematic marks where wires join.
-        if renderStyle == .schematic {
-            ComponentRenderer.drawSolderJunctionDots(for: document, theme: theme, in: ctx)
-        }
 
         let labelSides = ComponentRenderer.componentLabelSides(in: document, avoidingWires: renderStyle == .schematic)
         for comp in document.components {
