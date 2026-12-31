@@ -173,6 +173,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             animationPhase: model.animationPhase
         )
         scene.probePoints = model.probePoints
+        scene.zoom = zoom
         if let wireStart, let wireTip { scene.wirePreview = (wireStart, wireTip) }
         scene.draw(in: ctx)
 

@@ -22,11 +22,15 @@ public enum CircuitExporter {
             bounds = bounds.union(r)
         }
 
+        let labelSides = ComponentRenderer.componentLabelSides(in: document)
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             let r = ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc).insetBy(dx: -18, dy: -24)
             bounds = bounds.union(r)
-            if comp.labelOffset != nil, let layout = ComponentRenderer.componentLabelLayout(component: comp, descriptor: desc) {
+            // Labels may sit beside or below the part, so measure every one where it will be drawn.
+            if let layout = ComponentRenderer.componentLabelLayout(
+                component: comp, descriptor: desc, side: labelSides[comp.id] ?? .above
+            ) {
                 bounds = bounds.union(layout.rect.insetBy(dx: -18, dy: -8))
             }
         }
@@ -226,8 +230,8 @@ public enum CircuitExporter {
                 origin.x, origin.y, w, h, bbFill, palette.body.alpha, bbStroke
             ))
             lines.append(String(
-                format: #"    <text x="%.1f" y="%.1f" font-family="-apple-system, sans-serif" font-size="10" font-weight="600" text-anchor="middle" fill="%@">%@</text>"#,
-                origin.x + w / 2, origin.y - 6, subTextCol, escapeXML("\(bb.label) • \(bb.kind.shortName)")
+                format: #"    <text x="%.1f" y="%.1f" font-family="\#(svgFont)" font-size="10" font-weight="600" text-anchor="middle" fill="%@">%@</text>"#,
+                origin.x + w / 2, origin.y - 6, subTextCol, svgLabel("\(bb.label) • \(bb.kind.shortName)")
             ))
             for hole in bb.spec.holes {
                 let p = bb.worldPosition(for: hole).toCanvasPoint()
@@ -298,6 +302,7 @@ public enum CircuitExporter {
         }
 
         // Components
+        let labelSides = ComponentRenderer.componentLabelSides(in: document)
         let bodyFill = theme.hexString(for: theme.componentBodyFill)
         let bodyStroke = theme.hexString(for: theme.componentBodyStroke)
         let accentHex = theme.hexString(for: theme.accentBlue)
@@ -315,6 +320,9 @@ public enum CircuitExporter {
                 wb.minX + 4, wb.minY + 4, max(8, wb.width - 8), max(8, wb.height - 8), fill, stroke
             ))
             let labelShift = (comp.labelOffset ?? .zero).toCanvasPoint()
+            let titleAt = ComponentRenderer.componentLabelLayout(
+                component: comp, descriptor: desc, side: labelSides[comp.id] ?? .above
+            )?.title?.center ?? CGPoint(x: wb.midX, y: wb.minY - 9)
             if labelShift != .zero {
                 lines.append(String(
                     format: #"    <path d="M %.1f %.1f L %.1f %.1f" fill="none" stroke="%@" stroke-width="1" stroke-dasharray="4 3"/>"#,
@@ -326,11 +334,11 @@ public enum CircuitExporter {
                 ))
             }
             lines.append(String(
-                format: #"    <text x="%.1f" y="%.1f" font-family="-apple-system, sans-serif" font-size="10" font-weight="700" text-anchor="middle" fill="%@">%@</text>"#,
-                wb.midX + labelShift.x, wb.minY + labelShift.y - 6, textCol, escapeXML(comp.label)
+                format: #"    <text x="%.1f" y="%.1f" font-family="\#(svgFont)" font-size="10" font-weight="700" text-anchor="middle" fill="%@">%@</text>"#,
+                titleAt.x, titleAt.y + 3, textCol, svgLabel(comp.label)
             ))
             lines.append(String(
-                format: #"    <text x="%.1f" y="%.1f" font-family="ui-monospace, monospace" font-size="9" text-anchor="middle" fill="%@">%@</text>"#,
+                format: #"    <text x="%.1f" y="%.1f" font-family="\#(svgFont)" font-size="9" text-anchor="middle" fill="%@">%@</text>"#,
                 wb.midX, wb.midY + 3, isPCB ? "#FFFFFF" : subTextCol, escapeXML(desc.displayName)
             ))
             for pin in desc.pins {
@@ -342,8 +350,8 @@ public enum CircuitExporter {
                 ))
                 if showPinLabels {
                     lines.append(String(
-                        format: #"    <text x="%.1f" y="%.1f" font-family="ui-monospace, monospace" font-size="7" text-anchor="middle" fill="%@">%@</text>"#,
-                        p.x, p.y - 7, subTextCol, escapeXML(pin.label)
+                        format: #"    <text x="%.1f" y="%.1f" font-family="\#(svgFont)" font-size="7" text-anchor="middle" fill="%@">%@</text>"#,
+                        p.x, p.y - 7, subTextCol, svgLabel(pin.label)
                     ))
                 }
             }
@@ -362,8 +370,8 @@ public enum CircuitExporter {
             for (index, text) in textLines.enumerated() {
                 let y = p.y + (CGFloat(index) - CGFloat(textLines.count - 1) / 2) * lineHeight
                 lines.append(String(
-                    format: #"  <text x="%.1f" y="%.1f" font-family="-apple-system, sans-serif" font-size="%.1f" font-weight="500" text-anchor="middle" dominant-baseline="central" fill="%@">%@</text>"#,
-                    p.x, y, size, color, escapeXML(text)
+                    format: #"  <text x="%.1f" y="%.1f" font-family="\#(svgFont)" font-size="%.1f" font-weight="500" text-anchor="middle" dominant-baseline="central" fill="%@">%@</text>"#,
+                    p.x, y, size, color, svgLabel(text)
                 ))
             }
         }
@@ -373,8 +381,8 @@ public enum CircuitExporter {
             let p = label.position.toCanvasPoint()
             lines.append(String(format: #"  <circle cx="%.1f" cy="%.1f" r="3" fill="%@"/>"#, p.x, p.y, textCol))
             lines.append(String(
-                format: #"  <text x="%.1f" y="%.1f" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700" dominant-baseline="central" fill="%@">%@</text>"#,
-                p.x + 8, p.y, textCol, escapeXML(label.normalizedName)
+                format: #"  <text x="%.1f" y="%.1f" font-family="\#(svgFont)" font-size="9.5" font-weight="700" dominant-baseline="central" fill="%@">%@</text>"#,
+                p.x + 8, p.y, textCol, svgLabel(label.normalizedName)
             ))
         }
 
@@ -474,6 +482,7 @@ public enum CircuitExporter {
             )
         }
 
+        let labelSides = ComponentRenderer.componentLabelSides(in: document)
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             ComponentRenderer.drawComponent(
@@ -484,7 +493,8 @@ public enum CircuitExporter {
                 in: ctx,
                 theme: theme,
                 showPinLabels: showPinLabels,
-                connectedEndpoints: connected
+                connectedEndpoints: connected,
+                labelSide: labelSides[comp.id] ?? .above
             )
         }
 
@@ -495,6 +505,19 @@ public enum CircuitExporter {
         for label in document.netLabels {
             ComponentRenderer.drawNetLabel(label, theme: theme, in: ctx)
         }
+    }
+
+    private static let svgFont = "SF Mono, ui-monospace, monospace"
+
+    /// Label text with its `^{…}` / `_{…}` markup as shifted spans.
+    private static func svgLabel(_ text: String) -> String {
+        LabelMarkup.runs(text).map { run in
+            switch run.script {
+            case .normal: return escapeXML(run.text)
+            case .superscript: return #"<tspan baseline-shift="super" font-size="72%">"# + escapeXML(run.text) + "</tspan>"
+            case .subscripted: return #"<tspan baseline-shift="sub" font-size="72%">"# + escapeXML(run.text) + "</tspan>"
+            }
+        }.joined()
     }
 
     private static func escapeXML(_ s: String) -> String {

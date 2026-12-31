@@ -1093,6 +1093,7 @@ extension StudioWindowController {
             options.renderStyle = mode == .schematic ? .schematic : .physical
             if circuit.displayOptions != options { circuit.displayOptions = options }
             if circuit.isSimulating != viewModel.isSimulating { circuit.isSimulating = viewModel.isSimulating }
+            circuit.isSimulationPaused = viewModel.isPaused
             let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
             if tab.lastProbes[ObjectIdentifier(circuit)] != probes {
                 tab.lastProbes[ObjectIdentifier(circuit)] = probes
