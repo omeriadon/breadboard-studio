@@ -1,6 +1,6 @@
 # QA gaps found
 
-An adversarial test suite for Breadboard Studio. No production code under `Sources/` changed. Every assertion stays strict; real failures are wrapped in `withKnownIssue("BUG: …")` or `("GAP: …")`, so CI stays green, prints the count, and fails when one is fixed and its marker needs removing.
+An adversarial test suite for Breadboard Studio. No production code under `Sources/` changed. Every assertion stays strict; real failures are wrapped in `withKnownIssue("BUG: …")` or `("GAP: …")` (`XCTExpectFailure` in the UI tests), so CI stays green, prints the count, and fails when one is fixed and its marker needs removing.
 
 ## Result on the Mac
 
@@ -9,7 +9,7 @@ macOS runner, Xcode 27.3, debug build, `swift test`.
 - **959 Swift Testing functions and 8 XCTest tests pass**, with 25 known issues.
 - Counting each parameterised argument as a case, that is about **4,050 cases**.
 - New in this PR: **269 test functions, about 3,045 cases**. Most cases are sweeps over the 140 catalog parts, so the function count is the better measure of distinct checks.
-- New iPhone and iPad UI tests: **17, type-checked but never run**.
+- New iPhone and iPad UI tests: **17**, run by CI on simulators. All 17 run on iPad; iPhone runs 14 and skips 3 iPad-only ones. Both pass with the known issues below.
 
 ## New tests by area
 
@@ -42,6 +42,13 @@ macOS runner, Xcode 27.3, debug build, `swift test`.
 8. **`AISettings(includeCircuitContext: false)` is ignored.** The circuit is always sent.
 9. **The interface says "LAN".** PR 11 fixes this; the test turns strict by itself once that wording is in.
 
+Found by the iPhone and iPad UI tests, on simulators only (not checked by hand or on a device):
+
+10. **Join Network on the launch screen does nothing.** The button is tappable and no sheet appears, on iPhone and iPad.
+11. **Stop ignores taps on iPad.** Two taps left the simulation running. Its accessibility frame is 12.5 × 12.5 pt.
+12. **Editor toolbar buttons are under 40 pt** (36 on iPad, 38 on iPhone). UIKit sizes these bar items; the app asks for nothing larger.
+13. **Launch screen text fails the contrast audit** (failed on iPad, nearly passed on iPhone).
+
 ## Gaps
 
 - The value editor rejects `4k7`, `2R2`, `1,000` and lowercase `3.3v`.
@@ -61,4 +68,6 @@ macOS runner, Xcode 27.3, debug build, `swift test`.
 
 ## iPhone and iPad UI tests
 
-`Tests/iOSUITests/` with a new `BreadboardStudioiOSUITests` target and scheme entry in the Xcode project. That is the only change outside `Tests/`. CI does not run them; use Test (⌘U) in Xcode.
+`Tests/iOSUITests/` with a new `BreadboardStudioiOSUITests` target and scheme entry in the Xcode project. Outside `Tests/`, the PR changes only that and `.github/workflows/macos.yml`, which gained an `ios-ui-tests` job that runs `xcodebuild test` on an iPhone and an iPad simulator. A run takes about 35 to 50 minutes.
+
+The hosted simulators are slow and sometimes drop the first tap on the launch screen, so the tests repeat that one tap and log it.
