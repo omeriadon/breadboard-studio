@@ -392,6 +392,26 @@ private func waitUntil(_ condition: () -> Bool) async throws {
 
 @MainActor
 @Suite struct AIChatStoreTests {
+    @Test @MainActor func twoWindowsOnOneChatKeepEveryReply() {
+        let store = AIChatStore(folder: FileManager.default.temporaryDirectory
+            .appendingPathComponent("bb-chats-\(UUID().uuidString)"))
+        var first = AIChat()
+        first.messages = [AIMessage(role: .user, text: "one")]
+        store.save(first)
+        var second = first
+
+        first.messages.append(AIMessage(role: .assistant, text: "reply to one"))
+        store.save(first)
+        second.messages.append(AIMessage(role: .user, text: "two"))
+        let merged = store.save(second)
+
+        #expect(merged.messages.map(\.text).sorted() == ["one", "reply to one", "two"])
+        #expect(AIChatStore(folder: store.folder).chats.first?.messages.count == 3)
+
+        store.remove(messages: [second.messages[1].id], from: first.id)
+        #expect(store.chat(first.id)?.messages.map(\.text) == ["one", "reply to one"])
+    }
+
     private func temporaryStore() -> AIChatStore {
         AIChatStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent("bb-chats-\(UUID().uuidString)"))
     }
