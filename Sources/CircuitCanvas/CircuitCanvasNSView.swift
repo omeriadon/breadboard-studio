@@ -311,6 +311,7 @@ public final class CircuitCanvasNSView: NSView {
         let backingScaleCenti: Int
         let themePreset: CanvasThemePreset
         let isDark: Bool
+        let gridOpacityMilli: Int
     }
     private var cachedGridTile: (key: GridTileKey, image: CGImage)?
 
@@ -653,7 +654,8 @@ public final class CircuitCanvasNSView: NSView {
             for: effectiveAppearance,
             override: displayOptions.appearanceOverride,
             accentHex: displayOptions.accentHex,
-            themePreset: displayOptions.themePreset
+            themePreset: displayOptions.themePreset,
+            gridOpacity: displayOptions.gridOpacity
         )
         let simActive = isSimulationActive
         let effectiveSnapshot: SimulationSnapshot = simActive ? snapshot : .empty
@@ -671,7 +673,7 @@ public final class CircuitCanvasNSView: NSView {
         ctx.scaleBy(x: zoom, y: zoom)
 
         // Grid
-        if displayOptions.showGrid && displayOptions.gridStyle != .hidden {
+        if displayOptions.showGrid && displayOptions.gridStyle != .hidden && theme.gridOpacity > 0.001 {
             drawGrid(in: ctx, theme: theme)
         }
 
@@ -1264,7 +1266,8 @@ public final class CircuitCanvasNSView: NSView {
             zoomCenti: Int((zoom * 100.0).rounded()),
             backingScaleCenti: Int((backingScale * 100.0).rounded()),
             themePreset: theme.themePreset,
-            isDark: theme.isDark
+            isDark: theme.isDark,
+            gridOpacityMilli: Int((theme.gridOpacity * 1000.0).rounded())
         )
         if let cached = cachedGridTile, cached.key == key {
             return cached.image
@@ -1356,7 +1359,7 @@ public final class CircuitCanvasNSView: NSView {
                         minorPath.addEllipse(in: CGRect(x: px, y: py, width: minorD, height: minorD))
                     }
                 }
-                tileCtx.setFillColor(theme.gridDot.copy(alpha: 0.55 * minorAlpha) ?? theme.gridDot)
+                tileCtx.setFillColor(theme.gridDot.copy(alpha: 0.55 * minorAlpha * CGFloat(theme.gridOpacity)) ?? theme.gridDot)
                 tileCtx.addPath(minorPath)
                 tileCtx.fillPath()
             }
@@ -1417,7 +1420,7 @@ public final class CircuitCanvasNSView: NSView {
 
     private func drawGrid(in ctx: CGContext, theme: CanvasTheme) {
         let style = displayOptions.gridStyle
-        guard style != .hidden else { return }
+        guard style != .hidden, theme.gridOpacity > 0.001 else { return }
 
         let pitch = CGFloat(CircuitMetrics.gridPitch)
         let baseInterval = max(1, displayOptions.majorGridInterval)
@@ -1537,7 +1540,7 @@ public final class CircuitCanvasNSView: NSView {
                         minorSegments.append(pt)
                     }
                 }
-                ctx.setStrokeColor(theme.gridDot.copy(alpha: 0.55 * minorAlpha) ?? theme.gridDot)
+                ctx.setStrokeColor(theme.gridDot.copy(alpha: 0.55 * minorAlpha * CGFloat(theme.gridOpacity)) ?? theme.gridDot)
                 ctx.setLineWidth(minorR * 2)
                 ctx.strokeLineSegments(between: minorSegments)
             }

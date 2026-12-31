@@ -185,7 +185,7 @@ public struct CircuitScene {
         let showVoltage = simulating && options.showVoltageColors
         let wireWidth = CGFloat(max(0.8, min(10, options.wireThickness)))
 
-        if options.showGrid, options.gridStyle != .hidden { drawGrid(in: ctx) }
+        if options.showGrid, options.gridStyle != .hidden, theme.gridOpacity > 0.001, options.gridOpacity > 0.001 { drawGrid(in: ctx) }
 
         for board in document.breadboards {
             ComponentRenderer.drawBreadboard(
@@ -305,6 +305,8 @@ public struct CircuitScene {
     }
 
     private func drawGrid(in ctx: CGContext) {
+        let effectiveOptionOpacity = options.gridOpacity.isFinite ? min(1.0, max(0.0, options.gridOpacity)) : 1.0
+        guard theme.gridOpacity > 0.001, effectiveOptionOpacity > 0.001 else { return }
         let visible = ctx.boundingBoxOfClipPath
         let pitch = ComponentRenderer.pitch
         let major = max(1, options.majorGridInterval)
@@ -317,6 +319,10 @@ public struct CircuitScene {
 
         ctx.saveGState()
         defer { ctx.restoreGState() }
+        // If the caller only set `options.gridOpacity` without passing it into `theme`, apply it here.
+        if theme.gridOpacity >= 0.999, effectiveOptionOpacity < 0.999 {
+            ctx.setAlpha(CGFloat(effectiveOptionOpacity))
+        }
         if options.gridStyle == .blueprintLines {
             for isMajor in [false, true] {
                 ctx.setStrokeColor(isMajor ? theme.gridMajorLine : theme.gridMinorLine)

@@ -268,6 +268,59 @@ struct SyncedSettingsAndSIParserTests {
         #expect(Set(keys) == SyncedSettingsStore.syncedKeys.subtracting(unused))
     }
 
+    @Test("gridOpacity defaults to 1.0, clamps to 0.0...1.0, syncs via iCloud, and supports local override")
+    @MainActor
+    func gridOpacityDefaultClampingSyncAndOverride() {
+        withStore { defaults, cloud, store in
+            let settings = StudioSettings(defaults: defaults, syncedStore: store)
+            #expect(settings.gridOpacity == 1.0)
+            #expect(SyncedSetting.gridOpacity.keys == ["studio.gridOpacity"])
+            #expect(SyncedSettingsStore.isSyncedKey("studio.gridOpacity"))
+
+            // Clamping out-of-range and non-finite values
+            settings.gridOpacity = -0.5
+            #expect(settings.gridOpacity == 0.0)
+            #expect(cloud.storage["studio.gridOpacity"] as? Double == 0.0)
+
+            settings.gridOpacity = 1.75
+            #expect(settings.gridOpacity == 1.0)
+            #expect(cloud.storage["studio.gridOpacity"] as? Double == 1.0)
+
+            settings.gridOpacity = .nan
+            #expect(settings.gridOpacity == 1.0)
+
+            // Valid value pushes to UserDefaults and iCloud
+            settings.gridOpacity = 0.42
+            #expect(abs(settings.gridOpacity - 0.42) < 1e-9)
+            #expect(abs((defaults.double(forKey: "studio.gridOpacity")) - 0.42) < 1e-9)
+            #expect(abs(((cloud.storage["studio.gridOpacity"] as? Double) ?? -1) - 0.42) < 1e-9)
+
+            // Remote iCloud pull updates StudioSettings live (and clamps)
+            cloud.storage["studio.gridOpacity"] = 0.65
+            let applied = store.pullRemoteChanges(changedKeys: ["studio.gridOpacity"])
+            #expect(applied == ["studio.gridOpacity"])
+            #expect(abs(settings.gridOpacity - 0.65) < 1e-9)
+
+            // Local device override isolates writes and ignores remote changes
+            settings.setLocalOverride(true, for: .gridOpacity)
+            #expect(settings.isLocallyOverridden(.gridOpacity))
+
+            settings.gridOpacity = 0.2
+            #expect(abs(settings.gridOpacity - 0.2) < 1e-9)
+            #expect(abs(((cloud.storage["studio.gridOpacity"] as? Double) ?? -1) - 0.65) < 1e-9)
+
+            cloud.storage["studio.gridOpacity"] = 0.85
+            let skipped = store.pullRemoteChanges(changedKeys: ["studio.gridOpacity"])
+            #expect(!skipped.contains("studio.gridOpacity"))
+            #expect(abs(settings.gridOpacity - 0.2) < 1e-9)
+
+            // Turning override off restores the remote iCloud value
+            settings.setLocalOverride(false, for: .gridOpacity)
+            #expect(!settings.isLocallyOverridden(.gridOpacity))
+            #expect(abs(settings.gridOpacity - 0.85) < 1e-9)
+        }
+    }
+
     // MARK: - SIValueParser
 
     @Test("SIValueParser parses standard engineering units and shorthand")

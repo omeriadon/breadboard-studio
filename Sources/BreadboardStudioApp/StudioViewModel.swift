@@ -222,6 +222,7 @@ public final class StudioViewModel: ObservableObject {
         var options = CanvasDisplayOptions()
         options.showGrid = settings.gridStyle != .hidden
         options.gridStyle = settings.gridStyle
+        options.gridOpacity = settings.gridOpacity
         options.majorGridInterval = settings.majorGridInterval
         options.snapToGrid = settings.snapToGrid
         options.showCurrentFlow = settings.showCurrentFlow

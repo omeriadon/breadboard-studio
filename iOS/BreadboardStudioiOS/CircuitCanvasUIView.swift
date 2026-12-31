@@ -121,7 +121,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         let theme = CanvasTheme(
             isDark: settings.themePreset.forcesDarkAppearance ?? (traitCollection.userInterfaceStyle == .dark),
             accentHex: settings.accentHex,
-            themePreset: settings.themePreset
+            themePreset: settings.themePreset,
+            gridOpacity: settings.gridOpacity
         )
         ctx.setFillColor(theme.canvasBackground)
         ctx.fill(bounds)

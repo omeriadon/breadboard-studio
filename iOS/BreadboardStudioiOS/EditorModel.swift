@@ -122,6 +122,7 @@ final class EditorModel: ObservableObject {
         var options = CanvasDisplayOptions()
         options.showGrid = settings.gridStyle != .hidden
         options.gridStyle = settings.gridStyle
+        options.gridOpacity = settings.gridOpacity
         options.majorGridInterval = settings.majorGridInterval
         options.showCurrentFlow = settings.showCurrentFlow
         options.showVoltageColors = settings.showVoltageColors
