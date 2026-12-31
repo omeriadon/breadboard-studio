@@ -92,7 +92,10 @@ struct AdaptiveWorkspaceView: View {
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showsOutline) { OutlineView(model: model) }
-        .sheet(isPresented: $showsSettings) { SettingsView(model: model, settings: settings) }
+        .sheet(isPresented: $showsSettings) {
+            LuminareIOSSettingsView(model: model, settings: settings, presenterSizeClass: sizeClass)
+                .modifier(PageSizedSheet())
+        }
         .onChange(of: scenePhase) { _, phase in model.setActive(phase != .background) }
     }
 
@@ -329,5 +332,16 @@ private struct LiveSyncSheet: View {
             join.start()
         }
         .onDisappear { join.stop() }
+    }
+}
+
+/// A page-sized sheet on iPad, wide enough for a sidebar and its detail pane.
+private struct PageSizedSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.presentationSizing(.page)
+        } else {
+            content
+        }
     }
 }
