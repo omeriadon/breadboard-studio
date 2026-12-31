@@ -200,8 +200,8 @@ struct QAPCBWorkflowTests {
         bench.set("R1", "resistance", .double(330))
         var document = bench.document
         document.components[1].schematicPosition = GridPoint(x: 500, y: 500)
-        #expect(document.projected(for: .schematic).components[1].position == GridPoint(x: 500, y: 500))
-        #expect(document.projected(for: .breadboard).components[1].position == bench.document.components[1].position)
+        #expect(SchematicSheet(document).document.components[1].position == GridPoint(x: 500, y: 500))
+        #expect(document.components[1].position == bench.document.components[1].position)
     }
 }
 
