@@ -2,7 +2,7 @@ import AppKit
 import CircuitCore
 import CircuitEngine
 
-/// The "AI" tab of the right sidebar. The conversation and its attachments live only in this view.
+/// The "AI" tab of the right sidebar: one chat at a time, saved as it goes.
 @MainActor
 final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     var circuitContextProvider: (() -> String)?
@@ -14,11 +14,16 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     /// What Undo on a reply's chip would revert, and the state it expects to find.
     private var undoTargets: [UUID: (viewModel: StudioViewModel?, result: CircuitDocument)] = [:]
     private let client = AIChatClient()
-    private var messages: [AIMessage] = []
-    private var attachments: [AIAttachment] = []
+    private let store: AIChatStore
+    private var chat: AIChat
     private var request: Task<Void, Never>?
+    /// The reply being received, which is the last message of `chat` while a request runs.
+    private var transcript = AITranscript()
+    private var liveID: UUID?
+    private var renderScheduled = false
+    private var messageViews: [UUID: AIMessageView] = [:]
     private var loadingFiles = 0
-    /// Bumped by Clear Chat so files still loading are dropped.
+    /// Bumped when the chat changes so files still loading are dropped.
     private var session = 0
 
     private let providerBadge = UI.label("", size: 10, weight: .semibold, color: .labelColor)
@@ -26,7 +31,10 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     private let setupLabel = UI.wrapping("", size: 11)
     /// Drops an out-of-date binary check when settings change again.
     private var statusCheck: Task<Void, Never>?
-    private var clearButton: ActionButton!
+    private var chatButton: ActionButton!
+    private var newButton: ActionButton!
+    private var chatList: NSPopover?
+    private static let live = NSHashTable<AIPanelView>.weakObjects()
     private var setupBanner: NSView!
     private let messageStack = UI.stack([], .vertical, spacing: 10, insets: NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
     private var scroll: NSScrollView!
@@ -41,14 +49,24 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     private var sendButton: ActionButton!
 
     init(circuitContextProvider: (() -> String)? = nil, viewModelProvider: (() -> StudioViewModel?)? = nil,
-         onOpenSettings: (() -> Void)? = nil) {
+         onOpenSettings: (() -> Void)? = nil, store: AIChatStore = .shared) {
+        self.store = store
+        // The latest chat, unless another window already has it open: two panels writing one chat
+        // would overwrite each other's replies.
+        let latest = store.chats.first
+        let isOpen = Self.live.allObjects.contains { $0.chat.id == latest?.id }
+        chat = (isOpen ? nil : latest) ?? AIChat()
         self.circuitContextProvider = circuitContextProvider
         self.viewModelProvider = viewModelProvider
         self.onOpenSettings = onOpenSettings
         super.init(frame: .zero)
+        Self.live.add(self)
         build()
         registerForDraggedTypes([.fileURL])
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: AISettings.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(chatsChanged), name: AIChatStore.didChange, object: store)
+        NotificationCenter.default.addObserver(self, selector: #selector(appWillTerminate),
+                                               name: NSApplication.willTerminateNotification, object: nil)
         refreshSettings()
         refreshControls()
     }
@@ -58,16 +76,29 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     // MARK: - Layout
 
     private func build() {
-        clearButton = ActionButton.icon("trash", label: "Clear Chat") { [weak self] in self?.clearChat() }
-        let title = UI.label("AI Chat", size: StudioMetrics.panelTitleSize, weight: .bold)
+        chatButton = ActionButton("New Chat", symbol: "chevron.down") { [weak self] in self?.showChatList() }
+        chatButton.isBordered = false
+        chatButton.imagePosition = .imageTrailing
+        chatButton.alignment = .left
+        chatButton.font = .systemFont(ofSize: StudioMetrics.panelTitleSize, weight: .bold)
+        (chatButton.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
+        chatButton.setContentCompressionResistancePriority(.init(2), for: .horizontal)
+        chatButton.toolTip = "Recent chats"
+        newButton = ActionButton.icon("plus", label: "New Chat") { [weak self] in self?.newChat() }
+
         let badge = BoxView(fill: StudioTheme.accent.withAlphaComponent(0.16), radius: StudioMetrics.controlRadius)
         UI.pin(providerBadge, to: badge, insets: NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 6))
+        // The provider's name is never cut short; the model gives way instead.
+        providerBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+        badge.setContentHuggingPriority(.required, for: .horizontal)
         modelLabel.lineBreakMode = .byTruncatingTail
         modelLabel.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        let titles = UI.stack([title, UI.stack([badge, modelLabel], spacing: 5)], .vertical, spacing: 2)
-        titles.setContentHuggingPriority(.init(1), for: .horizontal)
-        let header = UI.stack([titles, UI.spacer(), clearButton], insets: NSEdgeInsets(top: 0, left: StudioMetrics.panelHorizontal, bottom: 0, right: StudioMetrics.spaceMD))
-        header.heightAnchor.constraint(equalToConstant: StudioMetrics.panelHeaderHeight).isActive = true
+
+        let titles = UI.column([UI.stack([chatButton, UI.spacer(), newButton], spacing: 4),
+                                UI.stack([badge, modelLabel, UI.spacer()], spacing: 5)], spacing: 2)
+        let header = UI.column([titles], insets: NSEdgeInsets(top: 4, left: StudioMetrics.panelHorizontal,
+                                                              bottom: 4, right: StudioMetrics.spaceMD))
+        header.heightAnchor.constraint(greaterThanOrEqualToConstant: StudioMetrics.panelHeaderHeight).isActive = true
 
         let link = ActionButton("Open AI Settings") { [weak self] in
             LuminareSettingsView.requestAITab()
@@ -109,7 +140,7 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
             pillScroll.heightAnchor.constraint(equalToConstant: 28),
         ])
         attachmentArea = UI.column(
-            [pillScroll, UI.wrapping("Attachments stay in this chat session (not saved in circuit file)", size: StudioMetrics.captionSize)],
+            [pillScroll],
             spacing: StudioMetrics.spaceXS, insets: NSEdgeInsets(top: StudioMetrics.spaceSM, left: StudioMetrics.panelHorizontal, bottom: 0, right: StudioMetrics.panelHorizontal)
         )
 
@@ -158,12 +189,16 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     private func refreshSettings() {
         let settings = AISettings.load()
         providerBadge.stringValue = settings.provider.shortName
-        modelLabel.stringValue = settings.model.isEmpty ? "Default model" : settings.model
-        modelLabel.toolTip = "\(settings.provider.displayName) · \(modelLabel.stringValue)"
+        showModel(settings)
         setupBanner.isHidden = true
         statusCheck?.cancel()
-        guard settings.provider.isCLI else { return }
         statusCheck = Task { [weak self] in
+            if !settings.model.isEmpty,
+               !AIModelCatalog.known(settings.provider).contains(where: { $0.id == settings.model }),
+               await AIModelCatalog.load(settings) != nil {
+                self?.showModel(settings)
+            }
+            guard settings.provider.isCLI else { return }
             let path = await Task.detached { CLIDiscovery.locate(settings.provider, customPath: settings.cliPath) }.value
             guard let self, !Task.isCancelled else { return }
             setupLabel.stringValue = AIChatError.cliNotFound(settings.provider, customPath: settings.cliPath)
@@ -172,12 +207,23 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         }
     }
 
+    private func showModel(_ settings: AISettings) {
+        let option = AIModelCatalog.known(settings.provider).first { $0.id == settings.model }
+        var text = settings.model.isEmpty ? "Default model" : option?.name ?? settings.model
+        if !settings.effort.isEmpty { text += " · " + AIModelCatalog.title(effort: settings.effort) }
+        modelLabel.stringValue = text
+        modelLabel.toolTip = "\(settings.provider.displayName) · \(text)"
+    }
+
     private func refreshControls() {
         let busy = request != nil
         let hasText = !composer.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         sendButton.title = busy ? "Stop" : "Send"
-        sendButton.isEnabled = busy || (loadingFiles == 0 && (hasText || !attachments.isEmpty))
-        clearButton.isEnabled = !messages.isEmpty || !attachments.isEmpty || loadingFiles > 0
+        sendButton.isEnabled = busy || (loadingFiles == 0 && (hasText || !chat.attachments.isEmpty))
+        chatButton.title = chat.title.isEmpty ? "New Chat" : chat.title
+        // Leaving a chat would orphan its running reply.
+        chatButton.isEnabled = !busy
+        newButton.isEnabled = !busy && (!chat.messages.isEmpty || !chat.attachments.isEmpty || loadingFiles > 0)
     }
 
     private func show(error: String?) {
@@ -185,7 +231,61 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         errorBanner.isHidden = error == nil
     }
 
-    // MARK: - Chat
+    // MARK: - Chats
+
+    private func showChatList() {
+        chatList?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = AIChatListController(store: store, current: chat.id) { [weak self] id in
+            guard let self, let chat = store.chat(id) else { return }
+            chatList?.close()
+            show(chat: chat)
+        }
+        chatList = popover
+        popover.show(relativeTo: chatButton.bounds, of: chatButton, preferredEdge: .minY)
+    }
+
+    private func newChat() {
+        show(chat: AIChat())
+        window?.makeFirstResponder(composer)
+    }
+
+    func show(chat: AIChat) {
+        guard request == nil else { return }
+        self.chat = chat
+        session += 1
+        loadingFiles = 0
+        undoTargets = [:]
+        messageViews = [:]
+        show(error: nil)
+        rebuildMessages()
+        rebuildPills()
+        refreshControls()
+        scrollToEnd()
+    }
+
+    /// Another window saved or deleted a chat.
+    @objc private func chatsChanged() {
+        guard request == nil else { return }
+        if let saved = store.chat(chat.id) {
+            if saved.updated > chat.updated { show(chat: saved) }
+        } else if !chat.messages.isEmpty {
+            show(chat: AIChat())
+        }
+    }
+
+    @objc private func appWillTerminate() {
+        if request != nil { stop() }
+        AIProcess.stopAll()
+    }
+
+    private func save() {
+        chat.updated = Date()
+        store.save(chat)
+    }
+
+    // MARK: - Sending
 
     private func sendOrStop() {
         if request != nil {
@@ -198,142 +298,179 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     private func send() {
         guard request == nil, loadingFiles == 0 else { return }
         let draft = composer.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !draft.isEmpty || !attachments.isEmpty else { return }
+        guard !draft.isEmpty || !chat.attachments.isEmpty else { return }
         let settings = AISettings.load()
-        messages.append(AIMessage(role: .user, text: draft.isEmpty ? "Please look at the attached files." : draft))
+        let text = draft.isEmpty ? "Please look at the attached files." : draft
+        chat.messages.append(AIMessage(role: .user, text: text))
+        if chat.title.isEmpty { chat.title = AIChat.title(for: text) }
         composer.string = ""
+        composer.needsDisplay = true
         show(error: nil)
 
-        let history = messages
-        let files = attachments
+        let history = chat.messages
+        let files = chat.attachments
         let context = circuitContextProvider?()
         let target = viewModelProvider?()
         target?.beginAIRequest()
         requestTarget = target
         let document = target?.document ?? CircuitDocument()
-        let mcp = AIMCPServer.current()
+        chat.documentTitle = document.title
+        save()
+
+        let reply = AIMessage(role: .assistant, text: "")
+        chat.messages.append(reply)
+        liveID = reply.id
+        transcript = AITranscript()
+        let mcp = AIMCPServer.current(document: target?.bridgeID)
         request = Task { [weak self, weak target, client] in
             do {
-                let reply = try await client.send(messages: history, attachments: files, circuitContext: context,
-                                                  settings: settings, document: document, mcp: mcp)
+                try await client.send(messages: history, attachments: files, circuitContext: context,
+                                      settings: settings, document: document, mcp: mcp) { event in
+                    self?.receive(event, for: reply.id)
+                }
                 guard !Task.isCancelled else { return }
-                self?.finish(reply: reply, on: target)
+                self?.finish(on: target)
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.fail(error.localizedDescription, draft: draft)
+                self?.end(note: "Reply failed", error: error.localizedDescription, draft: draft)
             }
         }
         rebuildMessages()
         refreshControls()
+        scrollToEnd()
     }
 
-    private func finish(reply: String, on target: StudioViewModel?) {
+    private func receive(_ event: AIStreamEvent, for id: UUID) {
+        guard id == liveID else { return }
+        transcript.apply(event)
+        guard !renderScheduled else { return }
+        renderScheduled = true
+        // Redrawn at most twenty times a second, however fast the reply comes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated { self?.renderLive() }
+        }
+    }
+
+    private func renderLive() {
+        renderScheduled = false
+        guard request != nil, let index = liveIndex else { return }
+        chat.messages[index].parts = transcript.parts
+        chat.messages[index].text = transcript.text
+        rebuildMessages()
+    }
+
+    private var liveIndex: Int? { chat.messages.lastIndex { $0.id == liveID } }
+
+    private func finish(on target: StudioViewModel?) {
+        guard let index = liveIndex else { return }
         request = nil
         requestTarget = nil
-        let outcome = target?.finishAIRequest(reply: reply)
-        let message = AIMessage(role: .assistant, text: reply, applied: outcome?.report)
+        liveID = nil
+        transcript.close(note: "No result was reported.")
+        var message = chat.messages[index]
+        message.parts = transcript.parts
+        message.text = transcript.text
+        let outcome = target?.finishAIRequest(reply: message.text)
+        message.applied = outcome?.report
         if let outcome, !outcome.report.summary.isEmpty {
             undoTargets[message.id] = (target, outcome.result)
         }
-        messages.append(message)
+        chat.messages[index] = message
+        save()
         rebuildMessages()
         refreshControls()
     }
 
-    /// Takes the unanswered message back into the composer so it can be retried.
-    private func fail(_ description: String?, draft: String) {
-        request = nil
-        endAbandonedRequest()
-        if messages.last?.role == .user { messages.removeLast() }
-        if composer.string.isEmpty { composer.string = draft }
-        show(error: description)
-        rebuildMessages()
-        refreshControls()
+    /// For the window closing: nothing is left running for a document that has gone.
+    func cancelRequest() {
+        if request != nil { stop() }
     }
 
     private func stop() {
         request?.cancel()
-        let draft = messages.last?.role == .user ? messages.last?.text ?? "" : ""
-        fail(nil, draft: draft)
+        let draft = chat.messages.last { $0.role == .user }?.text ?? ""
+        end(note: "Stopped", error: nil, draft: draft)
     }
 
-    /// A stopped or failed request may still have edited through MCP tools; group those for undo.
-    private func endAbandonedRequest() {
-        _ = requestTarget?.finishAIRequest(reply: "")
-        requestTarget = nil
-    }
-
-    private func clearChat() {
-        request?.cancel()
+    /// A reply that was stopped or failed. What arrived is kept; if nothing did, the message goes
+    /// back into the composer to be retried.
+    private func end(note: String, error: String?, draft: String) {
+        guard let index = liveIndex else { return }
         request = nil
-        endAbandonedRequest()
-        session += 1
-        loadingFiles = 0
-        messages = []
-        undoTargets = [:]
-        attachments = []
-        show(error: nil)
+        liveID = nil
+        // Edits already made through the tools are still grouped for undo.
+        let target = requestTarget
+        let outcome = target?.finishAIRequest(reply: "")
+        requestTarget = nil
+        transcript.close(note: note)
+        if transcript.isEmpty, outcome == nil {
+            chat.messages.remove(at: index)
+            if chat.messages.last?.role == .user { chat.messages.removeLast() }
+            if composer.string.isEmpty { composer.string = draft }
+            if chat.messages.isEmpty {
+                store.delete(chat.id)
+                chat.title = ""
+            }
+        } else {
+            chat.messages[index].parts = transcript.parts
+            chat.messages[index].text = transcript.text
+            chat.messages[index].applied = outcome?.report
+            chat.messages[index].note = note
+            if let outcome, !outcome.report.summary.isEmpty {
+                undoTargets[chat.messages[index].id] = (target, outcome.result)
+            }
+        }
+        save()
+        show(error: error)
         rebuildMessages()
-        rebuildPills()
         refreshControls()
     }
 
+    // MARK: - Conversation
+
+    /// Brings the views up to date, reusing those already there. Follows the end of the chat
+    /// only while the user is looking at it.
     private func rebuildMessages() {
-        messageStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        var rows: [NSView] = messages.map(bubble)
-        if request != nil {
+        let follow = isAtEnd
+        var rows: [NSView] = chat.messages.map { message in
+            let view = messageViews[message.id] ?? AIMessageView(role: message.role)
+            view.onResize = { [weak self] in self?.messageStack.needsLayout = true }
+            messageViews[message.id] = view
+            view.show(message, streaming: message.id == liveID, extras: actionRows(for: message))
+            return view
+        }
+        let waiting = request != nil && (transcript.parts.last.map { part in
+            if case .tool(let call) = part { call.state != .running } else { false }
+        } ?? true)
+        if waiting {
             rows.append(spinnerRow)
             spinner.startAnimation(nil)
         } else {
             spinner.stopAnimation(nil)
         }
         if rows.isEmpty { rows = [emptyLabel] }
-        for row in rows {
-            messageStack.addArrangedSubview(row)
-            UI.fill(row, in: messageStack)
+        if rows != messageStack.arrangedSubviews {
+            messageStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            for row in rows {
+                messageStack.addArrangedSubview(row)
+                UI.fill(row, in: messageStack)
+            }
         }
-        scrollToLatest()
+        if follow { scrollToEnd() }
     }
 
-    /// Shows the start of a new reply, or the end of the chat while waiting for one.
-    private func scrollToLatest() {
-        layoutSubtreeIfNeeded()
-        guard let document = scroll.documentView, let last = messageStack.arrangedSubviews.last else { return }
-        let frame = document.convert(last.bounds, from: last)
+    private var endOffset: CGFloat {
+        guard let document = scroll.documentView else { return 0 }
         let insets = scroll.contentInsets
-        let visible = scroll.contentView.bounds.height
-        let first = -insets.top
-        let bottom = max(first, document.bounds.height + insets.bottom - visible)
-        let target = messages.last?.role == .assistant && request == nil
-            ? min(bottom, max(first, frame.minY - 10 - insets.top)) : bottom
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: target))
-        scroll.reflectScrolledClipView(scroll.contentView)
+        return max(-insets.top, document.bounds.height + insets.bottom - scroll.contentView.bounds.height)
     }
 
-    private func bubble(_ message: AIMessage) -> NSView {
-        let isUser = message.role == .user
-        var shown = message.text
-        if !isUser {
-            shown = AICircuitActionExecutor.split(message.text).text
-            if shown.isEmpty { shown = message.applied?.summary.isEmpty == false ? "Done." : "No changes were made." }
-        }
-        let text = UI.wrapping(shown, size: 12, color: .labelColor)
-        text.isSelectable = true
+    private var isAtEnd: Bool { scroll.contentView.bounds.minY >= endOffset - 24 }
 
-        let copy = ActionButton.icon("doc.on.doc", label: "Copy Message", size: 10) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(shown, forType: .string)
-        }
-        let name = UI.label(isUser ? "You" : "Assistant", size: 10, weight: .semibold, color: .secondaryLabelColor)
-        let title = UI.stack([name, UI.spacer(), copy])
-
-        let content = UI.column([title, text] + actionRows(for: message), spacing: 2)
-        let box = BoxView(
-            fill: isUser ? StudioTheme.accent.withAlphaComponent(0.14) : .quaternarySystemFill,
-            radius: 10
-        )
-        UI.pin(content, to: box, insets: NSEdgeInsets(top: 4, left: 10, bottom: 8, right: 6))
-        return box
+    private func scrollToEnd() {
+        layoutSubtreeIfNeeded()
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: endOffset))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     /// The "Applied" chip and any actions that failed.
@@ -418,7 +555,7 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
                 self.loadingFiles -= 1
                 switch result {
                 case .success(let attachment):
-                    self.attachments.append(attachment)
+                    self.chat.attachments.append(attachment)
                     self.rebuildPills()
                 case .failure(let error):
                     self.show(error: "Could not attach \(url.lastPathComponent): \(error.localizedDescription)")
@@ -431,10 +568,10 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
 
     private func rebuildPills() {
         pillStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for attachment in attachments {
+        for attachment in chat.attachments {
             pillStack.addArrangedSubview(pill(attachment))
         }
-        attachmentArea.isHidden = attachments.isEmpty
+        attachmentArea.isHidden = chat.attachments.isEmpty
     }
 
     private func pill(_ attachment: AIAttachment) -> NSView {
@@ -449,7 +586,8 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         let id = attachment.id
         let remove = ActionButton.icon("xmark", label: "Remove \(attachment.filename)", size: 9) { [weak self] in
             guard let self else { return }
-            attachments.removeAll { $0.id == id }
+            chat.attachments.removeAll { $0.id == id }
+            if !chat.messages.isEmpty { save() }
             rebuildPills()
             refreshControls()
         }

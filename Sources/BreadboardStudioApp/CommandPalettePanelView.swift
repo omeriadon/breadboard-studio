@@ -228,9 +228,6 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
         let viewModel = viewModel
         var commands = [
             action("Toggle Simulate Mode", "bolt.circle", "⌘P", keywords: "run edit") { viewModel.toggleSimulation() },
-            action("Open Benchtop Multimeter", StudioTheme.multimeterSymbol, "⇧⌘M", keywords: "probe voltmeter ohm") {
-                viewModel.setMultimeterVisible(true)
-            },
             action("Circuit Analyzer…", "chart.xyaxis.line", "⌥⌘A", keywords: "dc sweep bode frequency truth table parametric monte carlo tolerance logic timing pwm uart spi i2c") {
                 viewModel.showCircuitAnalyzer()
             },
@@ -243,8 +240,20 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Check Lab Work…", "graduationcap", keywords: "guided lab objectives grade verify") {
                 LabCheckSheetController.present(viewModel: viewModel)
             },
-            action("PCB Sync, DRC & Gerber Export…", "cpu", keywords: "eco layout ratsnest footprint fabrication manufacture") {
-                PCBSyncSheetController.present(viewModel: viewModel)
+            action("Update Board from Circuit", "arrow.triangle.2.circlepath", keywords: "pcb eco sync footprint layout") {
+                viewModel.updateBoardFromCircuit()
+            },
+            action("Auto-Route Board", "point.topleft.down.to.point.bottomright.curvepath", keywords: "pcb tracks traces copper ratsnest") {
+                viewModel.toggleAutoRoute()
+            },
+            action("Arrange Board Parts", "square.grid.2x2", keywords: "pcb place footprints layout") {
+                viewModel.arrangeBoardParts()
+            },
+            action("Check Board", "checkmark.circle", keywords: "pcb drc design rules clearance problems") {
+                viewModel.checkBoard()
+            },
+            action("Export for Manufacturing…", "square.and.arrow.up", keywords: "pcb gerber drill fabrication svg") {
+                viewModel.exportForManufacturing()
             },
             action("3D PCB Preview", "cube", keywords: "board render scenekit three dimensional") {
                 PCB3DPreviewWindowController.present(viewModel: viewModel)
@@ -307,7 +316,7 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
                 viewModel.crosshairMode = mode
             }
         }
-        commands.append(action("Probe Tool", "waveform.path.ecg", "P", keywords: "scope voltage current power differential measure") {
+        commands.append(action("Probe Tool", "waveform.path.ecg", "P", keywords: "multimeter voltmeter ohm scope voltage current power differential measure") {
             viewModel.tool = .probe
         })
         if viewModel.canRepeatPlacement {

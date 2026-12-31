@@ -50,6 +50,7 @@ final class EditorModel: ObservableObject {
     private var sinceReadings = 0.0
     private var observers: Set<AnyCancellable> = []
     private var isActive = true
+    private var isDetached = false
 
     /// - Parameter joined: a session that has already joined a host, whose circuit this file holds.
     init(file: BreadboardUIDocument, joined: DocumentSyncSession? = nil) {
@@ -78,6 +79,7 @@ final class EditorModel: ObservableObject {
                 self?.onChange?()
             }
             .store(in: &observers)
+        sync.onRevert = { [weak self] lastGood in self?.apply(lastGood) }
         if let joined { sync.adopt(joined) }
         refreshReadings()
         updateSync()
@@ -94,6 +96,10 @@ final class EditorModel: ObservableObject {
     /// `UIDocumentViewController` owns the document lifecycle).
     func detach() {
         commitUndoGroup()
+        // Nothing may bring a closed workspace's connection back: it would count as a second
+        // device to everyone else.
+        isDetached = true
+        observers.removeAll()
         sync.stop()
         file.onReload = nil
         file.onStateChange = nil
@@ -111,9 +117,17 @@ final class EditorModel: ObservableObject {
     }
 
     private func updateSync() {
-        let shouldRun = isActive && settings.liveLANSync
+        let shouldRun = isActive && !isDetached && !sync.isPaused && settings.liveLANSync
         if shouldRun, !sync.isRunning { sync.start(document) }
         if !shouldRun, sync.isRunning { sync.stop() }
+    }
+
+    var isSharing: Bool { settings.liveLANSync && !sync.isPaused }
+
+    func setSharing(_ on: Bool) {
+        sync.isPaused = !on
+        if on { settings.liveLANSync = true }
+        updateSync()
     }
 
     // MARK: - Options
@@ -201,7 +215,7 @@ final class EditorModel: ObservableObject {
     /// The file changed underneath, for example through iCloud Drive.
     private func fileReloaded(_ loaded: CircuitDocument) {
         // iCloud can lag behind a live peer, so while one is connected the open circuit wins.
-        guard sync.peers.isEmpty else {
+        guard sync.devices.isEmpty else {
             file.circuit = document
             file.updateChangeCount(.done)
             return

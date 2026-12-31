@@ -102,7 +102,8 @@ final class MCPBridgeServer {
                 return (400, ["ok": false, "error": "Expected {\"method\": …, \"params\": {…}}"])
             }
             do {
-                let result = try router.call(method, body["params"]?.objectValue ?? [:])
+                let result = try router.call(method, body["params"]?.objectValue ?? [:],
+                                             document: body["document"]?.stringValue)
                 return (200, ["ok": true, "result": result])
             } catch {
                 return (200, ["ok": false, "error": .string(error.localizedDescription)])

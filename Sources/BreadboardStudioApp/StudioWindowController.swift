@@ -96,6 +96,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var outline: OutlineNetsPanelView?
     private var savedPartsPanel: SavedPartsPanelView?
     private var billOfMaterials: BillOfMaterialsPanelView?
+    private weak var aiPanel: AIPanelView?
     private var savedPartsObserver: AnyCancellable?
     private var netCache: (document: CircuitDocument, nets: [ElectricalNet])?
     private var selectedNet: Int?
@@ -125,8 +126,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var cheatSheet: HotkeyCheatSheetController?
     private var liveSync: LiveSyncManager { windows.liveSync }
     private var liveSyncPopover: LiveSyncPopoverController?
-    /// Join prompts on screen, by request.
-    private var joinAlerts: [UUID: NSAlert] = [:]
     private let inlineValuePopover = InlineValuePopoverController()
     private let powerPortPicker = PowerPortPickerController()
     private var documentPopover: DocumentPopoverController?
@@ -242,7 +241,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window.toolbar = toolbarController.toolbar
         toolbarController.onNewTab = { [weak self] in self?.newTab() }
         toolbarController.onShowDocumentPopover = { [weak self] in self?.showDocumentPopover() }
-        toolbarController.onShowLiveSync = { [weak self] view in self?.showLiveSync(from: view) }
+        toolbarController.onShowLiveSync = { [weak self] item in self?.showLiveShare(from: item) }
 
         buildViewHierarchy()
         window.contentView = root
@@ -368,7 +367,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    // MARK: - Live Sync
+    // MARK: - Live Share
 
     private func startLiveSync(for tab: DocumentTab, joined: DocumentSyncSession? = nil) {
         let apply: (CircuitDocument) -> Void = { [weak canvas = tab.canvas, weak viewModel = tab.viewModel] document in
@@ -381,39 +380,46 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func presentJoinRequest(_ info: JoinRequestInfo, respond: @escaping @Sendable (Bool) -> Void) {
-        guard let window else { return respond(false) }
-        let title = info.documentTitle.isEmpty ? viewModel.document.title : info.documentTitle
-        let alert = NSAlert()
-        alert.messageText = "“\(info.peerName)” wants to join live editing"
-        alert.informativeText = "Allow “\(info.peerName)” on your local network to view and edit “\(title)” with you?"
-        alert.addButton(withTitle: "Allow")
-        alert.addButton(withTitle: "Deny").keyEquivalent = "\u{1b}"
-        joinAlerts[info.id] = alert
+    /// The request is answered in the popover, which comes out of the window showing that
+    /// circuit. It stays there, with the button tinted, until it is answered or expires.
+    func presentJoinRequest() {
+        windows.reveal(self)
         // A closed or minimised window would hide the question until it timed out.
-        window.makeKeyAndOrderFront(nil)
+        window?.makeKeyAndOrderFront(nil)
         NSApp.requestUserAttention(.informationalRequest)
+        if !isShowingLiveShare { showLiveShare() }
+    }
+
+    /// The circuit could not be kept the same everywhere.
+    func offerRevert(to lastGood: CircuitDocument) {
+        guard let window else { return }
+        windows.reveal(self)
+        let alert = NSAlert()
+        alert.messageText = "Live Share stopped"
+        alert.informativeText = "“\(viewModel.documentDisplayName)” couldn’t be kept the same on all your devices."
+        alert.addButton(withTitle: "Revert to Last Good Version")
+        alert.addButton(withTitle: "Keep Current").keyEquivalent = "\u{1b}"
+        window.makeKeyAndOrderFront(nil)
         alert.beginSheetModal(for: window) { [weak self] response in
-            self?.joinAlerts[info.id] = nil
-            respond(response == .alertFirstButtonReturn)
+            guard let self, response == .alertFirstButtonReturn else { return }
+            liveSync.revert(viewModel, to: lastGood)
         }
     }
 
-    func dismissJoinRequest(_ info: JoinRequestInfo) {
-        guard let alert = joinAlerts.removeValue(forKey: info.id) else { return }
-        window?.endSheet(alert.window, returnCode: .abort)
-    }
+    var isShowingLiveShare: Bool { liveSyncPopover?.isShown == true }
 
     func refreshLiveSync() {
         toolbarController.updateLiveSync(liveSync.status(for: viewModel))
         if liveSyncPopover?.isShown == true { liveSyncPopover?.rebuild() }
     }
 
-    private func showLiveSync(from view: NSView) {
+    func showLiveShare() { showLiveShare(from: toolbarController.liveShareItem) }
+
+    private func showLiveShare(from item: NSToolbarItem?) {
         liveSyncPopover?.close()
         let popover = LiveSyncPopoverController(manager: liveSync, viewModel: viewModel)
         liveSyncPopover = popover
-        popover.show(relativeTo: view)
+        popover.show(from: item, fallback: root)
     }
 
     private func syncCheatSheet() {
@@ -479,8 +485,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window?.close()
     }
 
-    /// The sidebars are part of the window, not of any one document.
+    /// The sidebars, pane places and split width are part of the window, not of any one document.
     func adoptSidebars(of other: StudioWindowController) {
+        instrumentsPane.adopt(other.instrumentsPane)
+        meterPane.adopt(other.meterPane)
+        splitFraction = other.splitFraction
         viewModel.showLeftSidebar = other.viewModel.showLeftSidebar
         viewModel.showRightSidebar = other.viewModel.showRightSidebar
     }
@@ -492,6 +501,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         } ?? false
         instrumentsPane.isSuspended = isMainClosed || isHiddenTab
         meterPane.isSuspended = isMainClosed || isHiddenTab
+        if isHiddenTab { liveSyncPopover?.close() }
     }
 
     /// What the tab says beside its title: simulating, and unsaved changes.
@@ -603,11 +613,13 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func makeAIPanel() -> AIPanelView {
-        AIPanelView(
+        let panel = AIPanelView(
             circuitContextProvider: { [weak self] in self?.viewModel.aiCircuitContext() ?? "" },
             viewModelProvider: { [weak self] in self?.viewModel },
             onOpenSettings: { [weak self] in self?.windows.showSettings() }
         )
+        aiPanel = panel
+        return panel
     }
 
     /// Makes the instruments and meter the first time they are asked for. Call while their panes are
@@ -758,7 +770,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             tuningPill.frame = NSRect(x: pillX, y: pillY, width: pillWidth, height: LiveTuningPillView.height)
         }
         // The tool rail is centred between the toolbar and whatever runs along the bottom, and only
-        // moves if a docked pane would otherwise sit under it.
+        // moves if a docked pane would otherwise sit under it. With no room to move, the pane steps
+        // aside instead: the rail is what opens the multimeter, so it must stay reachable.
         let rail = ToolRailView.size
         let visibleBottom = statusGlass.frame.minY - drawerInset
         var railFrame = NSRect(origin: NSPoint(x: (leftWidth > 0 ? leftWidth + 10 : 0) + 10,
@@ -768,6 +781,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
                 railFrame.origin.y = covering.minY - 8 - rail.height
             } else if covering.maxY + 8 + rail.height <= visibleBottom {
                 railFrame.origin.y = covering.maxY + 8
+            } else {
+                for pane in [instrumentsPane.surface, meterPane.surface, splitBar] as [NSView]
+                where !pane.isHidden && pane.frame.intersects(railFrame.insetBy(dx: -8, dy: -8)) {
+                    pane.frame.origin.x = railFrame.maxX + 8
+                }
             }
         }
         toolRail.frame = railFrame
@@ -991,6 +1009,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         inlineValuePopover.dismiss()
         issuePill.closeList()
         liveSync.detach(viewModel)
+        aiPanel?.cancelRequest()
         viewModel.setSimulating(false, announce: false)
         viewModel.analyzerController?.close()
         viewModel.analyzerController = nil
@@ -1062,14 +1081,19 @@ extension StudioWindowController {
         secondaryPane.onMinimise = { [weak self] in self?.setSplitMinimised(true) }
         for pane in [primaryPane, secondaryPane] {
             pane.pcbBar.onPickLayer = { [weak self] layer in self?.activeViewModel.pcbRouteLayer = layer }
-            pane.pcbBar.onSync = { [weak self] in
+            pane.pcbBar.onAction = { [weak self] action in
                 guard let self else { return }
-                PCBSyncSheetController.present(viewModel: activeViewModel)
+                switch action {
+                case .autoRoute: activeViewModel.toggleAutoRoute()
+                case .updateFromCircuit: activeViewModel.updateBoardFromCircuit()
+                case .check: activeViewModel.checkBoard()
+                case .export: activeViewModel.exportForManufacturing()
+                case .preview: PCB3DPreviewWindowController.present(viewModel: activeViewModel)
+                case .arrange: activeViewModel.arrangeBoardParts()
+                case .fit: activeViewModel.fitBoardOutline()
+                }
             }
-            pane.pcbBar.onPreview = { [weak self] in
-                guard let self else { return }
-                PCB3DPreviewWindowController.present(viewModel: activeViewModel)
-            }
+            pane.boardPanel.onClose = { [weak self] in self?.activeViewModel.pcbPanel = nil }
         }
     }
 
@@ -1162,8 +1186,9 @@ extension StudioWindowController {
             pane.pcbBar.update(
                 layer: viewModel.pcbRouteLayer,
                 openConnections: board.airwires.count,
-                completion: board.completionPercentage
+                isRouting: viewModel.isAutoRouting
             )
+            pane.showBoardPanel(viewModel.pcbPanel, document: viewModel.document)
         } else {
             let circuit = tab.circuitCanvas(secondary: pane.isSecondary)
             content = circuit

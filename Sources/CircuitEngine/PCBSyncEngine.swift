@@ -298,100 +298,88 @@ public enum PCBSyncEngine {
 
     // MARK: - First board
 
-    /// Adds a board big enough for every part, centred on the schematic, to a document that
-    /// has none. Unrouted footprints are laid out on it; routed ones stay where they are and
-    /// the board is drawn around them. Returns false when there was nothing to do.
+    /// Adds a board sized to the parts, centred on the schematic, to a document that has none.
+    /// Unrouted footprints are arranged on it; routed ones stay where they are and the board is
+    /// drawn around them. Returns false when there was nothing to do.
     @discardableResult
     public static func createBoard(document: inout CircuitDocument, catalog: ComponentCatalog = .shared) -> Bool {
         guard document.pcbBoards.isEmpty else { return false }
         var synced = document
         smartSync(document: &synced, catalog: catalog)
-        let footprints = synced.pcbFootprints
-        guard !footprints.isEmpty else { return false }
+        guard !synced.pcbFootprints.isEmpty else { return false }
 
-        let pitch = PCBGeometry.millimetresPerGridUnit
-        // Room for the mounting holes and an edge to route along.
-        let margin = 3
-        func extent(_ points: [PCBPointMM]) -> (min: PCBPointMM, max: PCBPointMM) {
-            (
-                PCBPointMM(x: points.map(\.x).min() ?? 0, y: points.map(\.y).min() ?? 0),
-                PCBPointMM(x: points.map(\.x).max() ?? 0, y: points.map(\.y).max() ?? 0)
-            )
+        let routed = !synced.pcbTraces.isEmpty || !synced.pcbVias.isEmpty
+        if !routed {
+            synced.pcbFootprints = PCBAutoPlacer.arrange(synced.pcbFootprints)
         }
+        guard var outline = PCBAutoPlacer.outline(
+            around: synced.pcbFootprints, traces: synced.pcbTraces, vias: synced.pcbVias
+        ) else { return false }
 
-        if !synced.pcbTraces.isEmpty || !synced.pcbVias.isEmpty {
-            let all = extent(
-                footprints.flatMap { $0.courtyard() }
-                    + synced.pcbTraces.flatMap(\.pointsMM)
-                    + synced.pcbVias.map { PCBPointMM($0.position) }
+        if !routed {
+            let positions = document.components.map(\.position)
+            let centre = GridPoint(
+                x: ((positions.map(\.x).min() ?? 0) + (positions.map(\.x).max() ?? 0)) / 2,
+                y: ((positions.map(\.y).min() ?? 0) + (positions.map(\.y).max() ?? 0)) / 2
             )
-            let origin = GridPoint(
-                x: Int((all.min.x / pitch).rounded(.down)) - margin,
-                y: Int((all.min.y / pitch).rounded(.down)) - margin
-            )
-            let board = PCBBoardInstance(label: "PCB1", position: origin, size: GridSize(
-                width: Int((all.max.x / pitch).rounded(.up)) + margin - origin.x,
-                height: Int((all.max.y / pitch).rounded(.up)) + margin - origin.y
-            ))
-            for index in synced.pcbFootprints.indices {
-                synced.pcbFootprints[index].boardID = board.id
-            }
-            synced.pcbBoards = [board]
-            document = synced
-            return true
+            let origin = GridPoint(x: centre.x - outline.size.width / 2, y: centre.y - outline.size.height / 2)
+            shift(&synced.pcbFootprints, by: GridPoint(x: origin.x - outline.position.x, y: origin.y - outline.position.y))
+            outline.position = origin
         }
+        let board = PCBBoardInstance(label: "PCB1", position: outline.position, size: outline.size)
+        for index in synced.pcbFootprints.indices {
+            synced.pcbFootprints[index].boardID = board.id
+        }
+        synced.pcbBoards = [board]
+        document = synced
+        return true
+    }
 
-        // Each footprint's size in grid units, largest first so they pack well.
-        let sizes = footprints.map { footprint in
-            let box = extent(footprint.courtyard())
-            return (width: (box.max.x - box.min.x) / pitch, height: (box.max.y - box.min.y) / pitch)
+    private static func shift(_ footprints: inout [PCBFootprintPlacement], by offset: GridPoint) {
+        let delta = PCBPointMM(offset)
+        for index in footprints.indices {
+            footprints[index].positionMM.x += delta.x
+            footprints[index].positionMM.y += delta.y
         }
-        let order = footprints.indices.sorted {
-            (sizes[$0].width * sizes[$0].height, $1) > (sizes[$1].width * sizes[$1].height, $0)
-        }
-        let area = sizes.reduce(0) { $0 + ($1.width + 1) * ($1.height + 1) }
-        let widest = sizes.map(\.width).max() ?? 0
-        let tallest = sizes.map(\.height).max() ?? 0
-        var width = Int(max((area * 2).squareRoot() * 1.3, widest).rounded(.up)) + margin * 2
-        var height = Int(max((area * 2).squareRoot(), tallest).rounded(.up)) + margin * 2
+    }
 
-        let positions = document.components.map(\.position)
-        let centre = GridPoint(
-            x: ((positions.map(\.x).min() ?? 0) + (positions.map(\.x).max() ?? 0)) / 2,
-            y: ((positions.map(\.y).min() ?? 0) + (positions.map(\.y).max() ?? 0)) / 2
-        )
-        while true {
-            let board = PCBBoardInstance(
-                label: "PCB1",
-                position: GridPoint(x: centre.x - width / 2, y: centre.y - height / 2),
-                size: GridSize(width: width, height: height)
-            )
-            var placed: [PCBFootprintPlacement] = []
-            var result = footprints
-            var fits = true
-            for index in order {
-                var footprint = footprints[index]
-                footprint.positionMM = PCBPointMM(x: 0, y: 0)
-                autoPlace(&footprint, boards: [board], others: placed)
-                let box = extent(footprint.courtyard())
-                let start = PCBPointMM(board.position)
-                let end = PCBPointMM(board.position + GridPoint(x: width, y: height))
-                guard box.min.x >= start.x, box.min.y >= start.y, box.max.x <= end.x, box.max.y <= end.y else {
-                    fits = false
-                    break
-                }
-                placed.append(footprint)
-                result[index] = footprint
-            }
-            if fits {
-                synced.pcbBoards = [board]
-                synced.pcbFootprints = result
-                document = synced
-                return true
-            }
-            width += width / 4 + 1
-            height += height / 4 + 1
+    // MARK: - Arranging
+
+    /// Lays all the parts out again and fits the board to them. Tracks and vias are removed,
+    /// since they would no longer meet their pads, so ask before calling this on a routed board.
+    @discardableResult
+    public static func arrangeParts(document: inout CircuitDocument) -> Bool {
+        guard !document.pcbFootprints.isEmpty else { return false }
+        var footprints = PCBAutoPlacer.arrange(document.pcbFootprints)
+        guard let outline = PCBAutoPlacer.outline(around: footprints) else { return false }
+        var board = document.pcbBoards.first ?? PCBBoardInstance(label: "PCB1", position: .zero, size: outline.size)
+        board.size = outline.size
+        shift(&footprints, by: GridPoint(
+            x: board.position.x - outline.position.x, y: board.position.y - outline.position.y
+        ))
+        for index in footprints.indices {
+            footprints[index].boardID = board.id
         }
+        document.pcbBoards = [board]
+        document.pcbFootprints = footprints
+        document.pcbTraces = []
+        document.pcbVias = []
+        return true
+    }
+
+    /// Shrinks or grows a single board's outline around what is on it. Nothing on it moves.
+    @discardableResult
+    public static func fitBoard(document: inout CircuitDocument) -> Bool {
+        guard document.pcbBoards.count == 1,
+              let outline = PCBAutoPlacer.outline(
+                around: document.pcbFootprints, traces: document.pcbTraces, vias: document.pcbVias
+              ),
+              outline.position != document.pcbBoards[0].position || outline.size != document.pcbBoards[0].size else {
+            return false
+        }
+        document.pcbBoards[0].position = outline.position
+        document.pcbBoards[0].size = outline.size
+        return true
     }
 
     private static func order(_ kind: ECOChangeKind) -> Int {
@@ -409,61 +397,25 @@ public enum PCBSyncEngine {
         return descriptor.displayName
     }
 
-    /// Puts a new footprint in the first free grid position on a board.
+    /// Puts a new footprint in a free spot on a board, near what it connects to.
     private static func autoPlace(
         _ placement: inout PCBFootprintPlacement,
         boards: [PCBBoardInstance],
         others: [PCBFootprintPlacement]
     ) {
-        func bounds(_ item: PCBFootprintPlacement) -> (minX: Double, minY: Double, maxX: Double, maxY: Double) {
-            let points = item.courtyard()
-            return (
-                points.map(\.x).min() ?? 0, points.map(\.y).min() ?? 0,
-                points.map(\.x).max() ?? 0, points.map(\.y).max() ?? 0
-            )
-        }
-        let taken = others.map(bounds)
-        let base = bounds(placement)
-        func isFree(dx: Double, dy: Double) -> Bool {
-            !taken.contains {
-                base.minX + dx < $0.maxX && base.maxX + dx > $0.minX
-                    && base.minY + dy < $0.maxY && base.maxY + dy > $0.minY
-            }
-        }
-        let pitch = PCBGeometry.millimetresPerGridUnit
-        for board in boards {
-            let holes = board.mountingHolePositions.map { PCBPointMM($0) }
-            for y in board.position.y...(board.position.y + max(board.size.height, 0)) {
-                for x in board.position.x...(board.position.x + max(board.size.width, 0)) {
-                    let dx = Double(x) * pitch
-                    let dy = Double(y) * pitch
-                    let origin = PCBPointMM(board.position)
-                    let end = PCBPointMM(board.position + GridPoint(x: board.size.width, y: board.size.height))
-                    guard base.minX + dx >= origin.x, base.minY + dy >= origin.y,
-                          base.maxX + dx <= end.x, base.maxY + dy <= end.y,
-                          isFree(dx: dx, dy: dy) else {
-                        continue
-                    }
-                    let clearsHoles = holes.allSatisfy { hole in
-                        hypot(
-                            max(base.minX + dx - hole.x, 0, hole.x - base.maxX - dx),
-                            max(base.minY + dy - hole.y, 0, hole.y - base.maxY - dy)
-                        ) > PCBGeometry.mountingHoleDrillMM / 2
-                    }
-                    if clearsHoles {
-                        placement.positionMM = PCBPointMM(x: dx, y: dy)
-                        placement.boardID = board.id
-                        return
-                    }
-                }
-            }
+        if let spot = PCBAutoPlacer.position(for: placement, among: others, boards: boards) {
+            placement.positionMM = spot.position
+            placement.boardID = spot.boardID
+            return
         }
         // No room on any board: park it to the right, where the design rule check will flag it.
-        let rightmost = (taken.map(\.maxX) + boards.map {
+        let rightmost = (others.flatMap { $0.courtyard() }.map(\.x) + boards.map {
             PCBPointMM($0.position + GridPoint(x: $0.size.width, y: 0)).x
         }).max() ?? 0
-        let x = ((rightmost - base.minX) / pitch).rounded(.up) + 1
-        placement.positionMM = PCBPointMM(x: x * pitch, y: 0)
+        let pitch = PCBGeometry.millimetresPerGridUnit
+        let left = placement.courtyard().map(\.x).min() ?? 0
+        let x = ((rightmost - left) / pitch).rounded(.up) + 1
+        placement.positionMM = PCBPointMM(x: x * pitch, y: placement.positionMM.y)
         placement.boardID = boards.first?.id
     }
 
@@ -577,48 +529,31 @@ public enum PCBSyncEngine {
 }
 
 extension PCBSyncEngine {
-    /// Gets a board ready to look at: when nothing is placed yet, makes an outline big enough for
-    /// the circuit (unless one exists) and places every footprint. Returns whether it changed anything.
+    /// Gets a board ready to look at: when nothing is placed yet, arranges every footprint and,
+    /// unless an outline exists, draws one to fit them. Returns whether it changed anything.
     @discardableResult
     public static func prepareBoard(document: inout CircuitDocument, catalog: ComponentCatalog = .shared) -> Bool {
         // Hand-routed copper belongs to parts drawn straight on a board; placing footprints would strand it.
         guard document.pcbFootprints.isEmpty, document.pcbTraces.isEmpty else { return false }
-        let planned = computeECO(document: document, catalog: catalog).compactMap(\.placement)
-        guard !planned.isEmpty else { return false }
+        guard computeECO(document: document, catalog: catalog).contains(where: { $0.kind == .addFootprint }) else {
+            return false
+        }
         if !document.pcbBoards.isEmpty {
             smartSync(document: &document, catalog: catalog)
             return true
         }
 
-        let pitch = PCBGeometry.millimetresPerGridUnit
-        let area = planned.reduce(0.0) { total, placement in
-            let corners = placement.courtyard()
-            let width = (corners.map(\.x).max() ?? 0) - (corners.map(\.x).min() ?? 0)
-            let height = (corners.map(\.y).max() ?? 0) - (corners.map(\.y).min() ?? 0)
-            return total + (width + pitch) * (height + pitch)
+        var synced = document
+        smartSync(document: &synced, catalog: catalog)
+        synced.pcbFootprints = PCBAutoPlacer.arrange(synced.pcbFootprints)
+        guard let outline = PCBAutoPlacer.outline(around: synced.pcbFootprints) else { return false }
+        let board = PCBBoardInstance(label: "PCB1", position: .zero, size: outline.size)
+        shift(&synced.pcbFootprints, by: GridPoint(x: -outline.position.x, y: -outline.position.y))
+        for index in synced.pcbFootprints.indices {
+            synced.pcbFootprints[index].boardID = board.id
         }
-        // Room to route between parts, then grown until everything lands on the board.
-        var width = max(20, Int((area * 3.5).squareRoot() / pitch))
-        var attempt = document
-        for _ in 0..<8 {
-            attempt = document
-            let board = PCBBoardInstance(
-                label: "PCB1",
-                position: .zero,
-                size: GridSize(width: width, height: max(14, width * 2 / 3))
-            )
-            attempt.pcbBoards = [board]
-            smartSync(document: &attempt, catalog: catalog)
-            let allFit = attempt.pcbFootprints.allSatisfy { placement in
-                placement.courtyard().allSatisfy {
-                    $0.x >= 0 && $0.y >= 0
-                        && $0.x <= Double(board.size.width) * pitch && $0.y <= Double(board.size.height) * pitch
-                }
-            }
-            if allFit { break }
-            width += width / 3
-        }
-        document = attempt
+        synced.pcbBoards = [board]
+        document = synced
         return true
     }
 }

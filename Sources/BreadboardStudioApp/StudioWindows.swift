@@ -27,12 +27,11 @@ final class StudioWindows {
         self.showSettings = showSettings
 
         liveSync.onStatusChange = { [weak self] in self?.controllers.forEach { $0.refreshLiveSync() } }
-        liveSync.onJoinRequest = { [weak self] viewModel, info, respond in
-            guard let controller = self?.controller(showing: viewModel) else { return respond(false) }
-            controller.presentJoinRequest(info, respond: respond)
+        liveSync.onJoinRequest = { [weak self] viewModel in
+            self?.controller(showing: viewModel)?.presentJoinRequest()
         }
-        liveSync.onJoinRequestWithdrawn = { [weak self] info in
-            self?.controllers.forEach { $0.dismissJoinRequest(info) }
+        liveSync.onUnrecoverableError = { [weak self] viewModel, lastGood in
+            self?.controller(showing: viewModel)?.offerRevert(to: lastGood)
         }
         // The host's circuit opens in a tab of its own.
         liveSync.onJoinedSession = { [weak self] session in self?.open(joined: session) }

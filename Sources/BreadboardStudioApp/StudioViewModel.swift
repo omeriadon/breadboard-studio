@@ -55,7 +55,10 @@ public final class StudioViewModel: ObservableObject {
             selection.labelIDs.subtract(netIDs)
         }
     }
-    @Published public var tool: CanvasTool = .select
+    /// Choosing Probe is how measuring starts, so the multimeter opens with it.
+    @Published public var tool: CanvasTool = .select {
+        didSet { if tool == .probe { showMultimeter = true } }
+    }
     /// The main pane shows the board layout; otherwise `settings.renderStyle` picks the view.
     @Published var isPCBView = false
     @Published public internal(set) var isSplitView = false
@@ -63,6 +66,10 @@ public final class StudioViewModel: ObservableObject {
     @Published var pcbTraceSelection: Set<UUID> = []
     @Published var pcbViaSelection: Set<UUID> = []
     @Published var pcbRouteLayer: PCBCopperLayer = .frontCopper
+    /// What the board's results panel is showing, if it is open.
+    @Published var pcbPanel: PCBPanelContent?
+    @Published var isAutoRouting = false
+    var autoRouteTask: Task<Void, Never>?
     /// A net picked in the outline, for cross-probing.
     @Published var probedNetID: Int?
     /// The view in the pane that last had the keyboard; commands that move parts act on it.
@@ -142,6 +149,8 @@ public final class StudioViewModel: ObservableObject {
     public let canvasController = CanvasController()
     public let history = CircuitHistory()
 
+    /// How an MCP caller names this document, whichever window is in front.
+    let bridgeID = UUID().uuidString
     /// Set while the MCP bridge is carrying out a request.
     var isApplyingBridgeEdit = false
     /// The document when the current AI request started; `nil` when none is running.
@@ -539,7 +548,7 @@ public final class StudioViewModel: ObservableObject {
         return (report, document)
     }
 
-    // MARK: - Live Sync
+    // MARK: - Live Share
 
     /// Gives the open circuit its sync identity without making it look edited.
     func adoptSyncIdentity(_ id: UUID) {

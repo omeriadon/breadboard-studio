@@ -56,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// Lets the MCP server drive this instance over localhost.
     private func startBridge() {
         var router = MCPBridgeRouter { [unowned self] in viewModel }
+        router.documentViewModel = { [weak self] id in
+            self?.windows.controllers.first { $0.activeViewModel.bridgeID == id }?.activeViewModel
+        }
         router.didChange = { [weak self] in self?.showStudioBehindOtherWindows() }
         let bridge = MCPBridgeServer(router: router)
         bridge.start()
@@ -409,6 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Save As…", "s", [.command, .shift]) { [unowned self] in viewModel.saveDocumentAs() },
             studio("Rename…") { [unowned self] in windows.front?.showDocumentPopover() },
             studio("Move To…") { [unowned self] in viewModel.chooseFolderAndMoveDocument() },
+            studio("Live Share…") { [unowned self] in windows.front?.showLiveShare() },
             studio("Revert to Saved", when: { [unowned self] in viewModel.canRevert }) { [unowned self] in
                 viewModel.revertToSaved()
             },
@@ -431,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 studio("Bill of Materials (Markdown)…") { [unowned self] in viewModel.exportBOM(.markdown) },
                 studio("Bill of Materials (CSV)…") { [unowned self] in viewModel.exportBOM(.csv) },
                 .separator(),
-                studio("PCB Gerber & Drill Files…") { [unowned self] in PCBSyncSheetController.present(viewModel: viewModel) },
+                studio("PCB Gerber & Drill Files…") { [unowned self] in viewModel.exportForManufacturing() },
             ]),
         ])
     }
@@ -557,7 +561,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }) { [unowned self] in viewModel.showCreateICSheet = true },
             studio("Part Designer…") { [unowned self] in PartDesignerSheetController.present(viewModel: viewModel) },
             .separator(),
-            studio("PCB Sync & Design Rules…") { [unowned self] in PCBSyncSheetController.present(viewModel: viewModel) },
+            studio("Update Board from Circuit") { [unowned self] in viewModel.updateBoardFromCircuit() },
+            studio("Auto-Route Board") { [unowned self] in viewModel.toggleAutoRoute() },
+            studio("Arrange Board Parts") { [unowned self] in viewModel.arrangeBoardParts() },
+            studio("Check Board") { [unowned self] in viewModel.checkBoard() },
             submenu("PCB Routing Layer", layerItems),
         ])
     }
@@ -656,9 +663,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         ] + scopeItems + [
             studio("Clear Oscilloscope") { [unowned self] in viewModel.clearOscilloscope() },
             .separator(),
-            studio("Multimeter", "m", [.command, .shift], checked: meterShown) { [unowned self] in
-                viewModel.setMultimeterVisible(!viewModel.showMultimeter)
-            },
             studio("Place Red Probe (+)", when: meterShown) { [unowned self] in viewModel.toggleProbePlacement(.placingRed) },
             studio("Place Black Probe (−)", when: meterShown) { [unowned self] in viewModel.toggleProbePlacement(.placingBlack) },
             studio("Swap Probes", when: meterShown) { [unowned self] in viewModel.swapProbes() },
@@ -733,6 +737,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             },
             studio("Inspector Sidebar", "2", checked: { [unowned self] in viewModel.showRightSidebar }) { [unowned self] in
                 viewModel.showRightSidebar.toggle()
+            },
+            studio("Multimeter", "m", [.command, .shift], checked: { [unowned self] in viewModel.showMultimeter }) {
+                [unowned self] in viewModel.setMultimeterVisible(!viewModel.showMultimeter)
             },
             setting("Mini-Map", \.showMiniMap, "4"),
             submenu("Library", libraryItems),

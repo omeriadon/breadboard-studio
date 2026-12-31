@@ -1,6 +1,7 @@
 import AppKit
 import CircuitCanvas
 import CircuitCore
+import CircuitSync
 import Haze
 import Luminare
 import SwiftUI
@@ -89,13 +90,14 @@ private struct SyncOverrideBadge: View {
 struct LuminareSettingsView: View {
     @ObservedObject var settings: StudioSettings
     @ObservedObject private var syncedStore = SyncedSettingsStore.shared
+    @AppStorage(CloudSyncPreference.key) private var syncAnywhere = true
     @State private var tab = LuminareSettingsView.takeRequestedTab() ?? .general
     @State private var ai = AISettings.load()
     /// Resolved binary per provider. A missing key means not checked yet.
     @State private var cliStatus: [AIProvider: String?] = [:]
-    /// Installed models returned by Ollama's `/api/tags`. Nil when unreachable or not yet fetched.
-    @State private var ollamaModels: [String]?
-    @State private var isLoadingOllamaModels = false
+    /// The provider's own model list. Nil until asked, or if it cannot be.
+    @State private var listedModels: [AIModelOption]?
+    @State private var isLoadingModels = false
     @State private var usingCustomModel = false
     @State private var storedCrosshair = UserDefaults.standard.string(forKey: LuminareSettingsView.crosshairKey)
     @Environment(\.colorScheme) private var colorScheme
@@ -358,14 +360,21 @@ struct LuminareSettingsView: View {
     }
 
     @ViewBuilder private var liveSync: some View {
-        LuminareSection("Live Sync") {
+        LuminareSection("Live Share") {
             LuminareToggle(isOn: $settings.liveLANSync) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Live LAN Sync")
-                    Text("Keeps a circuit that is open on your other devices in step over the local network.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Text("Live Share")
+            }
+            if SyncTransports.canSyncAnywhere {
+                LuminareToggle(isOn: $syncAnywhere) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Share Anywhere")
+                        Text("Uses your private iCloud when your devices aren’t nearby.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .disabled(!settings.liveLANSync)
+                .accessibilityLabel("Share Anywhere")
             }
         }
     }
@@ -448,11 +457,8 @@ struct LuminareSettingsView: View {
         case custom
     }
 
-    private func supportedModels(for provider: AIProvider) -> [String] {
-        if provider == .ollama, let ollamaModels, !ollamaModels.isEmpty {
-            return ollamaModels
-        }
-        return provider.modelPresets
+    private var models: [AIModelOption] {
+        listedModels ?? AIModelCatalog.known(ai.provider)
     }
 
     private var modelChoices: [ModelChoice] {
@@ -460,9 +466,23 @@ struct LuminareSettingsView: View {
         if ai.provider.isCLI {
             items.append(.cliDefault)
         }
-        items += supportedModels(for: ai.provider).map(ModelChoice.preset)
+        items += models.map { ModelChoice.preset($0.id) }
         items.append(.custom)
         return items
+    }
+
+    private var efforts: [String] {
+        AIModelCatalog.efforts(provider: ai.provider, model: ai.model, options: models)
+    }
+
+    /// Drops a level the model does not accept, and picks one where one is required.
+    private func fitEffort() {
+        let levels = efforts
+        guard !levels.contains(ai.effort) else { return }
+        let fitted = AIModelCatalog.defaultEffort(provider: ai.provider, efforts: levels)
+        guard fitted != ai.effort else { return }
+        ai.effort = fitted
+        ai.save()
     }
 
     private var modelChoice: Binding<ModelChoice> {
@@ -471,7 +491,7 @@ struct LuminareSettingsView: View {
                 if usingCustomModel { return .custom }
                 let current = ai.model.trimmingCharacters(in: .whitespacesAndNewlines)
                 if ai.provider.isCLI && current.isEmpty { return .cliDefault }
-                if supportedModels(for: ai.provider).contains(current) { return .preset(current) }
+                if models.contains(where: { $0.id == current }) { return .preset(current) }
                 return .custom
             },
             set: { choice in
@@ -479,10 +499,12 @@ struct LuminareSettingsView: View {
                 case .cliDefault:
                     usingCustomModel = false
                     ai.model = ""
+                    fitEffort()
                     ai.save()
                 case .preset(let name):
                     usingCustomModel = false
                     ai.model = name
+                    fitEffort()
                     ai.save()
                 case .custom:
                     usingCustomModel = true
@@ -494,7 +516,7 @@ struct LuminareSettingsView: View {
     private func label(for choice: ModelChoice) -> String {
         switch choice {
         case .cliDefault:     "CLI Default"
-        case .preset(let id): id
+        case .preset(let id): models.first { $0.id == id }?.name ?? id
         case .custom:         "Custom…"
         }
     }
@@ -504,12 +526,13 @@ struct LuminareSettingsView: View {
         if ai.provider.isCLI && current.isEmpty {
             usingCustomModel = false
         } else {
-            usingCustomModel = !supportedModels(for: ai.provider).contains(current)
+            usingCustomModel = !models.contains { $0.id == current }
         }
     }
 
-    private var ollamaFetchKey: String {
-        ai.provider == .ollama ? ai.customBaseURL : ""
+    /// Changes when the model list has to be asked for again.
+    private var modelListKey: String {
+        [ai.provider.rawValue, ai.cliPath, ai.provider == .ollama ? ai.customBaseURL : ""].joined(separator: "\n")
     }
 
     @ViewBuilder private var aiTab: some View {
@@ -522,15 +545,16 @@ struct LuminareSettingsView: View {
             }
         }
         .task(id: ai.cliPath) { await checkCLIs() }
-        .task(id: ollamaFetchKey) {
+        .task(id: modelListKey) {
+            listedModels = nil
             syncCustomModelFlag()
-            guard ai.provider == .ollama else { return }
-            isLoadingOllamaModels = true
-            let fetched = await OllamaModelDiscovery.fetchModels(baseURL: ai.customBaseURL)
+            isLoadingModels = true
+            let listed = await AIModelCatalog.load(ai)
             guard !Task.isCancelled else { return }
-            ollamaModels = fetched
-            isLoadingOllamaModels = false
+            listedModels = listed
+            isLoadingModels = false
             syncCustomModelFlag()
+            if listed != nil { fitEffort() }
         }
         LuminareSection("Model") {
             menu(
@@ -538,25 +562,32 @@ struct LuminareSettingsView: View {
                 modelChoice,
                 modelChoices,
                 hint: ai.provider.isCLI
-                    ? "Pick a model supported by \(ai.provider.shortName), use CLI Default, or choose Custom… to enter any model ID."
+                    ? "Pick a model for \(ai.provider.shortName), use CLI Default, or choose Custom… to enter any model ID."
                     : "Installed Ollama models are loaded automatically when Ollama is running. Choose Custom… to enter any model name."
             ) { label(for: $0) }
             if modelChoice.wrappedValue == .custom {
                 field("Custom model", hint: "Type any model alias or exact model ID accepted by \(ai.provider.shortName).") {
                     TextField("Custom model", text: aiValue(\.model),
-                              prompt: Text(ai.provider.modelPresets.first ?? "Model ID"))
+                              prompt: Text(models.first?.id ?? "Model ID"))
                 }
             }
-            if ai.provider == .ollama {
+            if !efforts.isEmpty {
+                menu(
+                    "Reasoning effort",
+                    aiValue(\.effort),
+                    // Antigravity has no unnamed default: each level is its own model.
+                    ai.provider == .antigravity ? efforts : [""] + efforts,
+                    hint: "How long the model thinks before answering. Higher is slower and uses more of your allowance."
+                ) { AIModelCatalog.title(effort: $0) }
+            }
+            if isLoadingModels || (listedModels == nil && ai.provider != .claudeCode) {
                 HStack(spacing: 6) {
-                    if isLoadingOllamaModels {
+                    if isLoadingModels {
                         ProgressView()
                             .controlSize(.mini)
-                        Text("Checking installed Ollama models…")
-                    } else if let ollamaModels, !ollamaModels.isEmpty {
-                        Text("Loaded \(ollamaModels.count) installed Ollama \(ollamaModels.count == 1 ? "model" : "models").")
+                        Text("Loading models…")
                     } else {
-                        Text("Ollama not reachable — showing common presets.")
+                        Text("\(ai.provider.shortName) did not list its models.")
                     }
                     Spacer(minLength: 0)
                 }

@@ -7,7 +7,7 @@ import Testing
 
 /// Delivers frames between transports when pumped, so no session is re-entered mid-send.
 @MainActor
-private final class Loopback {
+final class Loopback {
     final class Transport: SyncTransport {
         var onEvent: ((SyncTransportEvent) -> Void)?
         unowned let hub: Loopback
@@ -122,12 +122,12 @@ struct LiveSyncAndOverlayTests {
 
     @Test func editsReachThePeerWithoutEchoing() {
         let (first, a, second, b) = pair()
-        #expect(first.status(for: a).indicatorTitle == "1 Peer")
+        #expect(first.status(for: a).devices.count == 1)
         add(label("from A", 2), to: a)
         hub.pump()
         #expect(texts(b) == ["base", "from A"])
-        #expect(second.status(for: b).diagnostics.deltasSent == 0)
-        #expect(first.status(for: a).roundTrip != nil)
+        #expect(second.session(for: b)?.diagnostics.deltasSent == 0)
+        #expect(first.session(for: a)?.lastRoundTrip != nil)
     }
 
     @Test func undoKeepsThePeersEdits() {
@@ -197,7 +197,37 @@ struct LiveSyncAndOverlayTests {
         hub.pump()
         #expect(first.session(for: a) !== old)
         #expect(texts(b) == ["base"])
-        #expect(first.status(for: a).peers.isEmpty)
+        #expect(first.status(for: a).devices.isEmpty)
+    }
+
+    @Test func removingADeviceEmptiesTheListAndStopsItsEdits() throws {
+        let (first, a, _, b) = pair()
+        let device = try #require(first.status(for: a).devices.first?.id)
+        #expect(first.status(for: a).isActive)
+        first.remove(device, for: a)
+        hub.pump()
+        #expect(first.status(for: a).devices.isEmpty && !first.status(for: a).isActive)
+        add(label("after", 2), to: a)
+        hub.pump()
+        #expect(texts(b) == ["base"])
+    }
+
+    @Test func revertingRestoresTheLastGoodVersionAsAnUndoableStep() throws {
+        let (first, a, _, b) = pair()
+        var offered: CircuitDocument?
+        first.onUnrecoverableError = { _, lastGood in offered = lastGood }
+        let good = a.document
+        add(label("broken", 2), to: a)
+        hub.pump()
+        first.session(for: a)?.onUnrecoverableError?(good)
+        #expect(!first.status(for: a).isOn)
+        first.revert(a, to: try #require(offered))
+        #expect(texts(a) == ["base"])
+        #expect(a.canUndo)
+        // Sharing again carries the reverted version to the others.
+        first.setPaused(false, for: a)
+        hub.pump()
+        #expect(texts(b) == ["base"])
     }
 
     @Test func rebasingAppliesOnlyWhatChanged() {

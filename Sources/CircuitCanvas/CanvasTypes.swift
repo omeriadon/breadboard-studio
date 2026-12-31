@@ -883,25 +883,10 @@ public struct CanvasTheme: Sendable {
         }
     }
 
+    /// The one voltage color used by wires, pins, holes, exports and the legend.
     public func voltageColor(for voltage: Double) -> CGColor {
-        // Clamp voltage into [-5V, +12V] heat map: blue (-5V), slate (0V), teal (2.5V), green/amber (5V), red (+9V+)
-        if voltage <= -0.5 {
-            let t = min(1.0, abs(voltage) / 9.0)
-            return CGColor(red: 0.20 * (1 - t) + 0.35 * t, green: 0.35 * (1 - t) + 0.22 * t, blue: 0.95, alpha: 1.0)
-        } else if voltage < 0.25 {
-            return isDark
-                ? CGColor(red: 0.42, green: 0.48, blue: 0.58, alpha: 1.0)
-                : CGColor(red: 0.34, green: 0.39, blue: 0.46, alpha: 1.0)
-        } else if voltage < 3.6 {
-            let t = (voltage - 0.25) / 3.35
-            return CGColor(red: 0.0, green: 0.48 + 0.34 * t, blue: 1.0 - 0.18 * t, alpha: 1.0)
-        } else if voltage < 6.0 {
-            let t = (voltage - 3.6) / 2.4
-            return CGColor(red: 0.15 + 0.80 * t, green: 0.80 - 0.10 * t, blue: 0.40 - 0.30 * t, alpha: 1.0)
-        } else {
-            let t = min(1.0, (voltage - 6.0) / 6.0)
-            return CGColor(red: 0.95 + 0.05 * t, green: 0.62 * (1 - t) + 0.18 * t, blue: 0.10, alpha: 1.0)
-        }
+        let rgb = VoltageColorScale.color(for: voltage, onDarkBackground: isDark)
+        return CGColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
     }
 
     public func hexString(for color: CGColor) -> String {

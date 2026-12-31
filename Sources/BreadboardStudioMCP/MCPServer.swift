@@ -86,7 +86,11 @@ struct MCPServer: Sendable {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = JSONValue.object(["method": .string(method), "params": params]).encoded()
+        var body: [String: JSONValue] = ["method": .string(method), "params": params]
+        if let document = ProcessInfo.processInfo.environment["BREADBOARD_STUDIO_MCP_DOCUMENT"] {
+            body["document"] = .string(document)
+        }
+        request.httpBody = JSONValue.object(body).encoded()
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]

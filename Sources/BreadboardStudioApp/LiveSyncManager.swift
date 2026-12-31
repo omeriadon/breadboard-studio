@@ -2,48 +2,47 @@ import AppKit
 import CircuitCore
 import CircuitSync
 
+/// A device as the popover lists it.
+struct LiveShareDevice: Equatable {
+    var id: UUID
+    var name: String
+}
+
+/// Someone waiting for an answer.
+struct LiveShareRequest: Equatable {
+    var id: UUID
+    var name: String
+}
+
 /// What the toolbar and popover show about one document.
 struct LiveSyncStatus: Equatable {
     var isEnabled = true
     var isPaused = false
-    /// A blank circuit nobody has touched has nothing to share yet.
-    var isActive = false
-    var peers: [String] = []
-    var isResyncing = false
+    var devices: [LiveShareDevice] = []
+    var requests: [LiveShareRequest] = []
     var errorMessage: String?
-    var diagnostics = SyncDiagnostics()
-    var roundTrip: TimeInterval?
-    var lastReceived: Date?
-    var allowsRequests = true
-    /// This circuit was shared by someone else, so it can't be re-shared from here.
-    var isGuest = false
 
-    /// Empty unless a peer is connected.
-    var indicatorTitle: String {
-        peers.isEmpty ? "" : "\(peers.count) Peer\(peers.count == 1 ? "" : "s")"
-    }
-
-    var summary: String {
-        if !isEnabled { return "Live LAN Sync is off in Settings" }
-        if isPaused { return "Paused for this document" }
-        if !isActive { return "Sync starts once the circuit has content" }
-        if isResyncing { return "Catching up…" }
-        return peers.isEmpty ? "Looking for your devices…" : "Connected to \(indicatorTitle.lowercased())"
-    }
+    var isOn: Bool { isEnabled && !isPaused }
+    /// Whether the toolbar button is tinted.
+    var isActive: Bool { isOn && !(devices.isEmpty && requests.isEmpty) }
 }
 
 extension SyncError {
-    var userMessage: String {
+    /// Only problems the user can act on are shown; everything else repairs itself.
+    var userMessage: String? {
         switch self {
-        case .authenticationFailed, .invalidAccountToken:
-            "A nearby device could not be verified. Check that both use the same iCloud account."
-        case .documentMismatch: "A nearby device offered a different circuit."
-        case .stalePeer: "A device stopped responding."
-        case .joinDenied: "The request to join was declined."
-        case .joinTimedOut: "The other device didn't answer in time."
-        case .invalidPublicKey: "The secure connection couldn't be set up."
-        case .transport(let detail): "Network problem: \(detail). Check Local Network access in System Settings."
-        default: "Sync problem: \(String(describing: self))"
+        case .transport:
+            "Can’t reach nearby devices. Check Wi-Fi, and Local Network access in System Settings."
+        default: nil
+        }
+    }
+
+    /// Why a request to join didn't go through.
+    var joinMessage: String {
+        switch self {
+        case .joinDenied: "Declined"
+        case .joinTimedOut: "No answer"
+        default: "Couldn’t connect"
         }
     }
 }
@@ -60,11 +59,10 @@ final class LiveSyncManager {
         var session: DocumentSyncSession?
         var isPaused = false
         var errorMessage: String?
-        var lastReceived: Date?
+        var requests: [(info: JoinRequestInfo, respond: @Sendable (Bool) -> Void)] = []
         /// Set while a local edit is being handed to the session.
         var isPushing = false
         var isStarting = false
-        var allowsRequests = true
 
         init(viewModel: StudioViewModel, onRemoteDocument: @escaping (CircuitDocument) -> Void) {
             self.viewModel = viewModel
@@ -76,30 +74,54 @@ final class LiveSyncManager {
 
     private var links: [ObjectIdentifier: Link] = [:]
     private let makeSession: SessionFactory
+    private let makeJoiner: SessionFactory
     private(set) var isEnabled: Bool
     /// Fired when a status may have changed.
     var onStatusChange: (() -> Void)?
-    /// Asks the user whether someone may join. Set before attaching documents; without it
-    /// no document is open to requests.
-    var onJoinRequest: ((StudioViewModel, JoinRequestInfo, @escaping @Sendable (Bool) -> Void) -> Void)?
-    var onJoinRequestWithdrawn: ((JoinRequestInfo) -> Void)?
+    /// Someone is asking to join; show the question, then call `answer`. Set before attaching
+    /// documents; without it no document is open to requests.
+    var onJoinRequest: ((StudioViewModel) -> Void)?
     /// A host accepted. Open its circuit and hand the session to `attach(_:joined:)`.
     var onJoinedSession: ((DocumentSyncSession) -> Void)?
+    /// A circuit could not be kept the same everywhere and is no longer shared. Offer
+    /// `revert(_:to:)`.
+    var onUnrecoverableError: ((StudioViewModel, CircuitDocument) -> Void)?
     /// Looks for devices and carries this Mac's own request. It has its own blank document,
     /// so asking to join never touches an open circuit.
     private var joiner: DocumentSyncSession?
 
     static let liveSession: SessionFactory = { document in
+        session(for: document, transport: SyncTransports.live())
+    }
+
+    /// Joining someone else's circuit only reaches devices nearby.
+    static let joinerSession: SessionFactory = { document in
+        session(for: document, transport: BonjourSyncTransport())
+    }
+
+    private static func session(for document: CircuitDocument, transport: any SyncTransport) -> DocumentSyncSession {
         DocumentSyncSession(
             document: document,
-            transport: BonjourSyncTransport(),
-            deviceName: Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+            transport: transport,
+            deviceName: Host.current().localizedName ?? "Mac",
+            deviceID: DeviceIdentity.installID(hardware: hardwareID),
+            removedDevices: DefaultsRemovedDeviceStore(),
+            stateStore: FileSyncStateStore()
         )
     }
 
-    init(isEnabled: Bool, makeSession: @escaping SessionFactory = LiveSyncManager.liveSession) {
+    private static var hardwareID: String? {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        var wait = timespec()
+        guard gethostuuid(&bytes, &wait) == 0 else { return nil }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// - Parameter makeSession: replaces both kinds of session, for tests.
+    init(isEnabled: Bool, makeSession: SessionFactory? = nil) {
         self.isEnabled = isEnabled
-        self.makeSession = makeSession
+        self.makeSession = makeSession ?? LiveSyncManager.liveSession
+        makeJoiner = makeSession ?? LiveSyncManager.joinerSession
     }
 
     // MARK: - Documents
@@ -179,21 +201,40 @@ final class LiveSyncManager {
         onStatusChange?()
     }
 
-    func setAllowsNearbyRequests(_ allows: Bool, for viewModel: StudioViewModel) {
-        guard let link = links[ObjectIdentifier(viewModel)], link.allowsRequests != allows else { return }
-        link.allowsRequests = allows
-        link.session?.allowNearbyRequests = allows
+    // MARK: - Devices
+
+    func remove(_ device: UUID, for viewModel: StudioViewModel) {
+        links[ObjectIdentifier(viewModel)]?.session?.removeDevice(device)
         onStatusChange?()
+    }
+
+    func answer(_ request: UUID, allow: Bool, for viewModel: StudioViewModel) {
+        guard let link = links[ObjectIdentifier(viewModel)],
+              let index = link.requests.firstIndex(where: { $0.info.id == request }) else { return }
+        let respond = link.requests.remove(at: index).respond
+        respond(allow)
+        onStatusChange?()
+    }
+
+    /// Puts back the last version every device agreed on, as one step that can be undone.
+    func revert(_ viewModel: StudioViewModel, to lastGood: CircuitDocument) {
+        viewModel.applyDocumentChange(lastGood)
     }
 
     // MARK: - Joining
 
     var joinStatus: SyncJoinStatus { joiner?.joinStatus ?? .idle }
 
-    /// Devices that can be asked, leaving out this app's own tabs.
+    /// Devices that can be asked, leaving out this Mac and any already listed.
     var nearbyDevices: [NearbyPeer] {
-        let own = Set(links.values.compactMap { $0.session?.peerID })
-        return (joiner?.nearbyPeers ?? []).filter { $0.acceptsRequests && !own.contains($0.peerID) }
+        let own = links.values.compactMap(\.session)
+        let ownPeers = Set(own.map(\.peerID) + [joiner?.peerID].compactMap(\.self))
+        let ownDevice = joiner?.deviceID
+        var seen: Set<String> = []
+        return (joiner?.nearbyPeers ?? []).filter {
+            $0.acceptsRequests && !ownPeers.contains($0.peerID) && $0.deviceID != ownDevice
+                && seen.insert("\($0.deviceID) \($0.documentIDHash)").inserted
+        }
     }
 
     var browsingError: String? {
@@ -203,7 +244,7 @@ final class LiveSyncManager {
 
     func beginBrowsing() {
         guard isEnabled, joiner == nil else { return }
-        let session = makeSession(CircuitDocument(id: UUID()))
+        let session = makeJoiner(CircuitDocument(id: UUID()))
         session.allowNearbyRequests = false
         session.onNearbyPeersChange = { [weak self] _ in self?.onStatusChange?() }
         session.onStateChange = { [weak self] _ in self?.onStatusChange?() }
@@ -250,16 +291,15 @@ final class LiveSyncManager {
         var status = LiveSyncStatus(isEnabled: isEnabled)
         guard let link = links[ObjectIdentifier(viewModel)] else { return status }
         status.isPaused = link.isPaused
-        status.allowsRequests = link.allowsRequests
         status.errorMessage = link.errorMessage
-        status.lastReceived = link.lastReceived
-        if let session = link.session {
-            status.isActive = true
-            status.isGuest = session.isGuest
-            status.peers = session.peers.map { $0.deviceName.isEmpty ? "Unnamed device" : $0.deviceName }
-            status.isResyncing = session.state == .syncing
-            status.diagnostics = session.diagnostics
-            status.roundTrip = session.lastRoundTrip
+        let peers = link.session?.peers ?? []
+        // Devices that would read the same are told apart, connected or asking.
+        let names = DeviceIdentity.disambiguated(
+            peers.map { ($0.deviceID, $0.deviceName.isEmpty ? "Device" : $0.deviceName) }
+                + link.requests.map { ($0.info.deviceID, $0.info.peerName) })
+        status.devices = peers.map { LiveShareDevice(id: $0.deviceID, name: names[$0.deviceID] ?? $0.deviceName) }
+        status.requests = link.requests.map {
+            LiveShareRequest(id: $0.info.id, name: names[$0.info.deviceID] ?? $0.info.peerName)
         }
         return status
     }
@@ -280,13 +320,9 @@ final class LiveSyncManager {
         var document = viewModel.document
         if document.id == nil {
             if viewModel.currentFileURL != nil {
-                // Byte-identical copies of an older file arrive at the same identity.
-                do {
-                    try DocumentIdentity.ensureIdentity(of: &document)
-                } catch {
-                    link.errorMessage = "This circuit can't be given a sync identity."
-                    return
-                }
+                // Byte-identical copies of an older file arrive at the same identity. Without
+                // one the circuit just isn't shared.
+                guard (try? DocumentIdentity.ensureIdentity(of: &document)) != nil else { return }
             } else {
                 // Never hashed: two similar unsaved circuits must not find each other.
                 document.id = UUID()
@@ -301,23 +337,32 @@ final class LiveSyncManager {
 
     private func wire(_ session: DocumentSyncSession, to link: Link) {
         link.session = session
-        session.allowNearbyRequests = link.allowsRequests
         if onJoinRequest != nil {
             session.onIncomingJoinRequest = { [weak self, weak link] info, respond in
-                guard let self, let viewModel = link?.viewModel, let onJoinRequest else { return respond(false) }
-                onJoinRequest(viewModel, info, respond)
+                guard let self, let link, let viewModel = link.viewModel else { return respond(false) }
+                link.requests.append((info, respond))
+                onStatusChange?()
+                onJoinRequest?(viewModel)
             }
-            session.onJoinRequestWithdrawn = { [weak self] in self?.onJoinRequestWithdrawn?($0) }
+            session.onJoinRequestWithdrawn = { [weak self, weak link] info in
+                link?.requests.removeAll { $0.info.id == info.id }
+                self?.onStatusChange?()
+            }
         }
         session.onRemoteDocumentApplied = { [weak link] merged in
             guard let link, let viewModel = link.viewModel else { return }
             if link.isPushing {
                 viewModel.applySyncNormalization(merged)
             } else {
-                link.lastReceived = Date()
                 viewModel.applyRemoteDocument(merged)
             }
             link.onRemoteDocument(viewModel.document)
+        }
+        session.onUnrecoverableError = { [weak self, weak link] lastGood in
+            guard let self, let link, let viewModel = link.viewModel else { return }
+            link.isPaused = true
+            onStatusChange?()
+            onUnrecoverableError?(viewModel, lastGood)
         }
         session.onStateChange = { [weak self, weak link] state in
             if case .error(let error) = state { link?.errorMessage = error.userMessage }
@@ -325,7 +370,7 @@ final class LiveSyncManager {
         }
         session.onSyncEvent = { [weak self, weak link] event in
             switch event {
-            case .errorOccurred(let error): link?.errorMessage = error.userMessage
+            case .errorOccurred(let error): link?.errorMessage = error.userMessage ?? link?.errorMessage
             case .peerJoined, .errorRecovered: link?.errorMessage = nil
             default: break
             }
@@ -340,9 +385,10 @@ final class LiveSyncManager {
         link.session?.onSyncEvent = nil
         link.session?.onIncomingJoinRequest = nil
         link.session?.onJoinRequestWithdrawn = nil
+        link.session?.onUnrecoverableError = nil
         link.session = nil
         link.errorMessage = nil
-        link.lastReceived = nil
+        link.requests = []
     }
 
     private func documentEdited(_ link: Link) {

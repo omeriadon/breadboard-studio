@@ -93,6 +93,7 @@ public struct PCBMountingHole: Hashable, Sendable {
 
 /// Silkscreen artwork for one part.
 public struct PCBPartMarking: Hashable, Sendable {
+    public var componentID: UUID
     public var outline: [PCBPointMM]
     public var reference: String
     public var side: PCBCopperLayer
@@ -136,6 +137,7 @@ public struct PCBCopperModel: Sendable {
             }
             let outline = placement.courtyard()
             markings.append(PCBPartMarking(
+                componentID: placement.componentID,
                 outline: outline + outline.prefix(1),
                 reference: reference,
                 side: placement.side
@@ -170,7 +172,7 @@ public struct PCBCopperModel: Sendable {
             let outline = [(0, 0), (size.width, 0), (size.width, size.height), (0, size.height), (0, 0)].map {
                 PCBPointMM(component.position + GridPoint(x: $0.0, y: $0.1).rotated(by: component.rotation))
             }
-            markings.append(PCBPartMarking(outline: outline, reference: component.label, side: .frontCopper))
+            markings.append(PCBPartMarking(componentID: component.id, outline: outline, reference: component.label, side: .frontCopper))
         }
 
         holes = document.pcbBoards.flatMap { board in

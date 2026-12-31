@@ -23,7 +23,8 @@ private extension NSToolbarItem.Identifier {
     static let quickAdd = Self("quickAdd")
     static let rulesCheck = Self("rulesCheck")
     static let preview3D = Self("preview3D")
-    static let pcbSync = Self("pcbSync")
+    static let updateBoard = Self("updateBoard")
+    static let checkBoard = Self("checkBoard")
 }
 
 /// The window's native unified toolbar.
@@ -41,9 +42,8 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 
     var onNewTab: (() -> Void)?
     var onShowDocumentPopover: (() -> Void)?
-    var onShowLiveSync: ((NSView) -> Void)?
+    var onShowLiveSync: ((NSToolbarItem?) -> Void)?
     private var liveSyncStatus = LiveSyncStatus()
-    private weak var liveSyncButton: NSButton?
     private weak var documentTitleLabel: NSTextField?
     /// The arrow beside the title, which the rename and move popover comes out of. Nil while
     /// the toolbar doesn't show it.
@@ -82,13 +82,14 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         [.library, .documentMenu, .flexibleSpace,
          .addBoard, .viewMode, .splitView,
          .flexibleSpace, .simulate, .flexibleSpace,
-         .liveSync, .space, .multimeter, .space, .scope, .space, .analyzer, .space,
+         .liveSync, .space, .scope, .space, .analyzer, .space,
          .zoom, .space, .inspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar)
-            + [.newTab, .save, .export, .undoRedo, .quickAdd, .rulesCheck, .preview3D, .pcbSync]
+            + [.multimeter, .newTab, .save, .export, .undoRedo, .quickAdd, .rulesCheck, .preview3D,
+               .updateBoard, .checkBoard]
     }
 
     func toolbar(
@@ -104,15 +105,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         case .documentMenu:
             item = documentItem(identifier, inToolbar: flag)
         case .liveSync:
-            let shown = liveSyncButton
-            item = liveSyncItem(identifier)
-            if !flag {
-                // The palette's copy is only a picture.
-                (item.view as? NSButton)?.image = StudioTheme.symbol(
-                    "dot.radiowaves.left.and.right", size: 13, description: "Live Sync"
-                )
-                liveSyncButton = shown
-            }
+            item = button(identifier, "Live Share", Self.liveShareSymbol, "Live Share", #selector(showLiveSync))
         case .addBoard:
             item = menuItem(identifier, "Add Breadboard", "plus.rectangle", boardMenu)
         case .viewMode:
@@ -176,8 +169,10 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             item = button(identifier, "Rules Check", "checkmark.shield", "Run Electrical Rules Check", #selector(checkRules))
         case .preview3D:
             item = button(identifier, "3D Preview", "cube", "3D PCB Preview", #selector(showPreview3D))
-        case .pcbSync:
-            item = button(identifier, "PCB Sync", "cpu", "PCB Sync & Design Rules", #selector(showPCBSync))
+        case .updateBoard:
+            item = button(identifier, "Update Board", "arrow.triangle.2.circlepath", "Update Board from Circuit", #selector(updateBoard))
+        case .checkBoard:
+            item = button(identifier, "Check Board", "checklist", "Check Board Against Design Rules", #selector(checkBoard))
         default:
             return nil
         }
@@ -276,45 +271,19 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         return item
     }
 
-    /// An icon that grows a green dot and a peer count while other devices are connected.
-    private func liveSyncItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let button = NSButton(title: "", target: self, action: #selector(showLiveSync))
-        button.bezelStyle = .accessoryBarAction
-        button.showsBorderOnlyWhileMouseInside = true
-        button.imageScaling = .scaleNone
-        button.font = .systemFont(ofSize: 11, weight: .semibold)
-        liveSyncButton = button
+    private static let liveShareSymbol = "dot.radiowaves.left.and.right"
 
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Live Sync"
-        item.view = button
-        item.isBordered = false
-        let overflow = NSMenuItem(title: "Live Sync…", action: #selector(showLiveSync), keyEquivalent: "")
-        overflow.target = self
-        item.menuFormRepresentation = overflow
-        return item
-    }
+    var liveShareItem: NSToolbarItem? { items[.liveSync] }
 
+    /// The whole button is tinted while a device is connected or asking to be.
     func updateLiveSync(_ status: LiveSyncStatus) {
         liveSyncStatus = status
-        guard let button = liveSyncButton else { return }
-        let connected = !status.peers.isEmpty
-        let symbol = status.errorMessage != nil && !connected ? "exclamationmark.triangle" : "dot.radiowaves.left.and.right"
-        button.image = StudioTheme.symbol(symbol, size: 13, description: "Live Sync")
-        button.title = connected ? "● \(status.indicatorTitle)" : ""
-        button.imagePosition = connected ? .imageLeading : .imageOnly
-        if connected {
-            let title = NSMutableAttributedString(string: button.title, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.labelColor,
-            ])
-            title.addAttribute(.foregroundColor, value: NSColor.systemGreen, range: NSRange(location: 0, length: 1))
-            button.attributedTitle = title
-        }
-        button.contentTintColor = !status.isEnabled || status.isPaused ? .tertiaryLabelColor
-            : connected ? .labelColor : .secondaryLabelColor
-        button.toolTip = status.summary
-        button.setAccessibilityLabel("Live Sync: \(status.summary)")
-        button.sizeToFit()
+        guard let item = items[.liveSync] else { return }
+        let symbol = status.errorMessage != nil && status.devices.isEmpty
+            ? "exclamationmark.triangle" : Self.liveShareSymbol
+        item.image = StudioTheme.symbol(symbol, size: 14, description: "Live Share")
+        item.toolTip = status.errorMessage ?? "Live Share"
+        highlight(.liveSync, status.isActive, symbol: symbol)
     }
 
     private func button(
@@ -400,6 +369,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             ("SPICE Netlist (.cir)…", #selector(exportSPICE)),
             ("Bill of Materials (Markdown)…", #selector(exportMarkdownBOM)),
             ("Bill of Materials (CSV)…", #selector(exportCSVBOM)),
+            ("PCB Gerber & Drill Files…", #selector(exportManufacturing)),
         ]
         for (title, action) in entries {
             exportMenu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
@@ -422,9 +392,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     // MARK: - Actions
 
     @objc private func showDocumentPopover() { onShowDocumentPopover?() }
-    @objc private func showLiveSync() {
-        if let liveSyncButton { onShowLiveSync?(liveSyncButton) }
-    }
+    @objc private func showLiveSync() { onShowLiveSync?(items[.liveSync]) }
     @objc private func toggleLibrary() { viewModel.showLeftSidebar.toggle() }
     @objc private func toggleInspector() { viewModel.showRightSidebar.toggle() }
     @objc private func toggleSimulation() { viewModel.setSimulating(!viewModel.isSimulating) }
@@ -458,7 +426,9 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     @objc private func quickAdd() { viewModel.openAddComponentPalette() }
     @objc private func checkRules() { viewModel.runRulesCheck() }
     @objc private func showPreview3D() { PCB3DPreviewWindowController.present(viewModel: viewModel) }
-    @objc private func showPCBSync() { PCBSyncSheetController.present(viewModel: viewModel) }
+    @objc private func updateBoard() { viewModel.updateBoardFromCircuit() }
+    @objc private func checkBoard() { viewModel.checkBoard() }
+    @objc private func exportManufacturing() { viewModel.exportForManufacturing() }
     @objc private func undoOrRedo(_ group: NSToolbarItemGroup) {
         if group.selectedIndex == 0 { viewModel.undo() } else { viewModel.redo() }
     }
@@ -552,7 +522,7 @@ final class ToolRailView: NSView {
             case .select: button.toolTip = "Select (V)"
             case .wire: button.toolTip = "Wire Only (W)"
             case .pan: button.toolTip = "Pan (H)"
-            case .probe: button.toolTip = "Probe (P): click for V or I, drag for V(A)−V(B), ⌥-click a part for power"
+            case .probe: button.toolTip = "Probe (P): opens the multimeter. Click for V or I, drag for V(A)−V(B), ⌥-click a part for power"
             }
         }
     }

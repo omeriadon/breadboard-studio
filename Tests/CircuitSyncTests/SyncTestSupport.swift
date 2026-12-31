@@ -45,11 +45,14 @@ final class Peer {
     var document: CircuitDocument
     var events: [SyncSessionEvent] = []
     var applied = 0
+    var lastGood: CircuitDocument?
+    var gaveUp: Bool { lastGood != nil }
 
     init(
         _ n: Int, on network: MockSyncNetwork, document: CircuitDocument = Fixture.document(),
         token: Data = accountToken, persisted: DocumentSyncState? = nil, transport: MockTransport? = nil,
-        debounce: TimeInterval = 0.02
+        debounce: TimeInterval = 0.02, device: UUID? = nil, removed: (any RemovedDeviceStore)? = nil,
+        states: (any SyncStateStore)? = nil
     ) {
         var configuration = SyncSessionConfiguration()
         configuration.usesTimers = false
@@ -66,6 +69,7 @@ final class Peer {
             document: document, transport: self.transport,
             identity: StaticAccountTokenProvider(token: token),
             peerID: fixedID(5000 + n), deviceName: "Device \(n)", persistedState: persisted,
+            deviceID: device ?? fixedID(7000 + n), removedDevices: removed, stateStore: states,
             configuration: configuration, now: { [unowned network] in network.time })
         session.onRemoteDocumentApplied = { [unowned self] document in
             self.document = document
@@ -74,7 +78,9 @@ final class Peer {
             self.session.localDocumentDidChange(document)
         }
         session.onSyncEvent = { [unowned self] in self.events.append($0) }
+        session.onUnrecoverableError = { [unowned self] in self.lastGood = $0 }
         network.attach(session)
+        network.keep(self)
         session.start()
     }
 
@@ -93,6 +99,19 @@ final class Peer {
     func x(_ n: Int) -> Int? { document.component(id: fixedID(n))?.position.x }
 
     var joined: Int { session.peers.count }
+}
+
+@MainActor
+final class MemorySyncStateStore: SyncStateStore {
+    private var saved: [UUID: (document: CircuitDocument, state: DocumentSyncState)] = [:]
+
+    func state(for document: CircuitDocument) -> DocumentSyncState? {
+        document.id.flatMap { saved[$0] }.flatMap { $0.document == document ? $0.state : nil }
+    }
+
+    func save(_ state: DocumentSyncState, for document: CircuitDocument) {
+        if let id = document.id { saved[id] = (document, state) }
+    }
 }
 
 @MainActor

@@ -29,7 +29,7 @@ public enum VoltageLegend {
     /// Draws into `rect` of a flipped view, in view coordinates.
     @MainActor
     static func draw(range: ClosedRange<Double>, in rect: CGRect, theme: CanvasTheme, ctx: CGContext) {
-        let background = CGPath(roundedRect: rect, cornerWidth: 9, cornerHeight: 9, transform: nil)
+        let background = CGPath(roundedRect: rect, cornerWidth: 6, cornerHeight: 6, transform: nil)
         ctx.saveGState()
         ctx.addPath(background)
         ctx.setFillColor(theme.isDark
@@ -38,9 +38,9 @@ public enum VoltageLegend {
         ctx.fillPath()
 
         let bar = CGRect(x: rect.minX + 12, y: rect.minY + 9, width: rect.width - 24, height: 9)
-        ctx.addPath(CGPath(roundedRect: bar, cornerWidth: 4.5, cornerHeight: 4.5, transform: nil))
+        ctx.addPath(CGPath(roundedRect: bar, cornerWidth: 2, cornerHeight: 2, transform: nil))
         ctx.clip()
-        // Sampled from the same ramp the parts and wires use, steps and all.
+        // Sampled from the same scale the parts and wires use.
         let slices = 96
         let span = range.upperBound - range.lowerBound
         let sliceWidth = bar.width / CGFloat(slices)
@@ -49,9 +49,13 @@ public enum VoltageLegend {
             ctx.setFillColor(theme.voltageColor(for: voltage))
             ctx.fill(CGRect(x: bar.minX + CGFloat(slice) * sliceWidth, y: bar.minY, width: sliceWidth + 0.5, height: bar.height))
         }
+        // The ground band is narrower than a slice, so it gets its own visible width.
+        let ground = bar.minX + bar.width * CGFloat(-range.lowerBound / span)
+        ctx.setFillColor(theme.voltageColor(for: 0))
+        ctx.fill(CGRect(x: min(max(ground - 3, bar.minX), bar.maxX - 6), y: bar.minY, width: 6, height: bar.height))
         ctx.restoreGState()
 
-        let font = ComponentRenderer.cachedMonospacedDigitFont(size: 9.5, weight: .semibold)
+        let font = ComponentRenderer.cachedMonospacedFont(size: 9.5, weight: .semibold)
         let y = bar.maxY + 12
         let low = text(range.lowerBound), high = text(range.upperBound)
         ComponentRenderer.drawText(low, at: CGPoint(x: bar.minX + 14, y: y), font: font, color: theme.textSecondary, in: ctx)
@@ -60,7 +64,7 @@ public enum VoltageLegend {
         let zero = bar.minX + bar.width * CGFloat(-range.lowerBound / span)
         ctx.saveGState()
         ctx.setFillColor(theme.textPrimary)
-        ctx.fill(CGRect(x: min(max(zero, bar.minX), bar.maxX - 1), y: bar.minY - 2, width: 1, height: bar.height + 4))
+        ctx.fill(CGRect(x: min(max(zero, bar.minX), bar.maxX - 1), y: bar.maxY, width: 1, height: 3))
         ctx.restoreGState()
         if zero > bar.minX + 42, zero < bar.maxX - 42 {
             ComponentRenderer.drawText("0V", at: CGPoint(x: zero, y: y), font: font, color: theme.textPrimary, in: ctx)

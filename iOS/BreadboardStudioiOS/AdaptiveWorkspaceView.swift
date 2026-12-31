@@ -211,7 +211,10 @@ struct AdaptiveWorkspaceView: View {
                 onJoined(session)
             }
         }) {
-            LiveSyncSheet(sync: model.sync) { session in
+            LiveSyncSheet(
+                sync: model.sync,
+                isOn: Binding(get: { model.isSharing }, set: { model.setSharing($0) })
+            ) { session in
                 joined = session
                 showsSync = false
             }
@@ -449,22 +452,21 @@ private struct SyncBadge: View {
             sync.refresh()
             action()
         } label: {
-            HStack(spacing: 4) {
-                if !sync.peers.isEmpty { Circle().fill(.green).frame(width: 8, height: 8) }
-                Image(systemName: sync.errorMessage != nil ? "exclamationmark.triangle"
-                      : sync.isRunning ? "antenna.radiowaves.left.and.right"
-                      : "antenna.radiowaves.left.and.right.slash")
-                if !sync.peers.isEmpty { Text("\(sync.peers.count)").monospacedDigit() }
-            }
-            .foregroundStyle(sync.peers.isEmpty ? Color.secondary : Color.green)
-            .frame(minWidth: 40, minHeight: 40)
+            Image(systemName: sync.errorMessage != nil ? "exclamationmark.triangle"
+                  : sync.isRunning ? "antenna.radiowaves.left.and.right"
+                  : "antenna.radiowaves.left.and.right.slash")
+                .foregroundStyle(sync.isActive ? Color.white : Color.secondary)
+                .frame(width: 40, height: 40)
+                .background(sync.isActive ? Color.accentColor : .clear, in: Capsule())
         }
-        .accessibilityLabel(sync.summary)
+        .accessibilityLabel("Live Share")
+        .accessibilityAddTraits(sync.isActive ? .isSelected : [])
     }
 }
 
 private struct LiveSyncSheet: View {
     @ObservedObject var sync: LiveSyncController
+    @Binding var isOn: Bool
     let onJoined: (DocumentSyncSession) -> Void
     @StateObject private var join = NearbyJoinModel()
     @Environment(\.dismiss) private var dismiss
@@ -473,24 +475,46 @@ private struct LiveSyncSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Text(sync.summary)
-                    ForEach(sync.peers, id: \.self) { Label($0, systemImage: "desktopcomputer") }
+                    Toggle("Live Share", isOn: $isOn)
                     if let error = sync.errorMessage { Text(error).foregroundStyle(.red) }
                 }
-                NearbyJoinSections(model: join, connected: sync.connectedPeerIDs)
-                Section("Activity") {
-                    if let roundTrip = sync.roundTrip {
-                        LabeledContent("Round trip", value: "\(Int(roundTrip * 1000)) ms")
+                if !sync.requests.isEmpty {
+                    Section("Wants to Join") {
+                        ForEach(sync.requests) { request in
+                            HStack(spacing: 16) {
+                                Text(request.name)
+                                Spacer(minLength: 0)
+                                Button("Decline") { sync.answer(request.id, allow: false) }
+                                Button("Allow") { sync.answer(request.id, allow: true) }
+                            }
+                            .buttonStyle(.borderless)
+                        }
                     }
-                    if let lastReceived = sync.lastReceived {
-                        LabeledContent("Last change received") { Text(lastReceived, style: .time) }
+                }
+                if !sync.devices.isEmpty {
+                    Section("Devices") {
+                        ForEach(sync.devices) { device in
+                            HStack {
+                                Text(device.name)
+                                Spacer(minLength: 0)
+                                Button("Remove \(device.name)", systemImage: "xmark.circle.fill") {
+                                    sync.remove(device.id)
+                                }
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(.secondary)
+                                .buttonStyle(.borderless)
+                            }
+                            .swipeActions {
+                                Button("Remove", role: .destructive) { sync.remove(device.id) }
+                            }
+                        }
                     }
-                    LabeledContent(
-                        "Changes sent / received",
-                        value: "\(sync.diagnostics.deltasSent) / \(sync.diagnostics.deltasReceived)")
+                }
+                if isOn {
+                    NearbyJoinSections(model: join, connected: sync.connectedDeviceIDs)
                 }
             }
-            .navigationTitle("Live LAN Sync")
+            .navigationTitle("Live Share")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -499,6 +523,9 @@ private struct LiveSyncSheet: View {
         .onAppear {
             join.onJoined = onJoined
             join.start()
+        }
+        .onChange(of: isOn) { _, on in
+            if on { join.start() } else { join.stop() }
         }
         .onDisappear { join.stop() }
     }

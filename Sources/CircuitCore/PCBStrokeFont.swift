@@ -46,7 +46,7 @@ enum PCBStrokeFont {
     ]
 
     /// Strokes for `text` with the baseline at zero and Y upward, in millimetres.
-    static func strokes(_ text: String, heightMM: Double) -> [[(x: Double, y: Double)]] {
+    static func strokes(_ text: String, heightMM: Double, advanceMM: Double) -> [[(x: Double, y: Double)]] {
         let unit = heightMM / 4
         var result: [[(x: Double, y: Double)]] = []
         for (index, character) in text.uppercased().enumerated() where character != " " {
@@ -57,7 +57,8 @@ enum PCBStrokeFont {
                     guard parts.count == 2 else {
                         return nil
                     }
-                    return ((Double(index) * 3 + parts[0]) * unit, parts[1] * unit)
+                    // Glyphs are two units wide, centred in their character cell.
+                    return (Double(index) * advanceMM + (advanceMM - 2 * unit) / 2 + parts[0] * unit, parts[1] * unit)
                 })
             }
         }

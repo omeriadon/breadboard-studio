@@ -15,7 +15,7 @@ import Testing
 
     @Test func peersAuthenticateAndReportState() {
         let (_, mac, pad) = connectedPair()
-        #expect(mac.session.state == .connected(peers: [SyncPeerInfo(id: fixedID(5002), deviceName: "Device 2")]))
+        #expect(mac.session.state == .connected(peers: [SyncPeerInfo(id: fixedID(5002), deviceName: "Device 2", deviceID: fixedID(7002))]))
         #expect(pad.events.contains { if case .peerJoined = $0 { true } else { false } })
     }
 

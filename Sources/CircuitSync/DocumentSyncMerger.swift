@@ -233,15 +233,17 @@ public struct DocumentSyncMerger: Sendable {
         )
 
         // A wire drawn on one device to something another device deleted would dangle. Hide
-        // it rather than delete it, so it returns if the target is restored.
-        func isDeleted(_ endpoint: PinEndpoint) -> Bool {
+        // it rather than delete it, so it returns if the target is restored. This asks only
+        // whether the target exists, so devices that forgot the deletion at different times
+        // still show the same wires.
+        func isMissing(_ endpoint: PinEndpoint) -> Bool {
             switch endpoint {
-            case .componentPin(let id, _): state.record(for: SyncKey(.components, id))?.isDeleted == true
-            case .breadboardHole(let id, _): state.record(for: SyncKey(.breadboards, id))?.isDeleted == true
+            case .componentPin(let id, _): state.record(for: SyncKey(.components, id))?.value == nil
+            case .breadboardHole(let id, _): state.record(for: SyncKey(.breadboards, id))?.value == nil
             case .gridJunction: false
             }
         }
-        result.wires.removeAll { isDeleted($0.start) || isDeleted($0.end) }
+        result.wires.removeAll { isMissing($0.start) || isMissing($0.end) }
         result.pruneWireBuses()
         return result
     }

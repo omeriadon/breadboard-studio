@@ -169,6 +169,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
         let joined = pendingJoin?.documentID == breadboardDoc.circuit.id ? pendingJoin : nil
         if joined != nil { pendingJoin = nil }
+        // A join for some other circuit must not stay connected behind this one.
+        pendingJoin?.stop()
+        pendingJoin = nil
         let model = EditorModel(file: breadboardDoc, joined: joined)
         let chrome = WorkspaceChromeController()
         model.sync.presenter = { [weak self] in
@@ -316,14 +319,18 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
                 : "antenna.radiowaves.left.and.right.slash"
         let syncItem = UIBarButtonItem(
             image: UIImage(systemName: syncSymbol),
-            primaryAction: UIAction(title: "Live LAN Sync") { [weak chrome] _ in
+            primaryAction: UIAction(title: "Live Share") { [weak chrome] _ in
                 chrome?.onShowSync?()
             }
         )
-        syncItem.tintColor = model.sync.errorMessage != nil
-            ? .systemOrange
-            : (model.sync.peers.isEmpty ? nil : .systemGreen)
-        syncItem.accessibilityLabel = model.sync.summary
+        if model.sync.errorMessage != nil {
+            syncItem.tintColor = .systemOrange
+        } else if model.sync.isActive {
+            if #available(iOS 26.0, *) { syncItem.style = .prominent }
+            syncItem.tintColor = activeTint
+        }
+        syncItem.accessibilityLabel = "Live Share"
+        syncItem.isSelected = model.sync.isActive
 
         let zoomItem = UIBarButtonItem(
             image: UIImage(systemName: "arrow.up.left.and.down.right.magnifyingglass"),
@@ -468,11 +475,11 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
     private func joinNetworkItem() -> UIBarButtonItem {
         let item = UIBarButtonItem(
-            title: "Join Network",
+            title: "Join a Circuit",
             image: nil,
-            primaryAction: UIAction(title: "Join Network") { [weak self] _ in self?.presentJoinNetwork() }
+            primaryAction: UIAction(title: "Join a Circuit") { [weak self] _ in self?.presentJoinNetwork() }
         )
-        item.accessibilityLabel = "Join Network"
+        item.accessibilityLabel = "Join a Circuit"
         return item
     }
 

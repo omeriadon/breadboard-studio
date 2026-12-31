@@ -14,7 +14,11 @@ struct MCPBridgeError: LocalizedError {
 struct MCPBridgeRouter {
     /// Looked up on every use, so requests follow whichever document tab is in front.
     private let activeViewModel: () -> StudioViewModel
-    var viewModel: StudioViewModel { activeViewModel() }
+    var viewModel: StudioViewModel { target ?? activeViewModel() }
+    /// The open document with this `bridgeID`, for requests that name one.
+    var documentViewModel: (String) -> StudioViewModel? = { _ in nil }
+    /// Set for the length of a request that names its document.
+    private var target: StudioViewModel?
     /// Called after a change, so the app can put a window on screen behind the others.
     var didChange: () -> Void = {}
 
@@ -29,10 +33,23 @@ struct MCPBridgeRouter {
     private typealias Params = [String: JSONValue]
     private var document: CircuitDocument { viewModel.document }
 
-    func call(_ method: String, _ params: [String: JSONValue]) throws -> JSONValue {
-        let target = viewModel
-        target.isApplyingBridgeEdit = true
-        defer { target.isApplyingBridgeEdit = false }
+    /// - Parameter document: a `bridgeID`, for a caller bound to one document.
+    func call(_ method: String, _ params: [String: JSONValue], document: String? = nil) throws -> JSONValue {
+        var router = self
+        if let document {
+            let front = activeViewModel()
+            guard let named = front.bridgeID == document ? front : documentViewModel(document) else {
+                throw MCPBridgeError("The circuit this request was made for has been closed")
+            }
+            router.target = named
+        }
+        return try router.perform(method, params)
+    }
+
+    private func perform(_ method: String, _ params: [String: JSONValue]) throws -> JSONValue {
+        let edited = viewModel
+        edited.isApplyingBridgeEdit = true
+        defer { edited.isApplyingBridgeEdit = false }
         switch method {
         case "get_circuit_state": return state()
         case "get_circuit_screenshot": return try screenshot()
