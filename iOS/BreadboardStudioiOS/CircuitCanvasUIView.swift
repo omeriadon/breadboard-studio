@@ -10,7 +10,14 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     private let model: EditorModel
     private var zoom: CGFloat = 1
     private var offset = CGPoint.zero
-    private var hasFitted = false
+    /// Keeps the whole circuit in view until the person moves the canvas or edits on it.
+    private var followsContent = true
+    private var fitted: (area: CGRect, content: CGRect?)?
+    private var wasLandscape: Bool?
+    /// The part of the window no chrome covers, in window coordinates.
+    var visibleFrame: CGRect = .zero {
+        didSet { if oldValue != visibleFrame { fitIfFollowing() } }
+    }
     private var displayLink: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
 
@@ -62,6 +69,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     /// Redraws, and runs the display link only while something is moving.
     func refresh() {
+        fitIfFollowing()
         setNeedsDisplay()
         let wanted = model.needsFrames && window != nil
         if wanted, displayLink == nil {
@@ -90,22 +98,49 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if !hasFitted, bounds.width > 0 {
-            hasFitted = true
-            zoomToFit()
-        }
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        // Turning the device can leave the circuit off screen, so it is framed again.
+        let isLandscape = bounds.width > bounds.height
+        if let wasLandscape, wasLandscape != isLandscape { followsContent = true }
+        wasLandscape = isLandscape
+        fitIfFollowing()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        fitIfFollowing()
     }
 
     func zoomToFit() {
-        guard let content = CircuitScene.contentBounds(of: model.document) else {
-            zoom = 1
-            offset = CGPoint(x: bounds.midX, y: bounds.midY)
-            setNeedsDisplay()
-            return
+        followsContent = true
+        fitted = nil
+        fitIfFollowing()
+    }
+
+    /// The clear area, less the tool rail and the playback pill that float inside it.
+    private var fitArea: CGRect {
+        var area = bounds.inset(by: safeAreaInsets)
+        if window != nil, !visibleFrame.isEmpty {
+            let clear = convert(visibleFrame, from: nil).intersection(bounds)
+            if !clear.isEmpty { area = clear }
         }
-        let area = bounds.insetBy(dx: 24, dy: 72)
-        zoom = max(0.15, min(2, min(area.width / max(content.width, 1), area.height / max(content.height, 1))))
-        offset = CGPoint(x: bounds.midX - content.midX * zoom, y: bounds.midY - content.midY * zoom)
+        return area.inset(by: UIEdgeInsets(top: 12, left: model.canEdit ? 72 : 16, bottom: 72, right: 16))
+    }
+
+    private func fitIfFollowing() {
+        guard followsContent, bounds.width > 0, bounds.height > 0 else { return }
+        let area = fitArea
+        let content = CircuitScene.contentBounds(of: model.document)
+        guard area.width > 0, area.height > 0 else { return }
+        if let fitted, fitted.area == area, fitted.content == content { return }
+        fitted = (area, content)
+        if let content {
+            zoom = max(0.15, min(2, min(area.width / max(content.width, 1), area.height / max(content.height, 1))))
+            offset = CGPoint(x: area.midX - content.midX * zoom, y: area.midY - content.midY * zoom)
+        } else {
+            zoom = 1
+            offset = CGPoint(x: area.midX, y: area.midY)
+        }
         setNeedsDisplay()
     }
 
@@ -207,6 +242,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         let location = gesture.location(in: self)
         let point = world(location)
         let target = hit(location)
+        // An edit made here shouldn't move the view under the finger.
+        if model.canEdit { followsContent = false }
 
         if model.canEdit, let placement = model.placement {
             model.place(placement, at: GridPoint.fromCanvasPoint(point))
@@ -256,6 +293,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         let translation = gesture.translation(in: self)
         switch gesture.state {
         case .began:
+            followsContent = false
             drag = beginDrag(from: touchStart, isScroll: gesture.numberOfTouches == 0)
             fallthrough
         case .changed:
@@ -373,6 +411,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     }
 
     @objc private func twoFingerPanned(_ gesture: UIPanGestureRecognizer) {
+        followsContent = false
         let translation = gesture.translation(in: self)
         offset.x += translation.x
         offset.y += translation.y
@@ -381,6 +420,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     }
 
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
+        followsContent = false
         let anchor = gesture.location(in: self)
         let fixed = world(anchor)
         zoom = max(0.15, min(6, zoom * gesture.scale))
@@ -413,6 +453,9 @@ private final class DisplayLinkProxy: NSObject {
 @MainActor
 final class CanvasHandle {
     weak var view: CircuitCanvasUIView?
+    var visibleFrame: CGRect = .zero {
+        didSet { view?.visibleFrame = visibleFrame }
+    }
 }
 
 struct CircuitCanvasView: UIViewRepresentable {
@@ -422,6 +465,7 @@ struct CircuitCanvasView: UIViewRepresentable {
     func makeUIView(context: Context) -> CircuitCanvasUIView {
         let view = CircuitCanvasUIView(model: model)
         handle.view = view
+        view.visibleFrame = handle.visibleFrame
         model.onChange = { [weak view] in view?.refresh() }
         return view
     }

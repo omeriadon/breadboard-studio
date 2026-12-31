@@ -1,6 +1,7 @@
 import CircuitCore
 import CircuitSync
 import Combine
+import LinkPresentation
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -62,8 +63,27 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        edgesForExtendedLayout = .all
+        extendedLayoutIncludesOpaqueBars = true
         observeThemePreference()
         navigationItem.rightBarButtonItem = joinNetworkItem()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        makeNavigationBarTransparent()
+    }
+
+    /// Leaves only the floating bar buttons over the canvas.
+    private func makeNavigationBarTransparent() {
+        guard let bar = navigationController?.navigationBar else { return }
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        appearance.backgroundColor = .clear
+        appearance.shadowColor = .clear
+        bar.standardAppearance = appearance
+        bar.compactAppearance = appearance
+        bar.scrollEdgeAppearance = appearance
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -202,7 +222,17 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         guard let fileURL = document?.fileURL else { return }
 
         let properties = navigationItem.documentProperties ?? UIDocumentProperties(url: fileURL)
-        properties.wantsIconRepresentation = true
+        // An icon makes Quick Look render the file's raw JSON over the navigation bar.
+        properties.wantsIconRepresentation = false
+        // The title menu's header would otherwise show the same JSON as a thumbnail.
+        let metadata = LPLinkMetadata()
+        metadata.originalURL = fileURL
+        metadata.url = fileURL
+        metadata.title = fileURL.deletingPathExtension().lastPathComponent
+        if let icon = UIImage(systemName: "cpu") {
+            metadata.iconProvider = NSItemProvider(object: icon)
+        }
+        properties.metadata = metadata
         properties.activityViewControllerProvider = {
             UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
         }

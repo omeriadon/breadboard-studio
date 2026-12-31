@@ -24,48 +24,55 @@ struct AdaptiveWorkspaceView: View {
     @State private var mode: WorkspaceMode?
 
     var body: some View {
-        GeometryReader { proxy in
-            let current = WorkspaceEditingPolicy.mode(
-                horizontalSizeClass: sizeClass.map { $0 == .regular ? .regular : .compact },
-                width: proxy.size.width,
-                height: proxy.size.height
-            )
-            let fitsBoth = proxy.size.width >= WorkspaceEditingPolicy.dualSidebarWidth
-            VStack(spacing: 0) {
-                topBar(mode: current)
-                Divider()
-                HStack(spacing: 0) {
-                    if current == .fullEditor, showsLibrary {
-                        ComponentLibraryView(model: model, store: settings.syncedStore)
-                            .frame(width: 240)
-                        Divider()
+        ZStack {
+            // The grid runs edge to edge; the chrome above it stays inside the safe area.
+            CircuitCanvasView(model: model, handle: handle)
+                .ignoresSafeArea()
+            GeometryReader { proxy in
+                let current = WorkspaceEditingPolicy.mode(
+                    horizontalSizeClass: sizeClass.map { $0 == .regular ? .regular : .compact },
+                    width: proxy.size.width,
+                    height: proxy.size.height
+                )
+                let fitsBoth = proxy.size.width >= WorkspaceEditingPolicy.dualSidebarWidth
+                VStack(spacing: 0) {
+                    topBar(mode: current)
+                    HStack(spacing: 0) {
+                        if current == .fullEditor, showsLibrary {
+                            ComponentLibraryView(model: model, store: settings.syncedStore)
+                                .frame(width: 240)
+                                .background(.background)
+                            Divider()
+                        }
+                        canvasControls(mode: current)
+                        if current == .fullEditor, showsInspector {
+                            Divider()
+                            InspectorView(model: model)
+                                .frame(width: 280)
+                                .background(.background)
+                        }
                     }
-                    canvas(mode: current)
-                    if current == .fullEditor, showsInspector {
+                    if current == .fullEditor, model.showsProbe {
                         Divider()
-                        InspectorView(model: model)
-                            .frame(width: 280)
+                        ScopeView(model: model)
+                            .frame(height: 220)
+                            .background(.background)
                     }
                 }
-                if current == .fullEditor, model.showsProbe {
-                    Divider()
+                .onChange(of: current, initial: true) { _, new in
+                    adopt(new, fitsBoth: fitsBoth)
+                }
+                .onChange(of: showsLibrary) { _, shown in
+                    if shown, !fitsBoth { showsInspector = false }
+                }
+                .onChange(of: showsInspector) { _, shown in
+                    if shown, !fitsBoth { showsLibrary = false }
+                }
+                .sheet(isPresented: probeSheet(current)) {
                     ScopeView(model: model)
-                        .frame(height: 220)
+                        .presentationDetents([.height(280), .medium])
+                        .presentationBackgroundInteraction(.enabled)
                 }
-            }
-            .onChange(of: current, initial: true) { _, new in
-                adopt(new, fitsBoth: fitsBoth)
-            }
-            .onChange(of: showsLibrary) { _, shown in
-                if shown, !fitsBoth { showsInspector = false }
-            }
-            .onChange(of: showsInspector) { _, shown in
-                if shown, !fitsBoth { showsLibrary = false }
-            }
-            .sheet(isPresented: probeSheet(current)) {
-                ScopeView(model: model)
-                    .presentationDetents([.height(280), .medium])
-                    .presentationBackgroundInteraction(.enabled)
             }
         }
         // The keyboard must not shrink the window into view-only mid-typing.
@@ -115,7 +122,7 @@ struct AdaptiveWorkspaceView: View {
     }
 
     private func topBar(mode: WorkspaceMode) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 4) {
             if showsNavigationChrome {
                 Button("Circuits", systemImage: "chevron.backward", action: onClose)
             }
@@ -125,7 +132,7 @@ struct AdaptiveWorkspaceView: View {
             if showsNavigationChrome {
                 Text(model.title).font(.headline).lineLimit(1)
             }
-            Spacer(minLength: 0)
+            if showsNavigationChrome { Spacer(minLength: 0) }
             if mode == .fullEditor {
                 Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
                     .disabled(!model.canUndo)
@@ -154,15 +161,20 @@ struct AdaptiveWorkspaceView: View {
                 Toggle("Inspector", systemImage: "sidebar.right", isOn: $showsInspector)
             }
         }
-        .labelStyle(.iconOnly)
+        .labelStyle(BarIconLabelStyle())
         .toggleStyle(.button)
+        .padding(.horizontal, 8)
+        .background(.regularMaterial, in: Capsule())
         .padding(.horizontal, 12)
-        .frame(minHeight: 48)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    private func canvas(mode: WorkspaceMode) -> some View {
-        CircuitCanvasView(model: model, handle: handle)
-            .ignoresSafeArea(edges: mode == .viewOnly ? [.bottom, .horizontal] : [])
+    /// The space the chrome leaves clear, which is where the circuit gets framed.
+    private func canvasControls(mode: WorkspaceMode) -> some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { handle.visibleFrame = $0 }
             .overlay(alignment: .leading) {
                 if mode == .fullEditor { ToolRail(model: model).padding(10) }
             }
@@ -180,6 +192,13 @@ struct AdaptiveWorkspaceView: View {
                 SimulationPill(model: model, showsStop: mode == .fullEditor)
                     .padding(.bottom, 12)
             }
+    }
+}
+
+/// An icon with a full-size touch target.
+private struct BarIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.icon.frame(minWidth: 40, minHeight: 40)
     }
 }
 
@@ -262,12 +281,14 @@ private struct SyncBadge: View {
             action()
         } label: {
             HStack(spacing: 4) {
+                if !sync.peers.isEmpty { Circle().fill(.green).frame(width: 8, height: 8) }
                 Image(systemName: sync.errorMessage != nil ? "exclamationmark.triangle"
                       : sync.isRunning ? "antenna.radiowaves.left.and.right"
                       : "antenna.radiowaves.left.and.right.slash")
                 if !sync.peers.isEmpty { Text("\(sync.peers.count)").monospacedDigit() }
             }
             .foregroundStyle(sync.peers.isEmpty ? Color.secondary : Color.green)
+            .frame(minWidth: 40, minHeight: 40)
         }
         .accessibilityLabel(sync.summary)
     }
