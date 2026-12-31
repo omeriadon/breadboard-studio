@@ -1604,6 +1604,8 @@ public final class StudioViewModel: ObservableObject {
         lastPlacement = nil
         history.clear()
         updateHistoryFlags()
+        // Every incoming circuit opens stopped, whatever the previous one was doing.
+        setSimulating(false, announce: false)
         resetEngine()
         refreshReadings()
         onDocumentReplaced?()
