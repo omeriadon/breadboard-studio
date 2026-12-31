@@ -102,7 +102,7 @@ cat > "$PLIST" <<'PLIST'
     <key>NSAccentColorName</key><string>AccentColor</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Breadboard Studio finds your other devices on the local network to keep open circuits in sync.</string>
+    <string>Breadboard Studio finds your other devices nearby to keep open circuits in sync.</string>
     <key>NSBonjourServices</key>
     <array><string>_breadboard-sync._tcp</string></array>
     <key>CFBundleDocumentTypes</key>
@@ -181,7 +181,7 @@ make_appex() {
 APPEX
     add_sdk_keys "$appex/Contents/Info.plist"
     plutil -lint -s "$appex/Contents/Info.plist"
-    codesign --force --sign - --entitlements "$ROOT/QuickLookExtension/QuickLook.entitlements" "$appex"
+    codesign --force --sign "${SIGN_IDENTITY:--}" --entitlements "$ROOT/QuickLookExtension/QuickLook.entitlements" "$appex"
 }
 make_appex BreadboardQuickLookThumbnail com.apple.quicklook.thumbnail ThumbnailProvider \
     "Breadboard Thumbnails" quicklook-thumbnail
@@ -189,9 +189,22 @@ make_appex BreadboardQuickLookPreview com.apple.quicklook.preview PreviewProvide
     "Breadboard Preview" quicklook-preview "<key>QLIsDataBasedPreview</key><true/>"
 
 # Sign inside out. No --deep when signing: it would strip the extensions' sandbox entitlements.
-codesign --force --sign - "$CONTENTS/MacOS/BreadboardStudioMCP"
-codesign --force --sign - "$CONTENTS/Frameworks/SFGiant.framework"
-codesign --force --sign - "$APP"
+# The default ad hoc signature can't carry iCloud access, so Live Sync then only reaches nearby
+# devices. For Sync Anywhere, set SIGN_IDENTITY, TEAM_ID and PROVISIONING_PROFILE (a macOS
+# profile for com.breadboardstudio.app with CloudKit and the iCloud.com.breadboardstudio.app
+# container).
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+APP_SIGNING=()
+if [[ -n "${PROVISIONING_PROFILE:-}" ]]; then
+    : "${TEAM_ID:?TEAM_ID is required with PROVISIONING_PROFILE}"
+    ENTITLEMENTS="$(mktemp)"
+    sed "s/__TEAM_ID__/$TEAM_ID/g" "$ROOT/scripts/BreadboardStudio.entitlements" > "$ENTITLEMENTS"
+    cp "$PROVISIONING_PROFILE" "$CONTENTS/embedded.provisionprofile"
+    APP_SIGNING=(--entitlements "$ENTITLEMENTS")
+fi
+codesign --force --sign "$SIGN_IDENTITY" "$CONTENTS/MacOS/BreadboardStudioMCP"
+codesign --force --sign "$SIGN_IDENTITY" "$CONTENTS/Frameworks/SFGiant.framework"
+codesign --force --sign "$SIGN_IDENTITY" ${APP_SIGNING[@]+"${APP_SIGNING[@]}"} "$APP"
 codesign --verify --deep --strict "$APP"
 
 # Register the document type, icon and extensions with Launch Services and PlugInKit (no launch).
