@@ -329,6 +329,16 @@ struct LuminareIOSSettingsView: View {
             Divider()
             toggle("Show Values", $settings.showComponentValues, .showValues)
         }
+        SettingsCard("Scale", symbol: "ruler") {
+            if model.canEdit {
+                segmented("This Circuit's Units", Array(LengthUnit.allCases), documentUnit, title: \.symbol)
+                spacingField("This Circuit's Grid Square", documentSpacing)
+                Divider()
+            }
+            segmented("New Circuit Units", Array(LengthUnit.allCases), $settings.defaultLengthUnit,
+                      .defaultLengthUnit, title: \.symbol)
+            spacingField("New Circuit Grid Square", $settings.defaultGridSpacing, .defaultGridSpacing)
+        }
         SettingsCard("Mac Canvas", symbol: "laptopcomputer") {
             toggle("Show Mini-Map", $settings.showMiniMap, .showMiniMap)
             Divider()
@@ -355,6 +365,24 @@ struct LuminareIOSSettingsView: View {
                     thickness: settings.wireThickness
                 )
             }
+        }
+        SettingsCard("Path Finding", symbol: "point.topleft.down.curvedto.point.bottomright.up") {
+            RoutingModePreview(mode: settings.wireRoutingMode, look: wiringLook)
+            segmented("Path Finding", Array(WireRoutingMode.allCases), $settings.wireRoutingMode,
+                      .routingMode, title: \.title)
+        }
+        SettingsCard("How Wires Are Drawn", symbol: "scribble") {
+            CrossingStylePreview(look: wiringLook)
+            segmented("Where Wires Cross", Array(WireCrossingStyle.allCases), $settings.wireCrossingStyle,
+                      .crossingStyle, title: \.title)
+            Divider()
+            CornerStylePreview(look: wiringLook)
+            segmented("Corners", Array(WireCornerStyle.allCases), $settings.wireCornerStyle,
+                      .cornerStyle, title: \.title)
+            Divider()
+            JunctionDotPreview(look: wiringLook)
+            segmented("Join Dots", Array(JunctionDotSize.allCases), $settings.junctionDotSize,
+                      .junctionDots, title: \.title)
         }
         SettingsCard("New Wires", symbol: "pencil.line") {
             settingHeader("Wire Color", .wireColor, value: settings.wireColor.rawValue)
@@ -404,6 +432,16 @@ struct LuminareIOSSettingsView: View {
             // Matches `EditorModel.stepDuration`: 60 steps a second, each scaled by the speed.
             caption("Time step: \((max(0.05, min(10, settings.defaultSimulationSpeed)) / 60 * 1000).formatted(.number.precision(.fractionLength(0...1)))) ms of circuit time, 60 times a second.")
         }
+        SettingsCard("Current", symbol: "arrow.forward.circle") {
+            CurrentSpeedPreview(
+                speed: settings.currentFlowSpeed,
+                direction: settings.currentDirection,
+                showsDots: settings.showCurrentFlow,
+                look: wiringLook
+            )
+            segmented("Dots Travel", Array(CurrentDirection.allCases), $settings.currentDirection,
+                      .currentDirection, title: { $0 == .electron ? "Electrons" : "Conventional" })
+        }
         SettingsCard("Overlays", symbol: "bolt") {
             toggle("Show Voltage Heat-Map", $settings.showVoltageColors, .showVoltageColors)
             Divider()
@@ -415,6 +453,74 @@ struct LuminareIOSSettingsView: View {
     }
 
     // MARK: - Controls
+
+    private var wiringLook: WiringPreviewLook {
+        WiringPreviewLook(
+            theme: canvasTheme(settings.themePreset),
+            appearance: settings.wireAppearance,
+            wireWidth: settings.wireThickness,
+            wireColor: settings.wireColor,
+            cornerRadius: 12
+        )
+    }
+
+    private func segmented<Value: Hashable>(
+        _ title: String,
+        _ values: [Value],
+        _ selection: Binding<Value>,
+        _ setting: SyncedSetting? = nil,
+        title name: @escaping (Value) -> String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let setting {
+                settingHeader(title, setting)
+            } else {
+                Text(title)
+            }
+            GlassSegmented(
+                label: title,
+                segments: values.map { .init(value: $0, title: name($0)) },
+                selection: selection
+            )
+        }
+    }
+
+    private func spacingField(_ title: String, _ value: Binding<Double>, _ setting: SyncedSetting? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+            Spacer(minLength: 0)
+            if let setting {
+                badge(title, setting)
+            }
+            TextField(title, value: value, format: .number.precision(.fractionLength(0...3)))
+                .multilineTextAlignment(.trailing)
+                .keyboardType(.decimalPad)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 90)
+            Text("mm")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var documentUnit: Binding<LengthUnit> {
+        Binding(get: { model.document.resolvedUnits.unit }) { unit in
+            var updated = model.document
+            var units = updated.resolvedUnits
+            units.unit = unit
+            updated.resolvedUnits = units
+            model.apply(updated)
+        }
+    }
+
+    private var documentSpacing: Binding<Double> {
+        Binding(get: { model.document.resolvedUnits.millimetresPerSquare }) { millimetres in
+            var updated = model.document
+            var units = updated.resolvedUnits
+            units.millimetresPerSquare = DocumentUnits.sanitised(millimetres)
+            updated.resolvedUnits = units
+            model.apply(updated)
+        }
+    }
 
     private func visualCard(
         _ title: String,
@@ -649,7 +755,50 @@ private extension SyncedSetting {
         case .showVoltageColors: "Voltage Heat-Map"
         case .showCurrentFlow: "Current Flow Animation"
         case .currentFlowSpeed: "Current Flow Speed"
-        default: rawValue
+        case .snapToGrid: "Snap to Grid"
+        case .autoWire: "Wire on Node Click"
+        case .routingMode: "Path Finding"
+        case .crossingStyle: "Where Wires Cross"
+        case .cornerStyle: "Wire Corners"
+        case .junctionDots: "Join Dots"
+        case .currentDirection: "Current Direction"
+        case .defaultLengthUnit: "Default Units"
+        case .defaultGridSpacing: "Default Grid Square"
+        case .exportScale: "Export Size"
+        case .exportGrid: "Export Grid"
+        case .exportSimulation: "Export Readings"
+        case .bomFormat: "Parts List Format"
+        case .mouseWheelZooms: "Mouse Wheel Zooms"
+        case .boxSelection: "Box Selection"
+        case .hapticFeedback: "Haptic Feedback"
+        case .wireToolStaysActive: "Wire Tool Stays Active"
+        case .confirmBreadboardDelete: "Confirm Board Deletion"
+        case .showToasts: "Show Messages"
+        case .zoomToFitOnLoad: "Zoom to Fit on Open"
+        case .showTooltips: "Hover Tooltips"
+        case .highlightNet: "Highlight Connected Net"
+        case .zoomSensitivity: "Zoom Sensitivity"
+        case .invertScrollZoom: "Invert Scroll Zoom"
+        case .launchBehavior: "On Launch"
+        case .newDocumentKind: "New Circuit Kind"
+        case .newBoardKind: "New Board Size"
+        case .autosave: "Autosave"
+        case .autosaveInterval: "Autosave Interval"
+        case .undoDepth: "Undo Steps"
+        case .toastDuration: "Message Duration"
+        case .simulationAccuracy: "Simulation Accuracy"
+        case .integrationMethod: "Integration Method"
+        case .ambientTemperature: "Ambient Temperature"
+        case .pauseInBackground: "Pause in Background"
+        case .problemLevel: "Problems Shown"
+        case .scopeSamples: "Scope Samples"
+        case .pcbTrackWidth: "Track Width"
+        case .pcbClearance: "Clearance"
+        case .pcbViaDiameter: "Via Diameter"
+        case .pcbViaDrill: "Via Drill"
+        case .exportAppearance: "Export Appearance"
+        case .revealExports: "Show Exports in Finder"
+        case .favoriteComponentIDs: "Favorite Parts"
         }
     }
 }
