@@ -245,7 +245,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         let document = shown
         let point = world(viewPoint)
         func test(_ reach: CGFloat) -> CircuitHit? {
-            CircuitScene.hitTest(point, in: document, tolerance: reach / zoom)
+            // The appearance in use, so a tap follows corners and crossing hops as they are drawn.
+            CircuitScene.hitTest(point, in: document, tolerance: reach / zoom, appearance: model.settings.wireAppearance)
         }
         let exact = test(5)
         if let exact, !exact.isBoard { return exact }
