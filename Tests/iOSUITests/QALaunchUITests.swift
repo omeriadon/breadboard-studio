@@ -34,7 +34,7 @@ final class QALaunchUITests: QAAppTestCase {
     }
 
     func testStarterTemplatesCanBeCancelled() {
-        tap("Starter Templates")
+        tapOnLaunchScreen("Starter Templates", expecting: "Cancel")
         tap("Cancel")
         require("New Circuit")
     }

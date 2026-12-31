@@ -50,6 +50,8 @@ class QAAppTestCase: XCTestCase {
         let titles = NSPredicate(format: "label IN %@", ["Join Network", "Join a Circuit"])
         requireJoin()
         let matches = app.buttons.matching(titles)
+        // The file browser under the launch screen loads late and brings its own Join button.
+        _ = button("Cancel").waitForExistence(timeout: 10)
         for index in 0..<matches.count {
             let candidate = matches.element(boundBy: index)
             guard candidate.exists, candidate.isHittable else {
@@ -72,19 +74,22 @@ class QAAppTestCase: XCTestCase {
         return false
     }
 
-    func openNewCircuit() {
-        tap("New Circuit")
-        let editor = button("Zoom to Fit")
-        if !editor.waitForExistence(timeout: 30), button("New Circuit").isHittable {
-            // A slow hosted simulator can drop the first tap on the launch screen.
-            print("New Circuit tap ignored, tapping again")
-            button("New Circuit").tap()
+    /// A slow hosted simulator can drop the first tap on the launch screen, so it is repeated once.
+    func tapOnLaunchScreen(_ title: String, expecting next: String) {
+        tap(title)
+        if !button(next).waitForExistence(timeout: 30), button(title).isHittable {
+            print("\(title) tap ignored, tapping again")
+            button(title).tap()
         }
-        require("Zoom to Fit", timeout: 60)
+        require(next, timeout: 60)
+    }
+
+    func openNewCircuit() {
+        tapOnLaunchScreen("New Circuit", expecting: "Zoom to Fit")
     }
 
     func openTemplate() {
-        tap("Starter Templates")
+        tapOnLaunchScreen("Starter Templates", expecting: "Cancel")
         // Matched by name, because the category chips are also buttons in a scroll view.
         let template = NSPredicate(format: "label BEGINSWITH %@", "Breadboard LED & Switch")
         let cell = app.buttons.matching(template).firstMatch
