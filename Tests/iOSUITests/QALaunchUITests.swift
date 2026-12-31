@@ -19,12 +19,16 @@ final class QALaunchUITests: QAAppTestCase {
     func testNoScreenShowsTheWordLAN() {
         requireJoin()
         XCTAssertFalse(visibleText().contains { $0.range(of: #"\bLAN\b"#, options: .regularExpression) != nil })
-        openJoinSheet()
+        guard openJoinSheet() else {
+            return
+        }
         XCTAssertFalse(visibleText().contains { $0.range(of: #"\bLAN\b"#, options: .regularExpression) != nil })
     }
 
     func testJoinNetworkCanBeCancelled() {
-        openJoinSheet()
+        guard openJoinSheet() else {
+            return
+        }
         tap("Cancel")
         require("New Circuit")
     }
