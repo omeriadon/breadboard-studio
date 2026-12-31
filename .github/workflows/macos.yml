@@ -38,6 +38,18 @@ jobs:
 
       - name: Test
         run: swift test --skip-build
+        env:
+          # RenderSnapshotTests draw into this folder.
+          RENDER_DIR: ${{ github.workspace }}/renders
+
+      - name: Keep the renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renders
+          path: renders
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Build and bundle the release app
         run: ./scripts/bundle-app.sh
