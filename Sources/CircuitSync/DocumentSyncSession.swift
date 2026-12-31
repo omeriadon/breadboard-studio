@@ -3,12 +3,16 @@ import CryptoKit
 import Foundation
 
 public struct SyncPeerInfo: Hashable, Sendable, Identifiable {
+    /// Identifies one session; a new one after every relaunch.
     public var id: UUID
     public var deviceName: String
+    /// Identifies the installation, and stays the same across sessions and relaunches.
+    public var deviceID: UUID
 
-    public init(id: UUID, deviceName: String) {
+    public init(id: UUID, deviceName: String, deviceID: UUID? = nil) {
         self.id = id
         self.deviceName = deviceName
+        self.deviceID = deviceID ?? id
     }
 }
 
@@ -19,6 +23,7 @@ public struct JoinRequestInfo: Hashable, Sendable, Identifiable {
     /// Chosen by the requesting device; it is not verified.
     public var peerName: String
     public var documentTitle: String
+    public var deviceID: UUID
 }
 
 /// Where this session's own request to join another device stands.
@@ -98,7 +103,11 @@ public final class DocumentSyncSession {
     public let peerID: UUID
     /// Changes only when this session joins another device's document.
     public private(set) var documentID: UUID?
-    public let deviceName: String
+    /// Sent to devices that connect from now on.
+    public var deviceName: String {
+        didSet { if deviceName != oldValue { refreshAdvertisement() } }
+    }
+    public let deviceID: UUID
     public var configuration: SyncSessionConfiguration
 
     public private(set) var state: SyncSessionState = .stopped {
@@ -110,6 +119,9 @@ public final class DocumentSyncSession {
 
     public var onRemoteDocumentApplied: ((CircuitDocument) -> Void)?
     public var onSyncEvent: ((SyncSessionEvent) -> Void)?
+    /// The devices could not be brought to the same circuit, and sharing has stopped. Carries
+    /// the last version they all agreed on.
+    public var onUnrecoverableError: ((_ lastGood: CircuitDocument) -> Void)?
     public var onStateChange: ((SyncSessionState) -> Void)?
 
     /// Whether other people on the network may ask to edit this document. Requests also need
@@ -137,8 +149,14 @@ public final class DocumentSyncSession {
     public var document: CircuitDocument { merger.document }
     public var syncState: DocumentSyncState { merger.state }
     public var stateDigest: Data { merger.state.digest() }
+    /// One entry per connected device, however many connections it has.
     public var peers: [SyncPeerInfo] {
-        links.values.compactMap { $0.isReady ? $0.info : nil }.sorted { $0.id.uuidString < $1.id.uuidString }
+        var byDevice: [UUID: SyncPeerInfo] = [:]
+        for link in links.values.filter(\.isReady).sorted(by: { $0.lastReceived > $1.lastReceived }) {
+            guard let info = link.info, info.deviceID != deviceID, byDevice[info.deviceID] == nil else { continue }
+            byDevice[info.deviceID] = info
+        }
+        return byDevice.values.sorted { $0.deviceID.uuidString < $1.deviceID.uuidString }
     }
 
     private struct Link {
@@ -152,7 +170,10 @@ public final class DocumentSyncSession {
         /// Guest side: the document being joined, until the handshake confirms the key.
         var joiningDocumentID: UUID?
         var peerID: UUID?
+        var deviceID: UUID?
         var deviceName = ""
+        /// The digests at the last mismatching heartbeat, and how long both have stood still.
+        var stuck: (mine: Data, theirs: Data, count: Int)?
         var key: SymmetricKey?
         /// The peer has proven it holds the account token.
         var verified: Bool { key != nil }
@@ -176,7 +197,10 @@ public final class DocumentSyncSession {
         /// Set from the moment a resync is requested until the full state arrives.
         var resync: (reason: SyncResyncReason, sentAt: TimeInterval)?
 
-        var info: SyncPeerInfo? { peerID.map { SyncPeerInfo(id: $0, deviceName: deviceName) } }
+        var device: UUID? { deviceID ?? peerID }
+        var info: SyncPeerInfo? {
+            peerID.map { SyncPeerInfo(id: $0, deviceName: deviceName, deviceID: deviceID) }
+        }
     }
 
     /// A secret agreed with one device through an approved join. Kept in memory only.
@@ -184,6 +208,7 @@ public final class DocumentSyncSession {
         var secret: Data
         /// True on the host's side; false for the host, seen from the guest.
         var peerIsGuest: Bool
+        var deviceID: UUID
     }
 
     private struct PendingJoin {
@@ -202,6 +227,9 @@ public final class DocumentSyncSession {
     private var usedNonces: [Data: SyncConnectionID] = [:]
     private var dirty: Set<SyncKey> = []
     private var dirtySince: TimeInterval?
+    private let removedDevices: any RemovedDeviceStore
+    private let stateStore: (any SyncStateStore)?
+    private var lastGoodDocument: CircuitDocument
     private var isRunning = false
     private var fatalError: SyncError?
     private var lastPrune: TimeInterval = 0
@@ -223,6 +251,9 @@ public final class DocumentSyncSession {
         peerID: UUID = UUID(),
         deviceName: String = ProcessInfo.processInfo.hostName,
         persistedState: DocumentSyncState? = nil,
+        deviceID: UUID = UUID(),
+        removedDevices: (any RemovedDeviceStore)? = nil,
+        stateStore: (any SyncStateStore)? = nil,
         configuration: SyncSessionConfiguration = SyncSessionConfiguration(),
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
@@ -233,9 +264,14 @@ public final class DocumentSyncSession {
         self.identity = identity
         self.peerID = peerID
         self.deviceName = deviceName
+        self.deviceID = deviceID
+        self.removedDevices = removedDevices ?? MemoryRemovedDeviceStore()
+        self.stateStore = stateStore
         self.configuration = configuration
         self.now = now
-        merger = DocumentSyncMerger(document: document, peerID: peerID, persisted: persistedState)
+        merger = DocumentSyncMerger(
+            document: document, peerID: peerID, persisted: persistedState ?? stateStore?.state(for: document))
+        lastGoodDocument = merger.document
     }
 
     // MARK: Lifecycle
@@ -243,6 +279,7 @@ public final class DocumentSyncSession {
     public func start() {
         guard !isRunning else { return }
         fatalError = nil
+        lastGoodDocument = merger.document
         guard documentID != nil else { return fail(.missingDocumentID) }
         do {
             _ = try identity.accountToken()
@@ -252,7 +289,9 @@ public final class DocumentSyncSession {
             let advertisement = makeAdvertisement()
             self.advertisement = advertisement
             try transport.start(advertising: advertisement)
-            for (host, grant) in grants where !grant.peerIsGuest { _ = transport.connect(to: host) }
+            for (host, grant) in grants where !grant.peerIsGuest && !isRemoved(grant.deviceID) {
+                _ = transport.connect(to: host)
+            }
         } catch {
             isRunning = false
             return fail(error as? SyncError ?? .transport(String(describing: error)))
@@ -270,6 +309,7 @@ public final class DocumentSyncSession {
 
     public func stop() {
         flush()
+        persist()
         cancelJoinRequest()
         let unanswered = links.values.compactMap { $0.request?.info }
         isRunning = false
@@ -284,6 +324,43 @@ public final class DocumentSyncSession {
         nearbyPeers = []
         state = .stopped
         unanswered.forEach { onJoinRequestWithdrawn?($0) }
+    }
+
+    /// Saves the edit history beside the document it describes.
+    public func persist() {
+        // A blank session only looking for devices has nothing worth keeping.
+        guard !merger.state.records.isEmpty, pendingJoin == nil, onRemoteDocumentApplied != nil else { return }
+        stateStore?.save(merger.state, for: merger.document)
+    }
+
+    // MARK: Removing
+
+    /// Disconnects a device at once and keeps it out until it asks to join and is approved.
+    public func removeDevice(_ device: UUID) {
+        if let documentID { removedDevices.insert(device, in: documentID) }
+        // A guest keeps its grant for a removed host, so it never starts sharing that circuit on.
+        grants = grants.filter { !($0.value.deviceID == device && $0.value.peerIsGuest) }
+        for id in Array(links.keys) {
+            guard let link = links[id], link.device == device else { continue }
+            if let request = link.request {
+                deny(id, "The request was declined.")
+                onJoinRequestWithdrawn?(request.info)
+                continue
+            }
+            if let peer = link.peerID { transport.ignore(peer) }
+            if link.isReady {
+                send(.error, NoticeMessage(removed: true), on: id)
+                if let info = link.info { onSyncEvent?(.peerLeft(info)) }
+            }
+            // Lingers just long enough for the notice to leave.
+            links[id]?.isReady = false
+            links[id]?.closingSince = now()
+        }
+        refreshState()
+    }
+
+    private func isRemoved(_ device: UUID) -> Bool {
+        documentID.map { removedDevices.contains(device, in: $0) } ?? false
     }
 
     private func fail(_ error: SyncError) {
@@ -362,7 +439,8 @@ public final class DocumentSyncSession {
             documentHash: isGuest ? privateHash : documentID.map(DocumentIdentity.advertisementHash) ?? privateHash,
             deviceName: deviceName,
             documentTitle: merger.document.title,
-            acceptsJoin: acceptsJoinRequests)
+            acceptsJoin: acceptsJoinRequests,
+            deviceID: deviceID)
     }
 
     private func refreshAdvertisement() {
@@ -381,7 +459,7 @@ public final class DocumentSyncSession {
                 NearbyPeer(
                     peerID: $0.instanceID, deviceName: $0.deviceName ?? "", documentTitle: $0.documentTitle,
                     documentIDHash: $0.documentHash, isSameDocument: $0.documentHash == own,
-                    acceptsRequests: $0.acceptsJoin)
+                    acceptsRequests: $0.acceptsJoin, deviceID: $0.deviceID ?? $0.instanceID)
             }
             .sorted { ($0.deviceName, $0.peerID.uuidString) < ($1.deviceName, $1.peerID.uuidString) }
     }
@@ -399,6 +477,14 @@ public final class DocumentSyncSession {
             onSyncEvent?(.errorOccurred(.invalidPublicKey))
             return deny(id, "The request's key was not valid.")
         }
+        let device = message.deviceID ?? message.peerID
+        // A device asking again replaces its earlier question.
+        for (other, earlier) in links where other != id && earlier.request?.info.deviceID == device {
+            if let info = earlier.request?.info {
+                drop(other)
+                onJoinRequestWithdrawn?(info)
+            }
+        }
         let requests = links.values.compactMap { $0.request?.info }
         // Nobody may borrow the identifier of a device that is already connected.
         let impersonates = links.values.contains {
@@ -411,7 +497,8 @@ public final class DocumentSyncSession {
         let name = String(message.peerName.prefix(64))
         let info = JoinRequestInfo(
             id: id.rawValue, peerID: message.peerID, peerName: name.isEmpty ? "Unnamed device" : name,
-            documentTitle: merger.document.title)
+            documentTitle: merger.document.title, deviceID: device)
+        links[id]?.deviceID = device
         links[id]?.awaitingApproval = true
         links[id]?.request = (info, message.publicKey, now())
         links[id]?.peerID = message.peerID
@@ -435,15 +522,16 @@ public final class DocumentSyncSession {
                 secret: try SyncAuth.joinSecret(
                     privateKey: key, remotePublicKey: request.publicKey,
                     documentID: documentID, guestID: guest, hostID: peerID),
-                peerIsGuest: true)
+                peerIsGuest: true, deviceID: request.info.deviceID)
         } catch {
             diagnostics.authFailures += 1
             onSyncEvent?(.errorOccurred(.invalidPublicKey))
             return deny(id, "The request's key was not valid.")
         }
+        removedDevices.remove(request.info.deviceID, from: documentID)
         send(.joinAccepted, JoinAcceptedMessage(
             peerID: peerID, peerName: deviceName,
-            publicKey: key.publicKey.rawRepresentation, documentID: documentID
+            publicKey: key.publicKey.rawRepresentation, documentID: documentID, deviceID: deviceID
         ), on: id)
         restartHandshake(on: id)
     }
@@ -464,7 +552,8 @@ public final class DocumentSyncSession {
                 secret: try SyncAuth.joinSecret(
                     privateKey: join.key, remotePublicKey: message.publicKey,
                     documentID: message.documentID, guestID: peerID, hostID: join.peerID),
-                peerIsGuest: false)
+                peerIsGuest: false, deviceID: message.deviceID ?? join.peerID)
+            removedDevices.remove(message.deviceID ?? join.peerID, from: message.documentID)
         } catch {
             diagnostics.authFailures += 1
             return failJoin(.invalidPublicKey)
@@ -554,6 +643,8 @@ public final class DocumentSyncSession {
         if let dirtySince, time - dirtySince >= configuration.debounceInterval { flush() }
         if let join = pendingJoin, time - join.startedAt >= configuration.joinTimeout { failJoin(.joinTimedOut) }
 
+        dropSupersededLinks(at: time)
+
         for id in Array(links.keys) {
             guard var link = links[id] else { continue }
             if let since = link.closingSince {
@@ -605,6 +696,19 @@ public final class DocumentSyncSession {
         }
     }
 
+    /// A device that reconnected leaves its old connection behind. Once that one falls
+    /// silent there is no reason to wait for it to time out.
+    private func dropSupersededLinks(at time: TimeInterval) {
+        let quiet = configuration.heartbeatInterval * 1.5
+        let ready = links.values.filter(\.isReady)
+        for link in ready where time - link.lastReceived >= quiet {
+            if ready.contains(where: { $0.id != link.id && $0.device == link.device
+                && time - $0.lastReceived < quiet }) {
+                drop(link.id)
+            }
+        }
+    }
+
     // MARK: Transport events
 
     private func handle(_ event: SyncTransportEvent) {
@@ -618,7 +722,8 @@ public final class DocumentSyncSession {
             if let join = pendingJoin, join.connection == id {
                 links[id]?.awaitingApproval = true
                 send(.joinRequest, JoinRequestMessage(
-                    peerID: peerID, peerName: deviceName, publicKey: join.key.publicKey.rawRepresentation
+                    peerID: peerID, peerName: deviceName,
+                    publicKey: join.key.publicKey.rawRepresentation, deviceID: deviceID
                 ), on: id)
             } else {
                 sendHello(on: id)
@@ -676,7 +781,7 @@ public final class DocumentSyncSession {
         send(.hello, HelloMessage(
             peerID: peerID, deviceName: deviceName,
             documentHash: DocumentIdentity.advertisementHash(for: documentID),
-            nonce: link.myNonce
+            nonce: link.myNonce, deviceID: deviceID
         ), on: id)
     }
 
@@ -755,6 +860,10 @@ public final class DocumentSyncSession {
             let message = try SyncCoding.decode(AuthRejectMessage.self, from: frame.payload)
             // Unauthenticated, so it cannot be allowed to end an established connection.
             guard links[id]?.isReady == false else { return }
+            if message.reason == .removed {
+                if let peer = links[id]?.peerID { transport.ignore(peer) }
+                return drop(id)
+            }
             drop(id, error: message.reason == .wrongDocument
                  ? .documentMismatch : .authenticationFailed("rejected by peer"))
         default:
@@ -778,8 +887,10 @@ public final class DocumentSyncSession {
         usedNonces[hello.nonce] = id
         links[id]?.peerNonce = hello.nonce
         links[id]?.peerID = hello.peerID
+        links[id]?.deviceID = hello.deviceID
         links[id]?.deviceName = hello.deviceName
         links[id]?.lastReceived = now()
+        if isRemoved(hello.deviceID ?? hello.peerID) { return turnAway(id, hello.peerID) }
 
         let token = try token(for: hello.peerID)
         send(.challenge, ChallengeMessage(
@@ -787,7 +898,8 @@ public final class DocumentSyncSession {
             proof: SyncAuth.proof(
                 token: token, documentID: documentID,
                 verifierNonce: hello.nonce, proverNonce: link.myNonce,
-                proverID: peerID, verifierID: hello.peerID)
+                proverID: peerID, verifierID: hello.peerID),
+            deviceID: deviceID
         ), on: id)
         if link.isReady { send(.authOK, AuthOKMessage(echo: hello.nonce), on: id) }
     }
@@ -808,11 +920,20 @@ public final class DocumentSyncSession {
         usedNonces[challenge.nonce] = id
         links[id]?.peerNonce = challenge.nonce
         links[id]?.peerID = challenge.peerID
+        links[id]?.deviceID = challenge.deviceID
         links[id]?.deviceName = challenge.deviceName
+        if isRemoved(challenge.deviceID ?? challenge.peerID) { return turnAway(id, challenge.peerID) }
         links[id]?.key = SyncAuth.sessionKey(token: token, documentID: documentID, nonces: (link.myNonce, challenge.nonce))
         links[id]?.lastReceived = now()
         send(.authOK, AuthOKMessage(echo: challenge.nonce), on: id)
         becomeReadyIfPossible(id)
+    }
+
+    private func turnAway(_ id: SyncConnectionID, _ peer: UUID) {
+        guard links[id]?.isReady == false, links[id]?.closingSince == nil else { return }
+        transport.ignore(peer)
+        send(.authReject, AuthRejectMessage(reason: .removed), on: id)
+        links[id]?.closingSince = now()
     }
 
     private func reject(_ id: SyncConnectionID, _ reason: String) {
@@ -893,7 +1014,10 @@ public final class DocumentSyncSession {
             let message = try SyncCoding.decode(HeartbeatMessage.self, from: payload)
             if message.digest == stateDigest {
                 links[id]?.digestMismatches = 0
+                links[id]?.stuck = nil
+                lastGoodDocument = merger.document
             } else {
+                if isStuck(id, theirs: message.digest) { return giveUp() }
                 links[id]?.digestMismatches += 1
                 // One mismatch is normal while a delta is still in flight.
                 if (links[id]?.digestMismatches ?? 0) >= 2 {
@@ -907,10 +1031,30 @@ public final class DocumentSyncSession {
                 lastRoundTrip = max(0, now() - sent)
             }
         case .error:
-            onSyncEvent?(.errorOccurred(.transport("peer reported an error")))
+            guard try SyncCoding.decode(NoticeMessage.self, from: payload).removed else { break }
+            // The other side removed this device: don't go back to it.
+            transport.ignore(remote)
+            drop(id)
         case .hello, .challenge, .authOK, .authReject, .joinRequest, .joinAccepted, .joinDenied:
             break
         }
+    }
+
+    /// Editing moves the digests, so only a disagreement that stands still across several
+    /// heartbeats, and therefore across resyncs, is one that can't be repaired.
+    private func isStuck(_ id: SyncConnectionID, theirs: Data) -> Bool {
+        let mine = stateDigest
+        var count = 1
+        if let stuck = links[id]?.stuck, stuck.mine == mine, stuck.theirs == theirs { count = stuck.count + 1 }
+        links[id]?.stuck = (mine, theirs, count)
+        return count >= 8
+    }
+
+    private func giveUp() {
+        let lastGood = lastGoodDocument
+        onSyncEvent?(.errorOccurred(.divergedState))
+        stop()
+        onUnrecoverableError?(lastGood)
     }
 
     /// Refuses replayed sequence numbers and notes the ones skipped over.

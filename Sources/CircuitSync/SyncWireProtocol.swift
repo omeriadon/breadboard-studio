@@ -140,6 +140,7 @@ struct HelloMessage: Codable {
     var deviceName: String
     var documentHash: String
     var nonce: Data
+    var deviceID: UUID?
 }
 
 struct ChallengeMessage: Codable {
@@ -148,12 +149,13 @@ struct ChallengeMessage: Codable {
     var echo: Data
     var nonce: Data
     var proof: Data
+    var deviceID: UUID?
 }
 
 struct AuthOKMessage: Codable { var echo: Data }
 
 struct AuthRejectMessage: Codable {
-    enum Reason: String, Codable { case authentication, wrongDocument }
+    enum Reason: String, Codable { case authentication, wrongDocument, removed }
     var reason: Reason
 }
 
@@ -163,6 +165,7 @@ struct JoinRequestMessage: Codable {
     var peerID: UUID
     var peerName: String
     var publicKey: Data
+    var deviceID: UUID?
 }
 
 struct JoinAcceptedMessage: Codable {
@@ -170,6 +173,7 @@ struct JoinAcceptedMessage: Codable {
     var peerName: String
     var publicKey: Data
     var documentID: UUID
+    var deviceID: UUID?
 }
 
 struct JoinDeniedMessage: Codable { var reason: String }
@@ -180,6 +184,9 @@ struct StateMessage: Codable {
     /// Set on the answer to a `fullState`, so two peers never answer each other forever.
     var isReply: Bool = false
 }
+
+/// Sealed, so only an authenticated peer can send it.
+struct NoticeMessage: Codable { var removed: Bool }
 
 struct AckMessage: Codable { var sequence: UInt64 }
 

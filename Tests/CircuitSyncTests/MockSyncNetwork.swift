@@ -44,6 +44,7 @@ final class MockTransport: SyncTransport {
         network.closeLinks(of: self, notifySelf: false)
         network.forget(self)
         advertisement = nil
+        ignored = []
     }
 
     func update(advertising advertisement: SyncAdvertisement) {
@@ -53,6 +54,12 @@ final class MockTransport: SyncTransport {
     func connect(to peer: UUID) -> SyncConnectionID? { network.connect(self, to: peer) }
 
     func abandon(_ peer: UUID) { network.abandon(self, peer) }
+
+    private(set) var ignored: Set<UUID> = []
+    func ignore(_ peer: UUID) {
+        ignored.insert(peer)
+        network.abandon(self, peer)
+    }
 
     func send(_ frame: Data, to connection: SyncConnectionID) { network.route(frame, from: self, on: connection) }
 
@@ -108,6 +115,9 @@ final class MockSyncNetwork {
     private var random: SeededGenerator
     private(set) var transports: [MockTransport] = []
     private var sessions: [DocumentSyncSession] = []
+    private var hosts: [AnyObject] = []
+    /// Sessions call back into their hosts, which must last as long as the network.
+    func keep(_ host: AnyObject) { hosts.append(host) }
     private var links: [Link] = []
     private var partitioned: Set<Pair> = []
     private var backoffs: [Pair: (backoff: ReconnectBackoff, notBefore: TimeInterval)] = [:]
@@ -234,6 +244,9 @@ final class MockSyncNetwork {
                 guard let adA = a.advertisement, let adB = b.advertisement,
                       ignoresDocumentHash || adA.documentHash == adB.documentHash else { continue }
                 let pair = Pair(a, b)
+                // As over Bonjour, only the side with the smaller identifier dials.
+                let aDials = adA.instanceID.uuidString < adB.instanceID.uuidString
+                if (aDials ? a : b).ignored.contains((aDials ? adB : adA).instanceID) { continue }
                 if partitioned.contains(pair) || connection(of: a, to: b) != nil { continue }
                 if let wait = backoffs[pair], time < wait.notBefore { continue }
                 let link = Link(a: a, b: b)
