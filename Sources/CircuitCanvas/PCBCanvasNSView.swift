@@ -248,117 +248,12 @@ public final class PCBCanvasNSView: NSView {
         ctx.scaleBy(x: zoom, y: zoom)
 
         ComponentRenderer.withViewZoom(zoom) {
-            for board in document.pcbBoards {
-                PCBRenderer.drawBoard(board, in: ctx)
-            }
-            // The layer being worked on goes last, at full strength.
-            drawCopper(activeLayer == .frontCopper ? .backCopper : .frontCopper, alpha: 0.35, in: ctx)
-            drawCopper(activeLayer, alpha: 1, in: ctx)
-            drawPads(in: ctx)
-            drawVias(in: ctx)
-            drawSilkscreen(in: ctx)
-            drawAirwires(in: ctx)
+            PCBBoardScene(
+                document: document, copper: copper, silkLabels: silkLabels, airwires: airwires,
+                activeLayer: activeLayer, crossProbe: crossProbe, litNet: hoveredNet, zoom: zoom
+            ).draw(in: ctx)
             drawOutlines(canvasTheme, in: ctx)
             drawRoute(canvasTheme, in: ctx)
-        }
-        ctx.restoreGState()
-    }
-
-    /// A whole layer at once, so overlapping tracks of a dimmed layer do not build up.
-    private func drawCopper(_ layer: PCBCopperLayer, alpha: CGFloat, in ctx: CGContext) {
-        let traces = document.pcbTraces.filter { $0.layer == layer }
-        guard !traces.isEmpty else { return }
-        for isLit in [false, true] {
-            ctx.saveGState()
-            ctx.setAlpha(alpha * (isLit ? 1 : crossProbe == nil ? 1 : CGFloat(CrossProbeHighlight.dimmedAlpha)))
-            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            for trace in traces where (crossProbe?.traceIDs.contains(trace.id) ?? false) == isLit {
-                PCBRenderer.drawTrace(trace, in: ctx)
-            }
-            ctx.endTransparencyLayer()
-            ctx.restoreGState()
-        }
-    }
-
-    private func drawPads(in ctx: CGContext) {
-        for pad in copper.pads {
-            ctx.saveGState()
-            dim(isDimmed(component: pad.componentID), ctx)
-            let centre = world(pad.center)
-            let rect = CGRect(
-                x: centre.x - CGFloat(pad.halfWidthMM) * Self.pointsPerMM,
-                y: centre.y - CGFloat(pad.halfHeightMM) * Self.pointsPerMM,
-                width: CGFloat(pad.halfWidthMM * 2) * Self.pointsPerMM,
-                height: CGFloat(pad.halfHeightMM * 2) * Self.pointsPerMM
-            )
-            // Plated through holes are on both sides; a surface pad belongs to one.
-            if let only = pad.layers.count == 1 ? pad.layers.first : nil {
-                ctx.setFillColor(PCBRenderer.copperColor(only))
-                if only != activeLayer { ctx.setAlpha(0.35) }
-            } else {
-                ctx.setFillColor(PCBRenderer.color(0.80, 0.68, 0.34))
-            }
-            if pad.shape == .round {
-                ctx.fillEllipse(in: rect)
-            } else {
-                ctx.fill(rect)
-            }
-            if pad.drillMM > 0 {
-                PCBRenderer.fillCircle(
-                    centre,
-                    radius: CGFloat(pad.drillMM / 2) * Self.pointsPerMM,
-                    color: PCBRenderer.color(0.05, 0.05, 0.06),
-                    in: ctx
-                )
-            }
-            ctx.restoreGState()
-        }
-    }
-
-    private func drawVias(in ctx: CGContext) {
-        for via in document.pcbVias {
-            ctx.saveGState()
-            dim(crossProbe.map { !$0.viaIDs.contains(via.id) } ?? false, ctx)
-            PCBRenderer.drawVia(via, in: ctx)
-            ctx.restoreGState()
-        }
-    }
-
-    private func drawSilkscreen(in ctx: CGContext) {
-        let ink = PCBRenderer.silkscreenColor(on: document.pcbBoards.first?.solderMask ?? .classicGreen)
-        for marking in copper.markings {
-            ctx.saveGState()
-            ctx.setAlpha(marking.side == activeLayer ? 1 : 0.35)
-            if isDimmed(component: marking.componentID) { dim(true, ctx) }
-            PCBRenderer.drawOutline(marking, color: ink, in: ctx)
-            ctx.restoreGState()
-        }
-        for label in silkLabels {
-            ctx.saveGState()
-            ctx.setAlpha(label.side == activeLayer ? 1 : 0.35)
-            if isDimmed(component: label.componentID) { dim(true, ctx) }
-            PCBRenderer.drawLabel(label, color: ink, in: ctx)
-            ctx.restoreGState()
-        }
-    }
-
-    private var lightMask: Bool {
-        document.pcbBoards.first?.solderMask == .arcticWhite
-    }
-
-    private func drawAirwires(in ctx: CGContext) {
-        // Thin and quiet, unless the net is the one being looked at.
-        let quiet = lightMask ? PCBRenderer.color(0, 0, 0, 0.4) : PCBRenderer.color(1, 1, 1, 0.45)
-        let pickedNet = hoveredNet
-        ctx.saveGState()
-        for airwire in airwires {
-            let lit = crossProbe?.pcbNetNames.contains(airwire.netName) == true || pickedNet == airwire.netName
-            ctx.setAlpha(isDimmed(net: airwire.netName) ? CGFloat(CrossProbeHighlight.dimmedAlpha) : 1)
-            ctx.setStrokeColor(lit ? PCBRenderer.color(1, 0.82, 0.25) : quiet)
-            ctx.setLineWidth((lit ? 1.25 : 0.75) / zoom)
-            ctx.move(to: world(airwire.from.positionMM))
-            ctx.addLine(to: world(airwire.to.positionMM))
-            ctx.strokePath()
         }
         ctx.restoreGState()
     }

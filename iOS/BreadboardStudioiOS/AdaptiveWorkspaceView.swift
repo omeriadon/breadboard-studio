@@ -161,7 +161,16 @@ struct AdaptiveWorkspaceView: View {
                 if model.placement != nil { placementBanner }
             }
             .overlay(alignment: .bottomTrailing) {
-                if model.primaryView != .board3D { ZoomControls(handle: handle) }
+                if model.primaryView != .board3D || isSplit { ZoomControls(handle: handle) }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if model.primaryView == .pcb || (isSplit && model.splitView == .pcb) {
+                    BoardControls(model: model)
+                } else if model.primaryView == .board3D || (isSplit && model.splitView == .board3D) {
+                    Board3DControls(model: model)
+                        // Clear of the zoom buttons, which a split view keeps.
+                        .padding(.trailing, isSplit ? 60 : 0)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if arrangement == .wide, model.showsMeter {
@@ -171,6 +180,12 @@ struct AdaptiveWorkspaceView: View {
                 }
             }
 
+            if model.boardResults != nil, model.primaryView == .pcb || (isSplit && model.splitView == .pcb) {
+                BoardResultsView(model: model)
+                    .frame(maxHeight: arrangement == .short ? 130 : 180)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .glassPanel()
+            }
             if model.showsProbe {
                 ScopeView(model: model)
                     .frame(maxWidth: .infinity)
@@ -337,8 +352,10 @@ struct ViewContent: View {
     var body: some View {
         if let mode = view.circuitMode {
             CircuitCanvasView(model: model, handle: handle, mode: mode)
+        } else if view == .pcb {
+            BoardCanvasView(model: model, handle: handle)
         } else {
-            EmptyNote(text: view.title)
+            Board3DView(model: model)
         }
     }
 }

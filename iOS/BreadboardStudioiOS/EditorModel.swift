@@ -12,6 +12,14 @@ enum Placement: Equatable {
     case savedPart(SavedPart)
 }
 
+enum BoardResults: Equatable {
+    /// The board check, kept up to date with the board.
+    case check
+    /// What the last update from the circuit changed.
+    case changes([String])
+    case message(String)
+}
+
 /// The ways of looking at the circuit.
 enum StudioView: String, CaseIterable, Identifiable {
     case breadboard, schematic, pcb, board3D
@@ -101,6 +109,20 @@ final class EditorModel: ObservableObject {
     /// Asks the canvases to bring a part into view.
     let reveal = PassthroughSubject<UUID, Never>()
     let savedParts = SavedPartsStore.shared
+    /// The copper layer the board view draws on top.
+    @Published var boardLayer = PCBCopperLayer.frontCopper
+    /// What the board's results panel lists.
+    @Published var boardResults: BoardResults?
+    /// The spot last picked from the check results.
+    @Published var boardMarker: PCBPointMM?
+    @Published private(set) var isAutoRouting = false
+    @Published private(set) var cameraPreset = PCB3DCameraPreset.isometric
+    /// Counts camera presses, so pressing the current one aims again.
+    @Published private(set) var cameraResets = 0
+    /// `nil` shows the board's own solder mask.
+    @Published var solderMask: PCB3DMask?
+    private var autoRouteTask: Task<Void, Never>?
+    private var preparedBoard: (source: CircuitDocument, board: CircuitDocument)?
 
     private let simulator = CircuitSimulator()
     private let history = CircuitHistory()
@@ -163,6 +185,7 @@ final class EditorModel: ObservableObject {
             if isSimulating { stop() }
             if canEdit { prepareBoard() }
             placement = nil
+            tool = .select
             boardView = view
         } else {
             boardView = nil
@@ -198,9 +221,111 @@ final class EditorModel: ObservableObject {
     /// The document the board views draw. A view-only window lays the board out without saving it.
     var boardDocument: CircuitDocument {
         guard document.pcbFootprints.isEmpty else { return document }
+        if let preparedBoard, preparedBoard.source == document { return preparedBoard.board }
         var copy = document
         PCBSyncEngine.prepareBoard(document: &copy)
+        preparedBoard = (document, copy)
         return copy
+    }
+
+    var boardMask: PCB3DMask {
+        solderMask ?? PCB3DMask(document.pcbBoards.first?.solderMask ?? .classicGreen)
+    }
+
+    func aimCamera(_ preset: PCB3DCameraPreset) {
+        cameraPreset = preset
+        cameraResets += 1
+    }
+
+    // MARK: - Board actions
+
+    func updateBoardFromCircuit() {
+        var updated = document
+        var changes = PCBSyncEngine.computeECO(document: updated).map(\.summary)
+        if PCBSyncEngine.createBoard(document: &updated) {
+            changes.insert("Created a board", at: 0)
+        } else {
+            PCBSyncEngine.smartSync(document: &updated)
+        }
+        guard updated != document else {
+            boardResults = .message("The board already matches the circuit")
+            return
+        }
+        apply(updated)
+        boardResults = .changes(changes)
+    }
+
+    /// Routes what is still open, off the main thread. Calling it again cancels.
+    func toggleAutoRoute() {
+        if isAutoRouting {
+            autoRouteTask?.cancel()
+            autoRouteTask = nil
+            isAutoRouting = false
+            return
+        }
+        let start = document
+        guard !PCBSyncEngine.computeRatsnest(document: start).isEmpty else {
+            boardResults = .message("Nothing left to route")
+            return
+        }
+        isAutoRouting = true
+        autoRouteTask = Task { [weak self] in
+            let worker = Task.detached(priority: .userInitiated) { PCBAutoRouter.route(document: start) }
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard let self, !Task.isCancelled else { return }
+            autoRouteTask = nil
+            isAutoRouting = false
+            guard let result else { return }
+            finishAutoRoute(result, startingFrom: start)
+        }
+    }
+
+    private func finishAutoRoute(_ result: PCBAutoRouter.Result, startingFrom start: CircuitDocument) {
+        // Routes laid against an older board could now cross something.
+        guard document.pcbBoards == start.pcbBoards, document.pcbFootprints == start.pcbFootprints,
+              document.pcbTraces == start.pcbTraces, document.pcbVias == start.pcbVias else {
+            boardResults = .message("The board changed while routing. Run Auto-Route again.")
+            return
+        }
+        if !result.traces.isEmpty {
+            var updated = document
+            updated.pcbTraces += result.traces
+            updated.pcbVias += result.vias
+            apply(updated)
+        }
+        let left = result.unrouted.count
+        boardResults = left == 0
+            ? .message("Routed \(result.routedCount) connection\(result.routedCount == 1 ? "" : "s")")
+            : .message("\(left) connection\(left == 1 ? "" : "s") could not be routed")
+    }
+
+    /// Removes tracks and vias, so the caller asks first when there are any.
+    func arrangeBoardParts() {
+        var updated = document
+        guard PCBSyncEngine.arrangeParts(document: &updated) else {
+            boardResults = .message("There are no parts to arrange")
+            return
+        }
+        apply(updated)
+    }
+
+    func fitBoardOutline() {
+        var updated = document
+        guard PCBSyncEngine.fitBoard(document: &updated) else {
+            boardResults = .message(document.pcbBoards.count == 1 ? "The board already fits" : "Fitting needs a single board")
+            return
+        }
+        apply(updated)
+    }
+
+    /// Selects the part a problem is on and marks its place.
+    func showProblem(_ problem: PCBProblem) {
+        boardMarker = problem.position
+        selection = problem.componentID.map { CanvasSelection(componentIDs: [$0]) } ?? CanvasSelection()
     }
 
     var title: String { file.fileURL.deletingPathExtension().lastPathComponent }
@@ -219,6 +344,7 @@ final class EditorModel: ObservableObject {
         isDetached = true
         observers.removeAll()
         sync.stop()
+        autoRouteTask?.cancel()
         stopClock()
         file.onReload = nil
         file.onStateChange = nil

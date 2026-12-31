@@ -507,22 +507,34 @@ extension CircuitHit {
     }
 }
 
+/// A view of the circuit that can be framed and zoomed from the chrome around it.
+@MainActor
+protocol ZoomableCanvas: UIView {
+    var visibleFrame: CGRect { get set }
+    func zoomToFit()
+    func zoomBy(_ factor: CGFloat)
+}
+
+extension CircuitCanvasUIView: ZoomableCanvas {}
+
 /// Lets SwiftUI chrome ask the canvases for view actions.
 @MainActor
 final class CanvasHandle {
-    private let views = NSHashTable<CircuitCanvasUIView>.weakObjects()
+    private let views = NSHashTable<UIView>.weakObjects()
 
-    func register(_ view: CircuitCanvasUIView) {
+    private var canvases: [any ZoomableCanvas] { views.allObjects.compactMap { $0 as? any ZoomableCanvas } }
+
+    func register(_ view: any ZoomableCanvas) {
         views.add(view)
         view.visibleFrame = visibleFrame
     }
 
     var visibleFrame: CGRect = .zero {
-        didSet { views.allObjects.forEach { $0.visibleFrame = visibleFrame } }
+        didSet { canvases.forEach { $0.visibleFrame = visibleFrame } }
     }
 
-    func zoomToFit() { views.allObjects.forEach { $0.zoomToFit() } }
-    func zoom(by factor: CGFloat) { views.allObjects.forEach { $0.zoomBy(factor) } }
+    func zoomToFit() { canvases.forEach { $0.zoomToFit() } }
+    func zoom(by factor: CGFloat) { canvases.forEach { $0.zoomBy(factor) } }
 }
 
 struct CircuitCanvasView: UIViewRepresentable {
