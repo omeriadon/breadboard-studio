@@ -354,7 +354,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let title = info.documentTitle.isEmpty ? viewModel.document.title : info.documentTitle
         let alert = NSAlert()
         alert.messageText = "“\(info.peerName)” wants to join live editing"
-        alert.informativeText = "Allow “\(info.peerName)” on your local network to view and edit “\(title)” with you?"
+        alert.informativeText = "Allow “\(info.peerName)”, a device nearby, to view and edit “\(title)” with you?"
         alert.addButton(withTitle: "Allow")
         alert.addButton(withTitle: "Deny").keyEquivalent = "\u{1b}"
         joinAlerts[info.id] = alert

@@ -1,5 +1,6 @@
 import CircuitCanvas
 import CircuitCore
+import CircuitSync
 import SwiftUI
 
 private enum SettingsCategory: String, CaseIterable, Identifiable {
@@ -35,6 +36,7 @@ struct LuminareIOSSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @AppStorage(JoinPreferences.allowsRequestsKey) private var allowsNearbyRequests = true
+    @AppStorage(CloudSyncPreference.key) private var syncAnywhere = true
     @State private var selection: SettingsCategory?
     @State private var detailWidth: CGFloat = 0
     @State private var confirmsReset = false
@@ -162,18 +164,29 @@ struct LuminareIOSSettingsView: View {
                 caption("No local overrides. Use the cloud button beside a setting to keep it on this device only.")
             }
         }
-        SettingsCard("Local Network", symbol: "network") {
+        SettingsCard("Live Sync", symbol: "arrow.triangle.2.circlepath") {
             Toggle(isOn: $settings.liveLANSync) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Live LAN Sync")
+                    Text("Live Sync")
                     caption("Keeps a circuit that is open on your other devices in step.")
                 }
             }
             Divider()
+            Toggle(isOn: $syncAnywhere) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sync Anywhere")
+                    caption(SyncTransports.canSyncAnywhere
+                            ? "Uses your private iCloud storage when your devices aren’t near each other."
+                            : "Not available in this copy of the app. Your devices sync when they are near each other.")
+                }
+            }
+            .disabled(!settings.liveLANSync || !SyncTransports.canSyncAnywhere)
+            .accessibilityLabel("Sync Anywhere")
+            Divider()
             Toggle(isOn: $allowsNearbyRequests) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Allow Nearby Requests")
-                    caption("Lets people on this network ask to edit the open circuit. You approve each one.")
+                    caption("Lets people nearby ask to edit the open circuit. You approve each one.")
                 }
             }
             .disabled(!settings.liveLANSync)

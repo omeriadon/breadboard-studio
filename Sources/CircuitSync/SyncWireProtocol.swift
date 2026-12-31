@@ -22,6 +22,8 @@ public enum SyncError: Error, Equatable, Sendable {
     case joinDenied(String)
     case joinTimedOut
     case invalidPublicKey
+    /// iCloud couldn't be reached, so only nearby devices are syncing.
+    case cloudUnavailable
 }
 
 public enum SyncMessageType: UInt8, CaseIterable, Sendable {

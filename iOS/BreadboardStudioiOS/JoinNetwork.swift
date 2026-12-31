@@ -3,7 +3,7 @@ import CircuitSync
 import SwiftUI
 import UIKit
 
-/// Whether other people on this network may ask to edit the open circuit.
+/// Whether other people nearby may ask to edit the open circuit.
 enum JoinPreferences {
     static let allowsRequestsKey = "allowNearbyJoinRequests"
 
@@ -82,7 +82,7 @@ struct NearbyJoinSections: View {
     var body: some View {
         Section {
             if !StudioSettings.shared.liveLANSync {
-                Text("Turn on Live LAN Sync in Settings to join other devices.")
+                Text("Turn on Live Sync in Settings to join other devices.")
                     .foregroundStyle(.secondary)
             } else {
                 if let error = model.errorMessage {
@@ -97,7 +97,7 @@ struct NearbyJoinSections: View {
                 }
             }
         } header: {
-            Text("Nearby on Local Network")
+            Text("Nearby Devices")
         } footer: {
             Text("The other device needs a circuit open and Allow Nearby Requests on.")
         }
@@ -105,7 +105,7 @@ struct NearbyJoinSections: View {
         Section {
             Toggle("Allow Nearby Requests", isOn: $allowsRequests)
         } footer: {
-            Text("Others on this network can see the open circuit’s name and ask to join.")
+            Text("People nearby can see the open circuit’s name and ask to join.")
         }
     }
 
@@ -150,7 +150,7 @@ struct NearbyJoinSections: View {
     }
 }
 
-/// "Join Network" from the launch screen, before any circuit is open.
+/// "Join a Circuit" from the launch screen, before any circuit is open.
 struct JoinNetworkSheet: View {
     let onJoined: (DocumentSyncSession) -> Void
     let onCancel: () -> Void
@@ -159,7 +159,7 @@ struct JoinNetworkSheet: View {
     var body: some View {
         NavigationStack {
             List { NearbyJoinSections(model: model) }
-                .navigationTitle("Join Network")
+                .navigationTitle("Join a Circuit")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }

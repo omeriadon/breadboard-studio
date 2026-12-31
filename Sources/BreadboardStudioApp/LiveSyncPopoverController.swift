@@ -55,7 +55,7 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
         let status = manager.status(for: viewModel)
         let width: CGFloat = 280
         var rows: [NSView] = [
-            UI.label("Live LAN Sync", size: 13, weight: .semibold),
+            UI.label("Live Sync", size: 13, weight: .semibold),
             UI.wrapping(status.summary, size: 11),
         ]
         if let message = status.errorMessage {
@@ -77,12 +77,12 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
                 UI.stack([UI.label(title, size: 11, color: .secondaryLabelColor), UI.spacer(),
                           UI.label(value, size: 11, mono: true)])
             }
-            rows.append(row("Round trip", status.roundTrip.map { String(format: "%.0f ms", $0 * 1000) } ?? "—"))
+            rows.append(row("Response time", status.roundTrip.map { String(format: "%.0f ms", $0 * 1000) } ?? "—"))
             rows.append(row("Last change received", status.lastReceived.map {
                 "\(max(0, Int(Date().timeIntervalSince($0)))) s ago"
             } ?? "—"))
             rows.append(row("Changes sent / received", "\(counters.deltasSent) / \(counters.deltasReceived)"))
-            rows.append(row("Conflicts / resyncs", "\(counters.conflictsResolved) / \(counters.resyncsTriggered)"))
+            rows.append(row("Overlapping edits / catch-ups", "\(counters.conflictsResolved) / \(counters.resyncsTriggered)"))
         }
         if status.isEnabled {
             rows.append(UI.divider())
@@ -113,7 +113,7 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
 
     private func joinRows(_ status: LiveSyncStatus) -> [NSView] {
         var rows: [NSView] = []
-        let join = button(showsNearby ? "Hide Nearby" : "Join Network…", action: #selector(toggleNearby))
+        let join = button(showsNearby ? "Hide Nearby" : "Join a Circuit…", action: #selector(toggleNearby))
         join.image = StudioTheme.symbol("person.2.wave.2", size: 12)
         join.imagePosition = .imageLeading
         rows.append(join)
@@ -121,7 +121,7 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
         if showsNearby {
             rows.append(UI.stack([
                 UI.image("wifi", size: 11),
-                UI.label("Nearby on Local Network", size: 11, weight: .semibold, color: .secondaryLabelColor),
+                UI.label("Nearby Devices", size: 11, weight: .semibold, color: .secondaryLabelColor),
             ], spacing: 5))
             let connected = Set(manager.session(for: viewModel)?.peers.map(\.id) ?? [])
             listed = manager.nearbyDevices.filter { !connected.contains($0.peerID) }
@@ -141,7 +141,7 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
             toggle.action = #selector(toggleRequests)
             toggle.setAccessibilityLabel("Allow Nearby Requests")
             rows.append(UI.stack([UI.label("Allow Nearby Requests", size: 12), UI.spacer(), toggle]))
-            rows.append(UI.wrapping("Others on this network can see this circuit’s name and ask to join.", size: 10))
+            rows.append(UI.wrapping("People nearby can see this circuit’s name and ask to join.", size: 10))
         }
         return rows
     }

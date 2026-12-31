@@ -3,7 +3,7 @@ import CircuitSync
 import Combine
 import UIKit
 
-/// Keeps the open circuit in step with the same circuit on other devices on this network.
+/// Keeps the open circuit in step with the same circuit on your other devices.
 @MainActor
 final class LiveSyncController: ObservableObject {
     @Published private(set) var peers: [String] = []
@@ -36,15 +36,15 @@ final class LiveSyncController: ObservableObject {
     }
 
     var summary: String {
-        if !isRunning { return "Live LAN Sync is off" }
-        return peers.isEmpty ? "Looking for your devices…" : "Connected to \(peers.count) peer\(peers.count == 1 ? "" : "s")"
+        if !isRunning { return "Live Sync is off" }
+        return peers.isEmpty ? "Looking for your devices…" : "Connected to \(peers.count) device\(peers.count == 1 ? "" : "s")"
     }
 
     func start(_ document: CircuitDocument) {
         if session == nil {
             wire(DocumentSyncSession(
                 document: document,
-                transport: BonjourSyncTransport(),
+                transport: SyncTransports.live(),
                 deviceName: UIDevice.current.name
             ))
         }
@@ -102,7 +102,7 @@ final class LiveSyncController: ObservableObject {
         let title = info.documentTitle.isEmpty ? "this circuit" : "“\(info.documentTitle)”"
         let alert = UIAlertController(
             title: "“\(info.peerName)” wants to join live editing",
-            message: "Allow “\(info.peerName)” on your local network to view and edit \(title) with you?",
+            message: "Allow “\(info.peerName)”, a device nearby, to view and edit \(title) with you?",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "Deny", style: .cancel) { [weak self] _ in
@@ -135,7 +135,10 @@ final class LiveSyncController: ObservableObject {
 
     func refresh() {
         guard let session else { return }
-        peers = session.peers.map { $0.deviceName.isEmpty ? "Unnamed device" : $0.deviceName }
+        peers = session.peers.map { peer in
+            let name = peer.deviceName.isEmpty ? "Unnamed device" : peer.deviceName
+            return peer.isRemote ? "\(name) · through iCloud" : name
+        }
         roundTrip = session.lastRoundTrip
         diagnostics = session.diagnostics
     }
@@ -149,8 +152,11 @@ final class LiveSyncController: ObservableObject {
         case .invalidPublicKey: "The secure connection couldn't be set up."
         case .documentMismatch: "A nearby device offered a different circuit."
         case .stalePeer: "A device stopped responding."
-        case .transport(let detail): "Network problem: \(detail). Check Local Network access in Settings."
-        default: "Sync problem: \(String(describing: error))"
+        case .transport:
+            "Couldn’t connect to nearby devices. Check that Wi-Fi is on and that Breadboard Studio is allowed to find devices in Settings."
+        case .cloudUnavailable:
+            "Couldn’t reach iCloud, so only nearby devices are syncing. Check that you’re signed in and online."
+        default: "Something went wrong while syncing. Breadboard Studio will keep trying."
         }
     }
 }
