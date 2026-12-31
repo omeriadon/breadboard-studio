@@ -17,6 +17,7 @@ final class StudioWindows {
     let paneDefaults: UserDefaults
     let showSettings: () -> Void
     private var liveSyncSetting: AnyCancellable?
+    private var deviceNameSetting: AnyCancellable?
     private var quitObserver: AnyCancellable?
 
     init(liveSync: LiveSyncManager? = nil, settings: StudioSettings = .shared, paneDefaults: UserDefaults = .standard,
@@ -39,6 +40,10 @@ final class StudioWindows {
             liveSync?.setEnabled(enabled)
         }
         // Sends any edit still waiting on the debounce.
+        deviceNameSetting = settings.$shareDeviceName.dropFirst().removeDuplicates().sink { [weak liveSync] _ in
+            // Published before the new value is stored.
+            DispatchQueue.main.async { liveSync?.deviceNameDidChange() }
+        }
         quitObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .sink { [weak liveSync] _ in MainActor.assumeIsolated { liveSync?.stopAll() } }
     }

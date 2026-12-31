@@ -11,7 +11,7 @@ final class PCBBoardPanelView: FlippedView {
 
     private let header = FlippedView()
     private let list = UI.stack([], .vertical, spacing: 2, insets: NSEdgeInsets(top: 4, left: 6, bottom: 8, right: 6))
-    private var shown: (content: PCBPanelContent, document: CircuitDocument)?
+    private var shown: (content: PCBPanelContent, document: CircuitDocument, clearance: Double)?
     private var paneHeader: PaneHeaderView?
 
     init() {
@@ -43,17 +43,18 @@ final class PCBBoardPanelView: FlippedView {
 
     /// Returns whether the rows changed.
     @discardableResult
-    func show(_ content: PCBPanelContent, document: CircuitDocument) -> Bool {
-        if let shown, shown.content == content, content != .check || shown.document == document {
+    func show(_ content: PCBPanelContent, document: CircuitDocument, clearanceMM: Double) -> Bool {
+        if let shown, shown.content == content,
+           content != .check || (shown.document == document && shown.clearance == clearanceMM) {
             return false
         }
-        shown = (content, document)
+        shown = (content, document, clearanceMM)
         list.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
         let title: String
         switch content {
         case .check:
-            let problems = PCBDRCEngine.problems(document: document)
+            let problems = PCBDRCEngine.problems(document: document, minClearanceMM: clearanceMM)
                 .sorted { ($0.severity == .error ? 0 : 1) < ($1.severity == .error ? 0 : 1) }
             title = problems.isEmpty ? "Board Check" : "\(problems.count) Problem\(problems.count == 1 ? "" : "s")"
             for problem in problems {

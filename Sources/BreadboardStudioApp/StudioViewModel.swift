@@ -172,7 +172,7 @@ public final class StudioViewModel: ObservableObject {
     private var scopeHistory: [OscilloscopeSample] = []
     private var toastTask: Task<Void, Never>?
     /// Traces probed directly on the canvas. Session state, never saved with the document.
-    private(set) var probeRecorder = ProbeRecorder(depth: StudioViewModel.scopeHistoryDepth)
+    private(set) var probeRecorder = ProbeRecorder()
     /// The part `⇧D` places again.
     private var lastPlacement: ComponentInstance?
     /// Parts saved for reuse across documents.
@@ -198,9 +198,6 @@ public final class StudioViewModel: ObservableObject {
     /// The document as last opened or saved; `nil` when it has never been on disk (an import).
     private var savedDocument: CircuitDocument?
 
-    /// Oscilloscope samples kept per probe.
-    static let scopeHistoryDepth = 600
-
     /// The simulation loop follows the Mac's display refresh rate.
     static var simulationRate: Int {
         min(120, max(30, NSScreen.main?.maximumFramesPerSecond ?? 60))
@@ -211,11 +208,12 @@ public final class StudioViewModel: ObservableObject {
     public init(settings: StudioSettings? = nil, document: CircuitDocument? = nil) {
         let settings = settings ?? .shared
         self.settings = settings
-        var initial = document ?? TemplateLibrary.makeBlankFreeForm()
-        if document == nil { initial.resolvedUnits = settings.newDocumentUnits }
+        let initial = document ?? Self.blankDocument(settings.newDocumentKind, settings: settings)
         self.document = initial
         self.savedDocument = initial
         self.simulationSpeed = settings.defaultSimulationSpeed
+        // Only the app's own documents keep recovery copies; a test's must not reach the real folder.
+        autosaver = Autosaver(recovery: settings === StudioSettings.shared ? .standard : nil)
         applySettings()
         snapshot = checked(simulator.solveDC(document: initial))
         updateHistoryFlags()
@@ -232,6 +230,8 @@ public final class StudioViewModel: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.settingsDidChange() }
         }
+        autosaver.attach(to: self)
+        observeAppActivation()
     }
 
     isolated deinit {
@@ -240,9 +240,38 @@ public final class StudioViewModel: ObservableObject {
         if let remoteSyncObserver {
             NotificationCenter.default.removeObserver(remoteSyncObserver)
         }
+        activationObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     // MARK: - Settings
+
+    /// Saves and keeps recovery copies in the background.
+    private(set) var autosaver: Autosaver
+    /// What the file held when it was last read or written here; `nil` when there is no file.
+    var diskData: Data?
+    /// The circuit as its file held it when it was opened here, whatever has been saved since.
+    private(set) var openedDocument: CircuitDocument?
+    private var activationObservers: [NSObjectProtocol] = []
+    private var isAppInBackground = false
+    private var appliedProblemLevel: ProblemLevel?
+
+    private func observeAppActivation() {
+        let states = [(NSApplication.didResignActiveNotification, true), (NSApplication.didBecomeActiveNotification, false)]
+        activationObservers = states.map { name, inBackground in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setAppInBackground(inBackground) }
+            }
+        }
+    }
+
+    func setAppInBackground(_ inBackground: Bool) {
+        isAppInBackground = inBackground
+        if inBackground { autosaver.run() }
+        if settings.pauseInBackground { updateSimulationTimer() }
+    }
+
+    /// Whether the frame loop is scheduled.
+    var isSimulationLoopRunning: Bool { simulationTimer != nil }
 
     private var appliedSettings: CanvasDisplayOptions?
     private var appliedSpeed: Double?
@@ -250,36 +279,8 @@ public final class StudioViewModel: ObservableObject {
 
     /// The canvas options the settings currently describe.
     private func optionsFromSettings() -> CanvasDisplayOptions {
-        var options = CanvasDisplayOptions()
-        options.showGrid = settings.gridStyle != .hidden
-        options.gridStyle = settings.gridStyle
-        options.gridOpacity = settings.gridOpacity
-        options.majorGridInterval = settings.majorGridInterval
-        options.snapToGrid = settings.snapToGrid
-        options.showCurrentFlow = settings.showCurrentFlow
-        options.showVoltageColors = settings.showVoltageColors
-        options.showPinLabels = settings.showPinLabels
-        options.showReferenceDesignators = settings.showReferenceDesignators
-        options.showComponentValues = settings.showComponentValues
-        options.showHoverTooltips = settings.showHoverTooltips
-        options.highlightConnectedNet = settings.highlightConnectedNet
-        options.zoomSensitivity = settings.zoomSensitivity
-        options.invertScrollZoom = settings.invertScrollZoom
-        options.autoWireOnNodeClick = settings.autoWireOnNodeClick
-        options.wireColor = settings.wireColor
-        options.wireRoutingStyle = settings.wireRoutingStyle
-        options.wireThickness = settings.wireThickness
-        options.routingMode = settings.wireRoutingMode
-        options.wireAppearance = settings.wireAppearance
-        options.currentDirection = settings.currentDirection
-        options.currentDotSpeed = settings.currentFlowSpeed
-        options.appearanceOverride = settings.canvasOverride
-        options.accentHex = settings.accentHex
-        options.themePreset = settings.themePreset
-        options.renderStyle = settings.renderStyle
+        var options = settings.canvasOptions
         options.isSimulating = isSimulating
-        options.showMiniMap = settings.showMiniMap
-        options.allowFreeFormPlacement = settings.allowFreeFormPlacement
         options.crosshairMode = crosshairMode
         return options
     }
@@ -298,6 +299,7 @@ public final class StudioViewModel: ObservableObject {
             appliedSettings = options
             displayOptions = options
         }
+        applyEngineSettings()
         if appliedSpeed != settings.defaultSimulationSpeed {
             appliedSpeed = settings.defaultSimulationSpeed
             simulationSpeed = settings.defaultSimulationSpeed
@@ -313,6 +315,25 @@ public final class StudioViewModel: ObservableObject {
                 if updated != document { applyDocumentChange(updated) }
             }
         }
+    }
+
+    /// The settings the simulator, history and background saving read rather than the canvas.
+    private func applyEngineSettings() {
+        history.maxDepth = settings.undoDepth
+        probeRecorder.depth = settings.scopeSamples
+        autosaver.settingsDidChange(interval: settings.autosaveInterval)
+        var resolve = false
+        if simulator.options != settings.simulationOptions {
+            simulator.options = settings.simulationOptions
+            resolve = true
+        }
+        if appliedProblemLevel != settings.problemLevel {
+            appliedProblemLevel = settings.problemLevel
+            resolve = true
+        }
+        if isSimulating { updateSimulationTimer() }
+        // The first pass runs from `init`, which solves the circuit itself.
+        if resolve, appliedSettings != nil { refreshSolverAfterEdit() }
     }
 
     private func settingsDidChange() {
@@ -343,7 +364,8 @@ public final class StudioViewModel: ObservableObject {
     private func updateSimulationTimer() {
         simulationTimer?.invalidate()
         simulationTimer = nil
-        guard isSimulating, !isPaused, !isWindowOccluded else { return }
+        guard isSimulating, !isPaused, !isWindowOccluded,
+              !(isAppInBackground && settings.pauseInBackground) else { return }
         tickInterval = 1.0 / Double(Self.simulationRate)
         let timer = Timer(timeInterval: tickInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -370,8 +392,8 @@ public final class StudioViewModel: ObservableObject {
         var next = simulator.step(document: document, dt: dt)
         if let sample = next.oscilloscopeHistory.last, sample.time != scopeHistory.last?.time {
             scopeHistory.append(sample)
-            if scopeHistory.count > Self.scopeHistoryDepth {
-                scopeHistory.removeFirst(scopeHistory.count - Self.scopeHistoryDepth)
+            if scopeHistory.count > settings.scopeSamples {
+                scopeHistory.removeFirst(scopeHistory.count - settings.scopeSamples)
             }
         }
         next.oscilloscopeHistory = scopeHistory
@@ -392,6 +414,11 @@ public final class StudioViewModel: ObservableObject {
             solverForm.message = solverForm.message.replacingOccurrences(of: " has a problem: ", with: ": ")
             guard !seen.contains(key(solverForm)), seen.insert(key(diagnostic)).inserted else { continue }
             result.diagnostics.append(diagnostic)
+        }
+        switch settings.problemLevel {
+        case .all: break
+        case .warnings: result.diagnostics.removeAll { $0.severity == .info }
+        case .errors: result.diagnostics.removeAll { $0.severity != .error }
         }
         return result
     }
@@ -1261,6 +1288,24 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
+    public var canRevertToOpened: Bool {
+        guard currentFileURL != nil, var opened = openedDocument else { return false }
+        // A rename since opening is not a change to the circuit.
+        opened.title = document.title
+        opened.id = document.id
+        return opened != document
+    }
+
+    /// Goes back to the circuit as it was opened. It is an ordinary edit, so Undo brings the
+    /// later work back and nothing is written until a save.
+    public func revertToOpened() {
+        guard canRevertToOpened, var opened = openedDocument else { return }
+        opened.title = document.title
+        opened.id = document.id
+        applyDocumentChange(opened)
+        showToast("Reverted to the version opened")
+    }
+
     private func buildPayloadFromSelection() -> ClipboardPayload {
         let comps = document.components.filter { selection.componentIDs.contains($0.id) }
         let boards = document.breadboards.filter { selection.breadboardIDs.contains($0.id) }
@@ -1727,6 +1772,8 @@ public final class StudioViewModel: ObservableObject {
     }
 
     func replaceDocument(_ newDocument: CircuitDocument, url: URL?, isSaved: Bool = true) {
+        autosaver.discardRecovery()
+        diskData = url.flatMap { try? Data(contentsOf: $0) }
         pendingUndoSnapshot = nil
         pendingUndoKey = nil
         schematicCache = nil
@@ -1737,6 +1784,7 @@ public final class StudioViewModel: ObservableObject {
         activeLabID = nil
         testbench.assertions = []
         savedDocument = isSaved ? newDocument : nil
+        openedDocument = url == nil ? nil : newDocument
         currentFileURL = url
         isRenamed = false
         hasUnsavedChanges = !isSaved
@@ -1808,6 +1856,8 @@ public final class StudioViewModel: ObservableObject {
     /// Offers to save unsaved work. Returns `false` if the pending action should be abandoned.
     public func confirmDiscardIfNeeded(actionTitle: String) -> Bool {
         guard hasUnsavedChanges else { return true }
+        // With autosave on, a circuit with a file needs no question, as long as writing is safe.
+        if settings.autosave, currentFileURL != nil, autosaver.run() == .saved { return true }
         let alert = NSAlert()
         alert.messageText = "Save changes to “\(document.title)” before \(actionTitle)?"
         alert.informativeText = "Your changes will be lost if you don’t save them."
@@ -1822,29 +1872,39 @@ public final class StudioViewModel: ObservableObject {
         case .alertSecondButtonReturn:
             // Cleared so closing the window and then quitting only asks once.
             hasUnsavedChanges = false
+            autosaver.discardRecovery()
             return true
         default:
             return false
         }
     }
 
+    /// An empty circuit of the chosen kind, in the chosen units.
+    static func blankDocument(_ kind: NewDocumentKind, settings: StudioSettings) -> CircuitDocument {
+        var blank: CircuitDocument
+        switch kind {
+        case .freeForm:
+            blank = TemplateLibrary.makeBlankFreeForm()
+        case .breadboard:
+            blank = CircuitDocument(breadboards: [
+                BreadboardInstance(kind: settings.newBreadboardKind, label: "BB1", position: GridPoint(x: 6, y: 4)),
+            ])
+            applyFinish(settings.breadboardFinish, to: &blank)
+        }
+        blank.resolvedUnits = settings.newDocumentUnits
+        return blank
+    }
+
     public func newFreeFormDocument() {
         guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
-        var blank = TemplateLibrary.makeBlankFreeForm()
-        blank.resolvedUnits = settings.newDocumentUnits
-        replaceDocument(blank, url: nil)
+        replaceDocument(Self.blankDocument(.freeForm, settings: settings), url: nil)
         scheduleZoomToFit()
         showToast("New free-form circuit")
     }
 
     public func newBreadboardDocument() {
         guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
-        var blank = CircuitDocument(breadboards: [
-            BreadboardInstance(kind: .half400, label: "BB1", position: GridPoint(x: 6, y: 4)),
-        ])
-        Self.applyFinish(settings.breadboardFinish, to: &blank)
-        blank.resolvedUnits = settings.newDocumentUnits
-        replaceDocument(blank, url: nil)
+        replaceDocument(Self.blankDocument(.breadboard, settings: settings), url: nil)
         scheduleZoomToFit()
         showToast("New breadboard circuit")
     }
@@ -1915,6 +1975,7 @@ public final class StudioViewModel: ObservableObject {
             let loaded = try CircuitDocument.decodeJSON(data)
             guard confirmDiscardIfNeeded(actionTitle: "opening another circuit") else { return false }
             replaceDocument(loaded, url: url)
+            diskData = data
             RecentDocumentsStore.shared.note(url)
             scheduleZoomToFit()
             showToast("Opened \(url.lastPathComponent)")
@@ -1927,9 +1988,29 @@ public final class StudioViewModel: ObservableObject {
 
     public func saveDocument() {
         if let url = syncFileLocation() {
-            writeDocument(to: url)
+            if let diskData, FileManager.default.fileExists(atPath: url.path),
+               !DocumentAutosave.isUnchanged(url, from: diskData) {
+                resolveOutsideChange(at: url)
+            } else {
+                writeDocument(to: url)
+            }
         } else {
             saveDocumentAs()
+        }
+    }
+
+    /// Asks before ⌘S writes over changes another app made.
+    private func resolveOutsideChange(at url: URL) {
+        let alert = NSAlert()
+        alert.messageText = "“\(url.lastPathComponent)” was changed by another app."
+        alert.informativeText = "Saving here replaces those changes. Save As keeps both."
+        alert.addButton(withTitle: "Save As…")
+        alert.addButton(withTitle: "Replace").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: saveDocumentAs()
+        case .alertSecondButtonReturn: writeDocument(to: url)
+        default: break
         }
     }
 
@@ -1955,10 +2036,9 @@ public final class StudioViewModel: ObservableObject {
         do {
             let started = CFAbsoluteTimeGetCurrent()
             let data = try document.encodeJSON()
-            try data.write(to: url, options: .atomic)
-            currentFileURL = url
-            savedDocument = document
-            hasUnsavedChanges = false
+            // Through a link to the file it names, rather than replacing the link.
+            try data.write(to: url.resolvingSymlinksInPath(), options: .atomic)
+            markSaved(data, at: url)
             RecentDocumentsStore.shared.note(url)
             // Quick saves stay silent; only a noticeably slow one is worth announcing.
             if CFAbsoluteTimeGetCurrent() - started > 1.0 {
@@ -1969,7 +2049,22 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// The document now matches `data` on disk.
+    func markSaved(_ data: Data, at url: URL) {
+        diskData = data
+        // Reassigned even when unchanged: an atomic write is a new file for the tracker to follow.
+        currentFileURL = url
+        savedDocument = document
+        hasUnsavedChanges = false
+        autosaver.discardRecovery()
+    }
+
     private var exportsDark: Bool {
+        switch settings.exportAppearance {
+        case .light: return false
+        case .dark: return true
+        case .match: break
+        }
         switch settings.effectiveTheme {
         case .dark: return true
         case .light: return false
@@ -2001,6 +2096,7 @@ public final class StudioViewModel: ObservableObject {
         do {
             try data.write(to: url, options: .atomic)
             showToast("Exported \(url.lastPathComponent)")
+            if settings.revealExports { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         } catch {
             presentError(title: "\(kind) Export Failed", message: error.localizedDescription)
         }
@@ -2111,8 +2207,9 @@ public final class StudioViewModel: ObservableObject {
         guard settings.showToasts else { return }
         toastTask?.cancel()
         statusToast = message
+        let seconds = settings.toastDuration
         toastTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             self?.statusToast = nil
         }

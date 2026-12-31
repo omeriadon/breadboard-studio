@@ -58,8 +58,9 @@ extension StudioViewModel {
             return
         }
         isAutoRouting = true
+        let rules = settings.pcbRules
         autoRouteTask = Task { [weak self] in
-            let worker = Task.detached(priority: .userInitiated) { PCBAutoRouter.route(document: start) }
+            let worker = Task.detached(priority: .userInitiated) { PCBAutoRouter.route(document: start, rules: rules) }
             let result = await withTaskCancellationHandler {
                 await worker.value
             } onCancel: {
@@ -131,7 +132,7 @@ extension StudioViewModel {
             showToast("There is no board to export")
             return
         }
-        let problems = PCBDRCEngine.problems(document: document)
+        let problems = PCBDRCEngine.problems(document: document, minClearanceMM: settings.pcbRules.clearanceMM)
         if !problems.isEmpty {
             let alert = NSAlert()
             alert.messageText = "The board has \(problems.count) problem\(problems.count == 1 ? "" : "s")"

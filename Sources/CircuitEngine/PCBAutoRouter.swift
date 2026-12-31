@@ -19,16 +19,14 @@ public enum PCBAutoRouter {
     }
 
     public static let trackWidthMM = 0.4
-    /// A little over the design rule minimum, so rounding never trips it.
-    private static let clearanceMM = 0.21
     private static let edgeClearanceMM = 0.25
     private static let step = PCBGeometry.millimetresPerGridUnit / 2
-    private static let viaDiameterMM = 0.8
 
     /// Routes on a copy of `document`. Returns `nil` when cancelled.
     public static func route(
         document: CircuitDocument,
         catalog: ComponentCatalog = .shared,
+        rules: PCBRules = PCBRules(),
         isCancelled: @Sendable () -> Bool = { Task.isCancelled }
     ) -> Result? {
         let airwires = PCBSyncEngine.ratsnestReport(document: document, catalog: catalog).airwires
@@ -39,7 +37,7 @@ public enum PCBAutoRouter {
         for board in document.pcbBoards {
             let wanted = airwires.filter { $0.boardID == board.id }
             guard !wanted.isEmpty else { continue }
-            var session = Session(document: document, board: board, catalog: catalog)
+            var session = Session(document: document, board: board, catalog: catalog, rules: rules)
             guard let routes = session.run(wanted.sorted { ($0.lengthMM, $0.netName) < ($1.lengthMM, $1.netName) }, isCancelled: isCancelled) else {
                 return nil
             }
@@ -89,12 +87,22 @@ public enum PCBAutoRouter {
         let fixedTraces: [PCBTrace]
         let fixedVias: [PCBVia]
 
+        let rules: PCBRules
+        let trackWidthMM: Double
+        let clearanceMM: Double
+        let viaDiameterMM: Double
+
         var obstacles: [Obstacle] = []
         var alive: [Bool] = []
         /// Obstacle indices by 2.54 mm cell.
         var cells: [SIMD2<Int32>: [Int]] = [:]
 
-        init(document: CircuitDocument, board: PCBBoardInstance, catalog: ComponentCatalog) {
+        init(document: CircuitDocument, board: PCBBoardInstance, catalog: ComponentCatalog, rules: PCBRules) {
+            self.rules = rules
+            trackWidthMM = rules.trackWidthMM
+            // A little over the design rule minimum, so rounding never trips it.
+            clearanceMM = rules.clearanceMM + 0.01
+            viaDiameterMM = rules.viaDiameterMM
             origin = PCBPointMM(board.position)
             columns = board.size.width * 2 + 1
             rows = board.size.height * 2 + 1
@@ -464,7 +472,7 @@ public enum PCBAutoRouter {
                     let pitch = PCBGeometry.millimetresPerGridUnit
                     route.vias.append(PCBVia(position: GridPoint(
                         x: Int((spot.x / pitch).rounded()), y: Int((spot.y / pitch).rounded())
-                    )))
+                    ), drillMM: rules.viaDrillMM, outerDiameterMM: viaDiameterMM))
                     run = [spot]
                     layer = node % 2
                 } else {

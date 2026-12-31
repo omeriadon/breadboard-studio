@@ -10,7 +10,7 @@ import Foundation
 /// CoreGraphics artwork for PCB boards, traces, vias and silkscreen, in world coordinates.
 public enum PCBRenderer {
     private static let pitch = ComponentRenderer.pitch
-    static var pointsPerMillimetre: CGFloat {
+    public static var pointsPerMillimetre: CGFloat {
         pitch / CGFloat(PCBGeometry.millimetresPerGridUnit)
     }
 
@@ -67,11 +67,11 @@ public enum PCBRenderer {
         )
     }
 
-    static func color(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat = 1) -> CGColor {
+    public static func color(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat = 1) -> CGColor {
         CGColor(red: red, green: green, blue: blue, alpha: alpha)
     }
 
-    static func maskColor(_ mask: PCBSolderMaskColor) -> CGColor {
+    public static func maskColor(_ mask: PCBSolderMaskColor) -> CGColor {
         switch mask {
         case .classicGreen: return color(0.11, 0.42, 0.23)
         case .matteBlack: return color(0.11, 0.11, 0.12)
@@ -86,7 +86,7 @@ public enum PCBRenderer {
         mask == .arcticWhite ? color(0.12, 0.13, 0.15, 0.9) : color(0.96, 0.96, 0.94, 0.9)
     }
 
-    static func copperColor(_ layer: PCBCopperLayer) -> CGColor {
+    public static func copperColor(_ layer: PCBCopperLayer) -> CGColor {
         layer == .frontCopper ? color(0.85, 0.30, 0.25) : color(0.27, 0.51, 0.93)
     }
 
@@ -149,7 +149,7 @@ public enum PCBRenderer {
         return path
     }
 
-    static func strokeTrack(_ points: [PCBPointMM], widthMM: Double, color: CGColor, in ctx: CGContext) {
+    public static func strokeTrack(_ points: [PCBPointMM], widthMM: Double, color: CGColor, in ctx: CGContext) {
         ctx.saveGState()
         ctx.setStrokeColor(color)
         ctx.setLineWidth(max(1.5, CGFloat(widthMM) * pointsPerMillimetre))
@@ -208,7 +208,7 @@ public enum PCBRenderer {
         ctx.restoreGState()
     }
 
-    static func fillCircle(_ centre: CGPoint, radius: CGFloat, color: CGColor, in ctx: CGContext) {
+    public static func fillCircle(_ centre: CGPoint, radius: CGFloat, color: CGColor, in ctx: CGContext) {
         ctx.setFillColor(color)
         ctx.fillEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
     }

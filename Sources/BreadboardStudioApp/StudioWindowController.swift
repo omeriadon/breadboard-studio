@@ -1202,7 +1202,8 @@ extension StudioWindowController {
                 openConnections: board.airwires.count,
                 isRouting: viewModel.isAutoRouting
             )
-            pane.showBoardPanel(viewModel.pcbPanel, document: viewModel.document)
+            pane.showBoardPanel(viewModel.pcbPanel, document: viewModel.document,
+                                clearanceMM: viewModel.settings.pcbRules.clearanceMM)
         } else {
             let circuit = tab.circuitCanvas(secondary: pane.isSecondary)
             content = circuit

@@ -126,8 +126,8 @@ final class CanvasPaneView: FlippedView {
         }
     }
 
-    func showBoardPanel(_ content: PCBPanelContent?, document: CircuitDocument) {
-        let changed = content.map { boardPanel.show($0, document: document) } ?? false
+    func showBoardPanel(_ content: PCBPanelContent?, document: CircuitDocument, clearanceMM: Double) {
+        let changed = content.map { boardPanel.show($0, document: document, clearanceMM: clearanceMM) } ?? false
         if changed || boardPanelGlass.isHidden != (content == nil) {
             boardPanelGlass.isHidden = content == nil
             needsLayout = true

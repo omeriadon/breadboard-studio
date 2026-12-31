@@ -166,7 +166,7 @@ public struct ProbeRecorder: Sendable {
 
     public private(set) var channels: [ProbeChannel] = []
     private var ring = SnapshotRing(capacity: 240)
-    public let depth: Int
+    public var depth: Int
 
     public init(depth: Int = 600) {
         self.depth = depth
