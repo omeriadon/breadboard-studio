@@ -1,17 +1,18 @@
 import AppKit
 import CircuitSync
 
-/// The popover behind the toolbar's sync indicator.
+/// The Live Share popover: on or off, who is connected, and who is asking.
 @MainActor
 final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
     private let manager: LiveSyncManager
     private let viewModel: StudioViewModel
     private let popover = NSPopover()
     private let content = NSViewController()
-    private var timer: Timer?
     private var showsNearby = false
-    /// The devices the visible buttons refer to.
+    /// What the visible buttons refer to.
     private var listed: [NearbyPeer] = []
+    private var devices: [LiveShareDevice] = []
+    private var requests: [LiveShareRequest] = []
 
     init(manager: LiveSyncManager, viewModel: StudioViewModel) {
         self.manager = manager
@@ -23,18 +24,14 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
         popover.delegate = self
     }
 
-    func show(relativeTo view: NSView) {
+    func show(from item: NSToolbarItem?, fallback: NSView) {
         rebuild()
-        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
-        // Counters and "last received" age without any event.
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                // Replacing a button under a held mouse would swallow the click.
-                if NSEvent.pressedMouseButtons == 0 { self?.rebuild() }
-            }
+        if let item, item.toolbar?.isVisible == true {
+            popover.show(relativeTo: item)
+        } else {
+            let top = NSRect(x: fallback.bounds.midX, y: fallback.bounds.maxY - 1, width: 1, height: 1)
+            popover.show(relativeTo: top, of: fallback, preferredEdge: .minY)
         }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
     }
 
     var isShown: Bool { popover.isShown }
@@ -45,110 +42,109 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
-        timer?.invalidate()
-        timer = nil
         showsNearby = false
         manager.endBrowsing()
     }
 
     func rebuild() {
-        let status = manager.status(for: viewModel)
-        let width: CGFloat = 280
-        var rows: [NSView] = [
-            UI.label("Live Sync", size: 13, weight: .semibold),
-            UI.wrapping(status.summary, size: 11),
-        ]
-        if let message = status.errorMessage {
-            rows.append(UI.stack([
-                UI.image("exclamationmark.triangle.fill", size: 12, color: .systemOrange),
-                UI.wrapping(message, size: 11, color: .labelColor),
-            ], spacing: 6))
-        }
-        if !status.peers.isEmpty {
-            rows.append(UI.divider())
-            rows += status.peers.map { name in
-                UI.stack([UI.image("circle.fill", size: 7, color: .systemGreen), UI.label(name, size: 12)], spacing: 6)
-            }
-        }
-        if status.isActive {
-            rows.append(UI.divider())
-            let counters = status.diagnostics
-            func row(_ title: String, _ value: String) -> NSView {
-                UI.stack([UI.label(title, size: 11, color: .secondaryLabelColor), UI.spacer(),
-                          UI.label(value, size: 11, mono: true)])
-            }
-            rows.append(row("Response time", status.roundTrip.map { String(format: "%.0f ms", $0 * 1000) } ?? "—"))
-            rows.append(row("Last change received", status.lastReceived.map {
-                "\(max(0, Int(Date().timeIntervalSince($0)))) s ago"
-            } ?? "—"))
-            rows.append(row("Changes sent / received", "\(counters.deltasSent) / \(counters.deltasReceived)"))
-            rows.append(row("Overlapping edits / catch-ups", "\(counters.conflictsResolved) / \(counters.resyncsTriggered)"))
-        }
-        if status.isEnabled {
-            rows.append(UI.divider())
-            let toggle = NSSwitch()
-            toggle.controlSize = .small
-            toggle.state = status.isPaused ? .off : .on
-            toggle.target = self
-            toggle.action = #selector(togglePause)
-            toggle.setAccessibilityLabel("Sync this document")
-            rows.append(UI.stack([UI.label("Sync this document", size: 12), UI.spacer(), toggle]))
-            rows.append(UI.wrapping("Undo only reverts edits made on this Mac.", size: 10))
-        }
-
-        if status.isEnabled {
-            rows.append(UI.divider())
-            rows += joinRows(status)
-        }
-
-        let column = UI.column(rows, spacing: 8, insets: NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
-        for row in rows { UI.fill(row, in: column) }
-        column.translatesAutoresizingMaskIntoConstraints = false
-        column.widthAnchor.constraint(equalToConstant: width).isActive = true
-
+        let column = makeContent()
         content.view.subviews.forEach { $0.removeFromSuperview() }
         UI.pin(column, to: content.view)
         popover.contentSize = column.fittingSize
     }
 
-    private func joinRows(_ status: LiveSyncStatus) -> [NSView] {
-        var rows: [NSView] = []
-        let join = button(showsNearby ? "Hide Nearby" : "Join a Circuit…", action: #selector(toggleNearby))
-        join.image = StudioTheme.symbol("person.2.wave.2", size: 12)
-        join.imagePosition = .imageLeading
-        rows.append(join)
+    /// The popover's whole content, at its final width.
+    func makeContent() -> NSView {
+        let status = manager.status(for: viewModel)
+        devices = status.devices
+        requests = status.requests
 
-        if showsNearby {
-            rows.append(UI.stack([
-                UI.image("wifi", size: 11),
-                UI.label("Nearby Devices", size: 11, weight: .semibold, color: .secondaryLabelColor),
-            ], spacing: 5))
-            let connected = Set(manager.session(for: viewModel)?.peers.map(\.id) ?? [])
-            listed = manager.nearbyDevices.filter { !connected.contains($0.peerID) }
-            if let message = manager.browsingError {
+        let toggle = NSSwitch()
+        toggle.controlSize = .small
+        toggle.state = status.isOn ? .on : .off
+        toggle.target = self
+        toggle.action = #selector(toggleSharing)
+        toggle.setAccessibilityLabel("Live Share")
+        var rows: [NSView] = [
+            UI.stack([UI.label("Live Share", size: 13, weight: .semibold), UI.spacer(), toggle]),
+        ]
+        if status.isOn {
+            if let message = status.errorMessage {
                 rows.append(UI.wrapping(message, size: 11, color: .labelColor))
-            } else if listed.isEmpty {
-                rows.append(UI.wrapping("Searching… The other device needs a circuit open and Allow Nearby Requests on.", size: 10.5))
             }
-            rows += listed.enumerated().map { nearbyRow($0.element, at: $0.offset) }
+            if !requests.isEmpty {
+                rows.append(UI.divider())
+                rows.append(header("Wants to Join"))
+                rows += requests.enumerated().map { requestRow($0.element, at: $0.offset) }
+            }
+            if !devices.isEmpty {
+                rows.append(UI.divider())
+                rows += devices.enumerated().map { deviceRow($0.element, at: $0.offset) }
+            }
+            rows.append(UI.divider())
+            rows += joinRows()
         }
 
-        if !status.isGuest {
-            let toggle = NSSwitch()
-            toggle.controlSize = .small
-            toggle.state = status.allowsRequests ? .on : .off
-            toggle.target = self
-            toggle.action = #selector(toggleRequests)
-            toggle.setAccessibilityLabel("Allow Nearby Requests")
-            rows.append(UI.stack([UI.label("Allow Nearby Requests", size: 12), UI.spacer(), toggle]))
-            rows.append(UI.wrapping("People nearby can see this circuit’s name and ask to join.", size: 10))
+        let column = UI.column(rows, spacing: 8, insets: NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
+        for row in rows { UI.fill(row, in: column) }
+        column.translatesAutoresizingMaskIntoConstraints = false
+        column.widthAnchor.constraint(equalToConstant: 280).isActive = true
+        return column
+    }
+
+    private func header(_ title: String) -> NSView {
+        UI.label(title, size: 11, weight: .semibold, color: .secondaryLabelColor)
+    }
+
+    private func name(_ text: String) -> NSTextField {
+        let label = UI.label(text, size: 12)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.toolTip = text
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    private func requestRow(_ request: LiveShareRequest, at index: Int) -> NSView {
+        let decline = button("Decline", action: #selector(declineRequest))
+        let allow = button("Allow", action: #selector(allowRequest))
+        decline.tag = index
+        allow.tag = index
+        return UI.stack([name(request.name), UI.spacer(), decline, allow], spacing: 6)
+    }
+
+    private func deviceRow(_ device: LiveShareDevice, at index: Int) -> NSView {
+        let remove = NSButton(
+            image: StudioTheme.symbol("xmark.circle.fill", size: 13, description: "Remove \(device.name)"),
+            target: self, action: #selector(removeDevice))
+        remove.isBordered = false
+        remove.contentTintColor = .secondaryLabelColor
+        remove.tag = index
+        remove.toolTip = "Remove"
+        remove.setAccessibilityLabel("Remove \(device.name)")
+        return UI.stack([name(device.name), UI.spacer(), remove], spacing: 6)
+    }
+
+    private func joinRows() -> [NSView] {
+        let join = button(showsNearby ? "Hide Nearby" : "Join a Circuit…", action: #selector(toggleNearby))
+        var rows: [NSView] = [UI.stack([join, UI.spacer()])]
+        guard showsNearby else { return rows }
+        let connected = Set(devices.map(\.id))
+        listed = manager.nearbyDevices.filter { !connected.contains($0.deviceID) }
+        if let message = manager.browsingError {
+            rows.append(UI.wrapping(message, size: 11, color: .labelColor))
+        } else if listed.isEmpty {
+            rows.append(UI.wrapping("Searching…", size: 11))
+        }
+        let names = DeviceIdentity.disambiguated(listed.map { ($0.deviceID, $0.deviceName) })
+        rows += listed.enumerated().map {
+            nearbyRow($0.element, named: names[$0.element.deviceID] ?? $0.element.deviceName, at: $0.offset)
         }
         return rows
     }
 
-    private func nearbyRow(_ peer: NearbyPeer, at index: Int) -> NSView {
+    private func nearbyRow(_ peer: NearbyPeer, named deviceName: String, at index: Int) -> NSView {
         let names = UI.column([
-            UI.label(peer.deviceName.isEmpty ? "Unnamed device" : peer.deviceName, size: 12),
+            name(deviceName.isEmpty ? "Device" : deviceName),
             UI.label(peer.documentTitle ?? "Untitled circuit", size: 10, color: .secondaryLabelColor),
         ], spacing: 1)
         var trailing: [NSView] = []
@@ -162,9 +158,8 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
             spinner.controlSize = .small
             spinner.startAnimation(nil)
             trailing = [spinner, button("Cancel", action: #selector(cancelJoin))]
-            detail = "Waiting for approval…"
         case .failed(peer.peerID, let error):
-            if case .joinDenied = error { detail = "Declined" } else { detail = error.userMessage }
+            detail = error.joinMessage
             trailing = [ask]
         case .waiting:
             ask.isEnabled = false
@@ -185,6 +180,32 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
         return button
     }
 
+    @objc private func toggleSharing(_ sender: NSSwitch) {
+        if sender.state == .on {
+            viewModel.settings.liveLANSync = true
+            manager.setEnabled(true)
+            manager.setPaused(false, for: viewModel)
+        } else {
+            manager.setPaused(true, for: viewModel)
+        }
+        rebuild()
+    }
+
+    @objc private func allowRequest(_ sender: NSButton) { answer(sender.tag, allow: true) }
+    @objc private func declineRequest(_ sender: NSButton) { answer(sender.tag, allow: false) }
+
+    private func answer(_ index: Int, allow: Bool) {
+        guard requests.indices.contains(index) else { return }
+        manager.answer(requests[index].id, allow: allow, for: viewModel)
+        rebuild()
+    }
+
+    @objc private func removeDevice(_ sender: NSButton) {
+        guard devices.indices.contains(sender.tag) else { return }
+        manager.remove(devices[sender.tag].id, for: viewModel)
+        rebuild()
+    }
+
     @objc private func toggleNearby() {
         showsNearby.toggle()
         if showsNearby { manager.beginBrowsing() } else { manager.endBrowsing() }
@@ -199,16 +220,6 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
 
     @objc private func cancelJoin() {
         manager.cancelJoinRequest()
-        rebuild()
-    }
-
-    @objc private func toggleRequests(_ sender: NSSwitch) {
-        manager.setAllowsNearbyRequests(sender.state == .on, for: viewModel)
-        rebuild()
-    }
-
-    @objc private func togglePause(_ sender: NSSwitch) {
-        manager.setPaused(sender.state == .off, for: viewModel)
         rebuild()
     }
 }

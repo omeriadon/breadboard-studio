@@ -360,27 +360,22 @@ struct LuminareSettingsView: View {
     }
 
     @ViewBuilder private var liveSync: some View {
-        LuminareSection("Live Sync") {
+        LuminareSection("Live Share") {
             LuminareToggle(isOn: $settings.liveLANSync) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Live Sync")
-                    Text("Keeps a circuit that is open on your other devices in step.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Live Share")
             }
-            LuminareToggle(isOn: $syncAnywhere) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Sync Anywhere")
-                    Text(SyncTransports.canSyncAnywhere
-                         ? "Uses your private iCloud storage when your devices aren’t near each other."
-                         : "Not available in this copy of the app. Your devices sync when they are near each other.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if SyncTransports.canSyncAnywhere {
+                LuminareToggle(isOn: $syncAnywhere) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Share Anywhere")
+                        Text("Uses your private iCloud when your devices aren’t nearby.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .disabled(!settings.liveLANSync)
+                .accessibilityLabel("Share Anywhere")
             }
-            .disabled(!settings.liveLANSync || !SyncTransports.canSyncAnywhere)
-            .accessibilityLabel("Sync Anywhere")
         }
     }
 

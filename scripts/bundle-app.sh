@@ -104,7 +104,7 @@ cat > "$PLIST" <<'PLIST'
     <key>NSAccentColorName</key><string>AccentColor</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Breadboard Studio finds your other devices on the local network to keep open circuits in sync.</string>
+    <string>Breadboard Studio finds nearby devices to share your open circuits with them.</string>
     <key>NSBonjourServices</key>
     <array><string>_breadboard-sync._tcp</string></array>
     <key>CFBundleDocumentTypes</key>
@@ -211,7 +211,7 @@ if [[ -n "$PROFILE" ]]; then
     cp "$PROFILE" "$CONTENTS/embedded.provisionprofile"
     ENTITLEMENTS="$(mktemp)"
     cp "$ROOT/scripts/BreadboardStudio-macOS.entitlements" "$ENTITLEMENTS"
-    # Sync Anywhere needs CloudKit, which macOS only allows if the profile grants it.
+    # Share Anywhere needs CloudKit, which macOS only allows if the profile grants it.
     DECODED="$(mktemp)"
     security cms -D -i "$PROFILE" -o "$DECODED"
     CONTAINER="iCloud.com.breadboardstudio.app"
@@ -223,9 +223,9 @@ if [[ -n "$PROFILE" ]]; then
             -c "Add :com.apple.developer.icloud-container-identifiers array" \
             -c "Add :com.apple.developer.icloud-container-identifiers:0 string $CONTAINER" \
             "$ENTITLEMENTS"
-        echo "Sync Anywhere is on"
+        echo "Share Anywhere is on"
     else
-        echo "The profile has no CloudKit container $CONTAINER: Sync Anywhere is off"
+        echo "The profile has no CloudKit container $CONTAINER: Share Anywhere is off"
     fi
     rm -f "$DECODED"
     codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS" "$APP"

@@ -120,8 +120,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let liveSync: LiveSyncManager
     private var liveSyncPopover: LiveSyncPopoverController?
     private var liveSyncSetting: AnyCancellable?
-    /// Join prompts on screen, by request.
-    private var joinAlerts: [UUID: NSAlert] = [:]
     private var quitObserver: AnyCancellable?
     private let inlineValuePopover = InlineValuePopoverController()
     private let powerPortPicker = PowerPortPickerController()
@@ -189,7 +187,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         window.tabbingMode = .disallowed
         window.toolbar = toolbarController.toolbar
         toolbarController.onShowDocumentPopover = { [weak self] in self?.showDocumentPopover() }
-        toolbarController.onShowLiveSync = { [weak self] view in self?.showLiveSync(from: view) }
+        toolbarController.onShowLiveSync = { [weak self] item in self?.showLiveShare(from: item) }
 
         buildViewHierarchy()
         window.contentView = root
@@ -311,11 +309,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func startLiveSync(for tab: DocumentTab, joined: DocumentSyncSession? = nil) {
         if liveSync.onStatusChange == nil {
             liveSync.onStatusChange = { [weak self] in self?.refreshLiveSync() }
-            liveSync.onJoinRequest = { [weak self] viewModel, info, respond in
-                guard let self else { return respond(false) }
-                presentJoinRequest(info, for: viewModel, respond: respond)
+            liveSync.onJoinRequest = { [weak self] viewModel in self?.presentJoinRequest(for: viewModel) }
+            liveSync.onUnrecoverableError = { [weak self] viewModel, lastGood in
+                self?.offerRevert(viewModel, to: lastGood)
             }
-            liveSync.onJoinRequestWithdrawn = { [weak self] info in self?.dismissJoinRequest(info) }
             liveSync.onJoinedSession = { [weak self] session in self?.openJoined(session) }
             liveSyncSetting = settings.$liveLANSync.dropFirst().sink { [weak self] enabled in
                 self?.liveSync.setEnabled(enabled)
@@ -347,29 +344,27 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         viewModel.scheduleZoomToFit()
     }
 
-    private func presentJoinRequest(
-        _ info: JoinRequestInfo, for viewModel: StudioViewModel, respond: @escaping @Sendable (Bool) -> Void
-    ) {
-        guard let window else { return respond(false) }
-        let title = info.documentTitle.isEmpty ? viewModel.document.title : info.documentTitle
-        let alert = NSAlert()
-        alert.messageText = "“\(info.peerName)” wants to join live editing"
-        alert.informativeText = "Allow “\(info.peerName)”, a device nearby, to view and edit “\(title)” with you?"
-        alert.addButton(withTitle: "Allow")
-        alert.addButton(withTitle: "Deny").keyEquivalent = "\u{1b}"
-        joinAlerts[info.id] = alert
+    /// The request is answered in the popover. It stays there, with the button tinted, until
+    /// it is answered or expires.
+    private func presentJoinRequest(for viewModel: StudioViewModel) {
         // A closed or minimised window would hide the question until it timed out.
-        window.makeKeyAndOrderFront(nil)
+        window?.makeKeyAndOrderFront(nil)
         NSApp.requestUserAttention(.informationalRequest)
-        alert.beginSheetModal(for: window) { [weak self] response in
-            self?.joinAlerts[info.id] = nil
-            respond(response == .alertFirstButtonReturn)
-        }
+        if let asked = tabs.first(where: { $0.viewModel === viewModel }) { activate(asked) }
+        if liveSyncPopover?.isShown != true { showLiveShare() }
     }
 
-    private func dismissJoinRequest(_ info: JoinRequestInfo) {
-        guard let alert = joinAlerts.removeValue(forKey: info.id) else { return }
-        window?.endSheet(alert.window, returnCode: .abort)
+    private func offerRevert(_ viewModel: StudioViewModel, to lastGood: CircuitDocument) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Live Share stopped"
+        alert.informativeText = "“\(viewModel.documentDisplayName)” couldn’t be kept the same on all your devices."
+        alert.addButton(withTitle: "Revert to Last Good Version")
+        alert.addButton(withTitle: "Keep Current").keyEquivalent = "\u{1b}"
+        window.makeKeyAndOrderFront(nil)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.liveSync.revert(viewModel, to: lastGood) }
+        }
     }
 
     private func refreshLiveSync() {
@@ -377,11 +372,13 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if liveSyncPopover?.isShown == true { liveSyncPopover?.rebuild() }
     }
 
-    private func showLiveSync(from view: NSView) {
+    func showLiveShare() { showLiveShare(from: toolbarController.liveShareItem) }
+
+    private func showLiveShare(from item: NSToolbarItem?) {
         liveSyncPopover?.close()
         let popover = LiveSyncPopoverController(manager: liveSync, viewModel: viewModel)
         liveSyncPopover = popover
-        popover.show(relativeTo: view)
+        popover.show(from: item, fallback: root)
     }
 
     private func syncCheatSheet() {
