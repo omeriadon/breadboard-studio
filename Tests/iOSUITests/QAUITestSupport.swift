@@ -31,6 +31,15 @@ class QAAppTestCase: XCTestCase {
         require(title).tap()
     }
 
+    /// The launch button for joining someone else's circuit, under its current or renamed title.
+    @discardableResult
+    func requireJoin() -> XCUIElement {
+        let titles = NSPredicate(format: "label IN %@", ["Join Network", "Join a Circuit"])
+        let element = app.buttons.matching(titles).firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "the join button never appeared")
+        return element
+    }
+
     func openNewCircuit() {
         tap("New Circuit")
         require("Zoom to Fit", timeout: 20)
