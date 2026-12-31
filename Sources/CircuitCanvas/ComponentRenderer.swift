@@ -3023,12 +3023,23 @@ public enum ComponentRenderer {
         ctx.setFillColor(CGColor(red: 0.24, green: 0.26, blue: 0.30, alpha: 1))
         ctx.fillPath()
 
-        // The names sit between the two columns of pin labels.
+        // The names sit between the two columns of pin labels. Where that gap is too narrow they
+        // run along the chip instead, as they are printed on a real one.
         let room = max(30, body.width - 46)
-        let name = fitted(title, size: 9.5, minimumSize: 6.5, weight: .bold, width: room)
-        drawText(name.text, at: CGPoint(x: body.midX, y: body.midY - 6), font: name.font, color: CGColor(red: 0.90, green: 0.92, blue: 0.96, alpha: 1), in: ctx)
-        let detail = fitted(subtitle, size: 6.5, minimumSize: 5, weight: .semibold, width: room)
-        drawText(detail.text, at: CGPoint(x: body.midX, y: body.midY + 6), font: detail.font, color: CGColor(red: 0.56, green: 0.62, blue: 0.72, alpha: 1), in: ctx)
+        let widest = max(
+            textSize(title, font: cachedMonospacedFont(size: 9.5, weight: .bold)).width,
+            textSize(subtitle, font: cachedMonospacedFont(size: 6.5, weight: .semibold)).width
+        )
+        let runsAlong = widest > room && body.height > body.width
+        ctx.saveGState()
+        ctx.translateBy(x: body.midX, y: body.midY)
+        if runsAlong { ctx.rotate(by: -.pi / 2) }
+        let length = runsAlong ? body.height - 24 : room
+        let name = fitted(title, size: 9.5, minimumSize: 6.5, weight: .bold, width: length)
+        drawText(name.text, at: CGPoint(x: 0, y: runsAlong ? -4.5 : -6), font: name.font, color: CGColor(red: 0.90, green: 0.92, blue: 0.96, alpha: 1), in: ctx)
+        let detail = fitted(subtitle, size: 6.5, minimumSize: 5, weight: .semibold, width: length)
+        drawText(detail.text, at: CGPoint(x: 0, y: runsAlong ? 4.5 : 6), font: detail.font, color: CGColor(red: 0.56, green: 0.62, blue: 0.72, alpha: 1), in: ctx)
+        ctx.restoreGState()
 
         let pinFont = cachedMonospacedFont(size: 6.8, weight: .semibold)
         for pin in descriptor.pins {
