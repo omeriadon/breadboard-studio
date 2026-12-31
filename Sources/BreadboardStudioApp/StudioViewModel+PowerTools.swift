@@ -161,7 +161,7 @@ extension StudioViewModel {
     // MARK: - Panels & Sheets
 
     private var isSheetPresented: Bool {
-        showTemplatesSheet || showCreateICSheet || showEngineeringSheet || showCustomBreadboardSheet
+        showTemplatesSheet || showCreateICSheet || showCustomBreadboardSheet
     }
 
     public func toggleCommandPalette() {
@@ -208,7 +208,7 @@ extension StudioViewModel {
     }
 
     public func showEngineering(_ tab: EngineeringTab) {
-        engineeringTab = tab
-        showEngineeringSheet = true
+        showRightSidebar = true
+        onShowEngineering?(tab)
     }
 }

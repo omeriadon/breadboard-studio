@@ -123,8 +123,6 @@ public final class StudioViewModel: ObservableObject {
     @Published public var showCheatSheet: Bool = false
     @Published public var commandPaletteMode: CommandPaletteMode = .all
     @Published public private(set) var recentComponentIDs: [String] = []
-    @Published public var showEngineeringSheet: Bool = false
-    @Published public var engineeringTab: EngineeringTab = .bom
     @Published public var showCustomBreadboardSheet: Bool = false
     @Published public var showMultimeter: Bool = false
     @Published public var multimeterProbes = MultimeterProbes()
@@ -161,6 +159,8 @@ public final class StudioViewModel: ObservableObject {
     private(set) var probeRecorder = ProbeRecorder(depth: StudioViewModel.scopeHistoryDepth)
     /// The part `⇧D` places again.
     private var lastPlacement: ComponentInstance?
+    /// Parts saved for reuse across documents.
+    var savedParts = SavedPartsStore.shared
     /// Shared by every tab, so parts can be copied from one document into another.
     private static var clipboard: ClipboardPayload?
     weak var responderBeforePalette: NSResponder?
@@ -169,6 +169,10 @@ public final class StudioViewModel: ObservableObject {
     var openInTab: ((URL) -> Bool)?
     /// Set by the window to show the `E` inline quick-edit value popover.
     var onRequestInlineValueEdit: (() -> Void)?
+    /// Set by the window to show a just-saved part in the left sidebar, ready to rename.
+    var onShowSavedPart: ((UUID) -> Void)?
+    /// Set by the window to show the bill of materials or netlist in the right sidebar.
+    var onShowEngineering: ((EngineeringTab) -> Void)?
     /// Set by the window to open the issue pill's list.
     var onShowDiagnostics: (() -> Void)?
     /// Document state from before an in-progress drag or slider edit, recorded on its first change.
@@ -705,6 +709,10 @@ public final class StudioViewModel: ObservableObject {
         showToast("Placed \(copy.label)")
     }
 
+    func noteLastPlacement(_ instance: ComponentInstance) {
+        lastPlacement = instance
+    }
+
     // MARK: - Direct Probing
 
     /// Plots `quantity` on the scope, opening the drawer if needed.
@@ -947,7 +955,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     /// Grid-unit rectangle with exclusive upper bounds.
-    private struct GridRect {
+    struct GridRect {
         var minX, minY, maxX, maxY: Int
 
         func intersects(_ other: GridRect) -> Bool {
@@ -960,7 +968,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     /// Bounds of a component relative to its position, padded so pins never touch a neighbour.
-    private func localBounds(of descriptor: ComponentDescriptor, rotation: Rotation = .deg0) -> GridRect {
+    func localBounds(of descriptor: ComponentDescriptor, rotation: Rotation = .deg0) -> GridRect {
         let corners = [.zero, GridPoint(x: descriptor.bodySize.width, y: descriptor.bodySize.height)]
         let points = (corners + descriptor.pins.map(\.offset)).map { $0.rotated(by: rotation) }
         return GridRect(
@@ -971,12 +979,12 @@ public final class StudioViewModel: ObservableObject {
         )
     }
 
-    private func localBounds(of size: GridSize) -> GridRect {
+    func localBounds(of size: GridSize) -> GridRect {
         GridRect(minX: 0, minY: 0, maxX: size.width + 1, maxY: size.height + 1)
     }
 
     /// First free position for an item with bounds `local`, filling rows below the existing content.
-    private func freePlacementPoint(for local: GridRect) -> GridPoint {
+    func freePlacementPoint(for local: GridRect) -> GridPoint {
         var occupied = document.breadboards.map { localBounds(of: $0.spec.gridSize).offset(by: $0.position) }
         occupied += document.components.compactMap { comp in
             document.descriptor(for: comp.typeID).map {
@@ -2063,6 +2071,12 @@ public final class StudioViewModel: ObservableObject {
         }
         callbacks.onPlaceComponent = { [weak self] typeID, position, rotation in
             self?.addComponent(typeID: typeID, at: position, rotation: rotation)
+        }
+        callbacks.onPlacePart = { [weak self] part, position, rotation in
+            self?.addSavedPart(part, at: position, rotation: rotation)
+        }
+        callbacks.onSaveComponent = { [weak self] id in
+            self?.savePart(componentID: id)
         }
         callbacks.onCursorGridChange = { [weak self] text in
             if self?.cursorLocationText != text {

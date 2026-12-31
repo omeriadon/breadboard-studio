@@ -95,6 +95,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var drawer: OscilloscopeDrawerPanelView?
     private var meter: MultimeterHUDPanelView?
     private var outline: OutlineNetsPanelView?
+    private var savedPartsPanel: SavedPartsPanelView?
+    private var billOfMaterials: BillOfMaterialsPanelView?
+    private var netlist: NetlistPanelView?
+    private var savedPartsObserver: AnyCancellable?
     private var netCache: (document: CircuitDocument, nets: [ElectricalNet])?
     private var selectedNet: Int?
     private let toastLabel = UI.label("", size: 12, weight: .semibold)
@@ -139,7 +143,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// How much of the canvas the open drawer and the gap above it cover.
     private var drawerInset: CGFloat { viewModel.showOscilloscopeDrawer ? drawerHeight + 8 : 0 }
 
-    private enum SheetKind { case templates, createIC, engineering, customBreadboard }
+    private enum SheetKind { case templates, createIC, customBreadboard }
+
+    /// Tab order of the two sidebars.
+    enum LibraryPage: Int { case components, saved, outline }
+    enum InspectorPage: Int { case properties, billOfMaterials, netlist, assistant }
 
     /// - Parameter liveSync: replaces the Bonjour sessions, e.g. in tests.
     init(viewModel: StudioViewModel, liveSync: LiveSyncManager? = nil, showSettings: @escaping () -> Void) {
@@ -154,11 +162,14 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         inspector = InspectorPanelView(viewModel: viewModel)
         statusBar = StatusBarPanelView(viewModel: viewModel)
         libraryGlass = SidebarContainerView([
-            ("square.grid.2x2", "Component Library", library),
-            ("list.bullet.indent", "Outline & Nets", nil),
+            ("square.grid.2x2", "Components", library),
+            ("bookmark", "Saved Parts", nil),
+            ("list.bullet.indent", "Outline & Connections", nil),
         ])
         inspectorGlass = SidebarContainerView([
             ("slider.horizontal.3", "Properties", inspector),
+            ("list.bullet.rectangle", "Bill of Materials", nil),
+            ("doc.plaintext", "SPICE Netlist", nil),
             ("sparkles", "AI Assistant", nil),
         ])
         tabGlass = StudioTheme.glass(tabBar, radius: 10, interactive: false)
@@ -276,6 +287,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         viewModel.openInTab = { [weak self] url in self?.open(url) ?? false }
         viewModel.onRequestInlineValueEdit = { [weak self] in self?.presentInlineValuePopover() }
         viewModel.onRequestPowerPortPicker = { [weak self] in self?.presentPowerPortPicker() }
+        viewModel.onShowSavedPart = { [weak self] id in self?.showSavedPart(id) }
+        viewModel.onShowEngineering = { [weak self] tab in self?.showEngineering(tab) }
         viewModel.onShowDiagnostics = { [weak self] in
             // After the refresh that shows the pill and gives it a frame.
             DispatchQueue.main.async {
@@ -464,7 +477,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         // Sheets, the palette and probe placement belong to the tab being left.
         old.viewModel.showTemplatesSheet = false
         old.viewModel.showCreateICSheet = false
-        old.viewModel.showEngineeringSheet = false
         old.viewModel.showCustomBreadboardSheet = false
         old.viewModel.showCommandPalette = false
         old.viewModel.showCheatSheet = false
@@ -590,8 +602,56 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         libraryGlass.onSelectPage = { [weak self] _ in self?.refresh() }
         inspectorGlass.onSelectPage = { [weak self] _ in self?.refresh() }
 
-        libraryGlass.makePage = { [weak self] _ in self?.makeOutline() ?? NSView() }
-        inspectorGlass.makePage = { [weak self] _ in self?.makeAIPanel() ?? NSView() }
+        libraryGlass.makePage = { [weak self] index in
+            switch LibraryPage(rawValue: index) {
+            case .saved:   self?.makeSavedParts() ?? NSView()
+            case .outline: self?.makeOutline() ?? NSView()
+            default:       NSView()
+            }
+        }
+        inspectorGlass.makePage = { [weak self] index in
+            guard let self else { return NSView() }
+            let current: () -> StudioViewModel = { [unowned self] in viewModel }
+            switch InspectorPage(rawValue: index) {
+            case .billOfMaterials:
+                let view = BillOfMaterialsPanelView(viewModel: current)
+                billOfMaterials = view
+                return view
+            case .netlist:
+                let view = NetlistPanelView(viewModel: current)
+                netlist = view
+                return view
+            case .assistant:
+                return makeAIPanel()
+            default:
+                return NSView()
+            }
+        }
+        // A part saved or renamed anywhere shows at once.
+        savedPartsObserver = viewModel.savedParts.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.savedPartsPanel?.update() } }
+    }
+
+    private func makeSavedParts() -> SavedPartsPanelView {
+        let panel = SavedPartsPanelView(store: viewModel.savedParts) { [unowned self] in viewModel }
+        savedPartsPanel = panel
+        return panel
+    }
+
+    private func showSavedPart(_ id: UUID) {
+        viewModel.showLeftSidebar = true
+        libraryGlass.isHidden = false
+        libraryGlass.select(LibraryPage.saved.rawValue)
+        // Gives a sidebar that was hidden its width before the field takes the keyboard.
+        root.needsLayout = true
+        root.layoutSubtreeIfNeeded()
+        savedPartsPanel?.beginRenaming(id)
+    }
+
+    private func showEngineering(_ tab: EngineeringTab) {
+        inspectorGlass.isHidden = false
+        inspectorGlass.select((tab == .bom ? InspectorPage.billOfMaterials : .netlist).rawValue)
     }
 
     private func makeOutline() -> OutlineNetsPanelView {
@@ -649,7 +709,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private var isOutlineVisible: Bool {
-        viewModel.showLeftSidebar && libraryGlass.selectedPage == 1
+        viewModel.showLeftSidebar && libraryGlass.selectedPage == LibraryPage.outline.rawValue
     }
 
     /// Nets are rebuilt only when the document changes; voltages come from the live snapshot.
@@ -817,7 +877,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         toolRail.update()
         if viewModel.showLeftSidebar { library.update() }
         syncOutline()
-        if viewModel.showRightSidebar { inspector.update() }
+        if viewModel.showRightSidebar {
+            inspector.update()
+            switch InspectorPage(rawValue: inspectorGlass.selectedPage) {
+            case .billOfMaterials: billOfMaterials?.update()
+            case .netlist:         netlist?.update()
+            default:               break
+            }
+        }
+        if viewModel.showLeftSidebar, libraryGlass.selectedPage == LibraryPage.saved.rawValue { savedPartsPanel?.update() }
         statusBar.update()
         if viewModel.showOscilloscopeDrawer { drawer?.update() }
         meter?.update()
@@ -896,7 +964,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func syncSheet() {
         let wanted: SheetKind? = viewModel.showTemplatesSheet ? .templates
             : viewModel.showCreateICSheet ? .createIC
-            : viewModel.showEngineeringSheet ? .engineering
             : viewModel.showCustomBreadboardSheet ? .customBreadboard
             : nil
         guard wanted != sheet?.kind else { return }
@@ -910,7 +977,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         switch wanted {
         case .templates:   controller = TemplatesSheetController(viewModel: viewModel)
         case .createIC:    controller = CreateSubcircuitSheetController(viewModel: viewModel)
-        case .engineering: controller = EngineeringExportSheetController(viewModel: viewModel)
         case .customBreadboard: controller = CustomBreadboardSheetController(viewModel: viewModel)
         }
         controller.onClose = { [weak self] in
@@ -918,7 +984,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             sheet = nil
             viewModel.showTemplatesSheet = false
             viewModel.showCreateICSheet = false
-            viewModel.showEngineeringSheet = false
             viewModel.showCustomBreadboardSheet = false
         }
         sheet = (wanted, controller)

@@ -124,8 +124,16 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
         actions.addArrangedSubview(button)
     }
 
-    private func packageButton() {
+    /// Actions on the selected parts themselves.
+    private func packageButton(savingComponent id: UUID? = nil) {
         form.section {
+            if let id {
+                let save = form.button("Save Part", symbol: "bookmark") { [weak viewModel] in
+                    viewModel?.savePart(componentID: id)
+                }
+                save.toolTip = "Keep this part with its settings, in the Saved Parts tab"
+                form.full(save)
+            }
             let button = form.button("Package as Custom IC…", symbol: "shippingbox") { [weak viewModel] in
                 viewModel?.showCreateICSheet = true
             }
@@ -238,7 +246,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             }
             if isDevBoard { gpioTable(descriptor, componentID: id) }
         }
-        packageButton()
+        packageButton(savingComponent: id)
     }
 
     private func propertyRow(_ spec: PropertySpec, componentID: UUID) {
@@ -644,7 +652,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             form.onUpdate { style.select(current().style) }
 
             form.value("Position") { "X \(current().position.x), Y \(current().position.y)" }
-            form.note("Labels with the same name are one net. GND and 0 are always ground.")
+            form.note("Labels with the same name are connected. GND and 0 are always ground.")
         }
     }
 
@@ -738,9 +746,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             form.buttonGrid([
                 [form.button("PNG") { viewModel.exportPNG() }, form.button("PDF") { viewModel.exportPDF() }],
                 [form.button("SVG") { viewModel.exportSVG() }, form.button("SPICE") { viewModel.exportSPICE() }],
-                [form.button("BOM MD") { viewModel.exportBOM(.markdown) }, form.button("BOM CSV") { viewModel.exportBOM(.csv) }],
             ])
-            form.full(form.button("BOM / SPICE Viewer…") { viewModel.showEngineering(.bom) })
             let analyzer = form.button("Circuit Analyzer…", symbol: "chart.xyaxis.line") { viewModel.showCircuitAnalyzer() }
             analyzer.bezelColor = StudioTheme.accent
             form.full(analyzer)
