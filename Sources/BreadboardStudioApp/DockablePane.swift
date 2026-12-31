@@ -18,6 +18,8 @@ final class PaneHeaderView: FlippedView {
         didSet { apply() }
     }
 
+    /// Off for a panel that can only be closed.
+    var canMinimise = true { didSet { apply() } }
     var isMinimised = false { didSet { if isMinimised != oldValue { apply() } } }
     var isFloating = false { didSet { if isFloating != oldValue { apply() } } }
 
@@ -65,7 +67,7 @@ final class PaneHeaderView: FlippedView {
     private func apply() {
         accessoryStack.isHidden = isMinimised
         floatButton.isHidden = isMinimised || onToggleFloating == nil
-        minimiseButton.isHidden = isMinimised
+        minimiseButton.isHidden = isMinimised || !canMinimise
         restoreButton.isHidden = !isMinimised
         closeButton.isHidden = isMinimised
         let label = isFloating ? "Dock in Main Window" : "Open in Window"
@@ -84,7 +86,7 @@ final class PaneHeaderView: FlippedView {
             menu.items.last?.target = self
         }
         if onToggleFloating != nil { add(isFloating ? "Dock in Main Window" : "Open in Window", #selector(menuFloat)) }
-        add(isMinimised ? "Restore" : "Minimise", #selector(menuMinimise))
+        if canMinimise { add(isMinimised ? "Restore" : "Minimise", #selector(menuMinimise)) }
         add("Close", #selector(menuClose))
         return menu
     }

@@ -546,9 +546,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 !viewModel.selection.componentIDs.isEmpty
             }) { [unowned self] in viewModel.showCreateICSheet = true },
             studio("Part Designer…") { [unowned self] in PartDesignerSheetController.present(viewModel: viewModel) },
-            studio("PCB Sync, DRC & Gerber Export…") { [unowned self] in
-                PCBSyncSheetController.present(viewModel: viewModel)
-            },
+            studio("Update Board from Circuit") { [unowned self] in viewModel.updateBoardFromCircuit() },
+            studio("Auto-Route Board") { [unowned self] in viewModel.toggleAutoRoute() },
+            studio("Arrange Board Parts") { [unowned self] in viewModel.arrangeBoardParts() },
+            studio("Check Board") { [unowned self] in viewModel.checkBoard() },
+            studio("Export for Manufacturing…") { [unowned self] in viewModel.exportForManufacturing() },
             studio("3D PCB Preview…") { [unowned self] in PCB3DPreviewWindowController.present(viewModel: viewModel) },
             .separator(),
             submenu("Wire Routing Style", routing),
