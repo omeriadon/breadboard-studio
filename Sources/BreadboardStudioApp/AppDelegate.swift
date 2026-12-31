@@ -39,13 +39,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             self.pendingURL = nil
             open(pendingURL)
         } else {
-            showWelcome()
+            start()
         }
+        RecoveryPrompt.offer { [weak self] record in self?.restore(record) ?? false }
         // Launch Services activates a bundled app itself, except when asked not to (`open -g`).
         if Bundle.main.bundleIdentifier == nil {
             NSApp.activate()
         }
         startBridge()
+    }
+
+    private func start() {
+        switch settings.launchBehavior {
+        case .welcome:
+            showWelcome()
+        case .newCircuit:
+            showStudio()
+        case .reopenLast:
+            if let last = RecentDocumentsStore.shared.urls.first {
+                open(last)
+            } else {
+                showWelcome()
+            }
+        }
+    }
+
+    /// Opens a recovery copy as an unsaved circuit, never over the file it came from.
+    private func restore(_ record: RecoveryRecord) -> Bool {
+        guard let document = try? CircuitDocument.decodeJSON(record.document) else { return false }
+        showStudio()
+        if !viewModel.isUntouched { windowController?.newTab() }
+        viewModel.replaceDocument(document, url: nil, isSaved: false)
+        viewModel.scheduleZoomToFit()
+        return viewModel.autosaver.run() == .recovered
     }
 
     /// Lets the MCP server drive this instance over localhost.

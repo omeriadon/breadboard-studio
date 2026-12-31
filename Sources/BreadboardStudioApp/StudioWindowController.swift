@@ -129,6 +129,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let liveSync: LiveSyncManager
     private var liveSyncPopover: LiveSyncPopoverController?
     private var liveSyncSetting: AnyCancellable?
+    private var deviceNameSetting: AnyCancellable?
     private var quitObserver: AnyCancellable?
     private let inlineValuePopover = InlineValuePopoverController()
     private let powerPortPicker = PowerPortPickerController()
@@ -371,6 +372,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             liveSync.onJoinedSession = { [weak self] session in self?.openJoined(session) }
             liveSyncSetting = settings.$liveLANSync.dropFirst().sink { [weak self] enabled in
                 self?.liveSync.setEnabled(enabled)
+            }
+            deviceNameSetting = settings.$shareDeviceName.dropFirst().removeDuplicates().sink { [weak self] _ in
+                // Published before the new value is stored.
+                DispatchQueue.main.async { self?.liveSync.deviceNameDidChange() }
             }
             // Sends any edit still waiting on the debounce.
             quitObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
@@ -1278,7 +1283,8 @@ extension StudioWindowController {
                 openConnections: board.airwires.count,
                 isRouting: viewModel.isAutoRouting
             )
-            pane.showBoardPanel(viewModel.pcbPanel, document: viewModel.document)
+            pane.showBoardPanel(viewModel.pcbPanel, document: viewModel.document,
+                                clearanceMM: viewModel.settings.pcbRules.clearanceMM)
         } else {
             let circuit = tab.circuitCanvas(secondary: pane.isSecondary)
             content = circuit

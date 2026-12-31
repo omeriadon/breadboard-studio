@@ -426,10 +426,10 @@ public final class PCBCanvasNSView: NSView {
         guard var preview = route else { return }
         preview.extend(to: routeTarget(at: hover).point)
         for run in preview.runs {
-            PCBRenderer.strokeTrack(run.points, widthMM: 0.4, color: PCBRenderer.copperColor(run.layer), in: ctx)
+            PCBRenderer.strokeTrack(run.points, widthMM: theme.pcbRules.trackWidthMM, color: PCBRenderer.copperColor(run.layer), in: ctx)
         }
         for via in preview.vias {
-            PCBRenderer.fillCircle(world(via), radius: 0.4 * Self.pointsPerMM, color: PCBRenderer.color(0.74, 0.74, 0.76), in: ctx)
+            PCBRenderer.fillCircle(world(via), radius: theme.pcbRules.viaDiameterMM / 2 * Self.pointsPerMM, color: PCBRenderer.color(0.74, 0.74, 0.76), in: ctx)
         }
         let centre = world(preview.end)
         let radius = 6 * ComponentRenderer.screenPoint
@@ -641,7 +641,7 @@ public final class PCBCanvasNSView: NSView {
         guard let draft = route else { return }
         route = nil
         var updated = document
-        draft.commit(to: &updated)
+        draft.commit(to: &updated, rules: theme.pcbRules)
         needsDisplay = true
         guard updated != document else { return }
         document = updated
@@ -649,8 +649,7 @@ public final class PCBCanvasNSView: NSView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
-        if event.modifierFlags.contains(.option) || event.modifierFlags.contains(.command) {
-            let delta = theme.invertScrollZoom ? event.scrollingDeltaY : -event.scrollingDeltaY
+        if let delta = theme.zoomDelta(for: event) {
             zoomBy(factor: CGFloat(pow(1 + 0.008 * theme.zoomSensitivity, delta)), anchor: eventPoint(event))
         } else {
             pan = CGPoint(x: pan.x + event.scrollingDeltaX, y: pan.y + event.scrollingDeltaY)
@@ -658,7 +657,7 @@ public final class PCBCanvasNSView: NSView {
     }
 
     public override func magnify(with event: NSEvent) {
-        zoomBy(factor: max(0.5, min(2, 1 + event.magnification)), anchor: eventPoint(event))
+        zoomBy(factor: max(0.5, min(2, 1 + event.magnification * theme.zoomSensitivity)), anchor: eventPoint(event))
     }
 
     // MARK: - Keyboard

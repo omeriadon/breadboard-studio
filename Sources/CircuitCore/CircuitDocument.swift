@@ -266,7 +266,12 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
 public final class CircuitHistory {
     private var undoStack: [CircuitDocument] = []
     private var redoStack: [CircuitDocument] = []
-    public let maxDepth: Int
+    /// Lowering it drops the oldest steps at once.
+    public var maxDepth: Int {
+        didSet {
+            if undoStack.count > maxDepth { undoStack.removeFirst(undoStack.count - max(maxDepth, 0)) }
+        }
+    }
 
     public init(maxDepth: Int = 100) {
         self.maxDepth = maxDepth

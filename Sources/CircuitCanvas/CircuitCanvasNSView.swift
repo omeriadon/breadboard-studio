@@ -790,7 +790,8 @@ public final class CircuitCanvasNSView: NSView {
                 height: abs(currW.y - startW.y)
             )
             if rect.width > 2 || rect.height > 2 {
-                effectiveSelection = computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel)
+                effectiveSelection = computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel,
+                                                           leftward: currW.x < startW.x)
             } else {
                 effectiveSelection = baseSel
             }
@@ -3034,11 +3035,14 @@ public final class CircuitCanvasNSView: NSView {
         return looseWires.reversed().first { paths[$0.id].map { $0.distance(to: worldPoint) <= tol } ?? false }
     }
 
-    private func computeMarqueeSelection(for rect: CGRect, additive: Bool, baseSelection: CanvasSelection) -> CanvasSelection {
+    private func computeMarqueeSelection(for rect: CGRect, additive: Bool, baseSelection: CanvasSelection,
+                                         leftward: Bool) -> CanvasSelection {
+        let enclose = displayOptions.boxSelection.needsEnclosure(leftward: leftward)
+        func picks(_ item: CGRect) -> Bool { enclose ? rect.contains(item) : rect.intersects(item) }
         var result = additive ? baseSelection : CanvasSelection()
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
-            if rect.intersects(ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)) {
+            if picks(ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)) {
                 result.componentIDs.insert(comp.id)
             }
         }
@@ -3056,17 +3060,23 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
         let paths = drawnWirePaths()
-        for wire in looseWires where paths[wire.id].map({ self.path($0, intersects: rect) }) ?? false {
+        for wire in looseWires where paths[wire.id].map({ wirePath in
+            enclose ? wirePath.runs.allSatisfy { $0.points.allSatisfy(rect.contains) }
+                : self.path(wirePath, intersects: rect)
+        }) ?? false {
             result.wireIDs.insert(wire.id)
         }
-        for bus in document.wireBuses where bus.collapsed && busIntersects(bus, rect) {
+        for bus in document.wireBuses where bus.collapsed && busIntersects(bus, rect)
+            && (!enclose || bus.wireIDs.allSatisfy { id in
+                paths[id]?.runs.allSatisfy { $0.points.allSatisfy(rect.contains) } ?? true
+            }) {
             result.wireIDs.formUnion(bus.wireIDs)
         }
         let equations = equationContext()
-        for label in document.labels where rect.intersects(labelWorldRect(label, equations: equations)) {
+        for label in document.labels where picks(labelWorldRect(label, equations: equations)) {
             result.labelIDs.insert(label.id)
         }
-        for label in document.netLabels where rect.intersects(ComponentRenderer.netLabelWorldRect(label)) {
+        for label in document.netLabels where picks(ComponentRenderer.netLabelWorldRect(label)) {
             result.netLabelIDs.insert(label.id)
         }
         return result
@@ -4222,7 +4232,8 @@ public final class CircuitCanvasNSView: NSView {
                 height: abs(endW.y - startW.y)
             )
             if rect.width > 4 || rect.height > 4 {
-                setSelection(computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel))
+                setSelection(computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel,
+                                                      leftward: endW.x < startW.x))
             }
 
         case .momentaryPress(let compID, _, _):
@@ -4311,10 +4322,9 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
-        if event.modifierFlags.contains(.option) || event.modifierFlags.contains(.command) {
+        if let delta = displayOptions.zoomDelta(for: event) {
             let sensitivity = max(0.1, min(4.0, displayOptions.zoomSensitivity))
-            let deltaY = displayOptions.invertScrollZoom ? event.scrollingDeltaY : -event.scrollingDeltaY
-            let factor = pow(1.0 + 0.008 * sensitivity, deltaY)
+            let factor = pow(1.0 + 0.008 * sensitivity, delta)
             zoomBy(factor: CGFloat(factor), anchorViewPoint: eventViewPoint(event))
         } else {
             panOffset = CGPoint(
@@ -5354,6 +5364,7 @@ public final class CircuitCanvasNSView: NSView {
 
     /// `.generic` is the strongest of AppKit's public trackpad patterns.
     private func triggerHaptic() {
+        guard displayOptions.hapticFeedback else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
     }
 
@@ -5418,6 +5429,7 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onDocumentChange(updated, true)
         triggerHaptic()
         cancelWiring()
+        leaveWireToolIfAsked()
     }
 
     private func branchWireTJunction(targetWire: Wire, from startEP: PinEndpoint, atWorldPoint wp: CGPoint) {
@@ -5485,6 +5497,7 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onDocumentChange(updated, true)
         triggerHaptic()
         cancelWiring()
+        leaveWireToolIfAsked()
     }
 
     private func commitWireAtLastWaypoint() {
@@ -5516,6 +5529,13 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onDocumentChange(updated, false)
         triggerHaptic()
         cancelWiring()
+        leaveWireToolIfAsked()
+    }
+
+    private func leaveWireToolIfAsked() {
+        if !displayOptions.wireToolStaysActive, tool == .wire {
+            callbacks.onToolChange?(.select)
+        }
     }
 
     private func cancelWiring() {
@@ -5819,3 +5839,16 @@ public final class CircuitCanvasNSView: NSView {
     @objc private func ctxResetZoom() { resetZoom() }
 }
 #endif
+
+extension CanvasDisplayOptions {
+    /// How far a scroll zooms, or `nil` when it should pan. Holding ⌘ or ⌥ does the other thing
+    /// for a mouse set to zoom, and zooms otherwise.
+    func zoomDelta(for event: NSEvent) -> CGFloat? {
+        let modified = event.modifierFlags.contains(.option) || event.modifierFlags.contains(.command)
+        let isWheel = !event.hasPreciseScrollingDeltas
+        guard modified != (isWheel && mouseWheelZooms) else { return nil }
+        // A wheel reports lines, about one per notch, where a trackpad reports points.
+        let points = isWheel ? event.scrollingDeltaY * 10 : event.scrollingDeltaY
+        return invertScrollZoom ? points : -points
+    }
+}

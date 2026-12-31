@@ -103,7 +103,7 @@ final class LiveSyncManager {
         DocumentSyncSession(
             document: document,
             transport: transport,
-            deviceName: Host.current().localizedName ?? "Mac",
+            deviceName: LiveSyncManager.deviceName,
             deviceID: DeviceIdentity.installID(hardware: hardwareID),
             removedDevices: DefaultsRemovedDeviceStore(),
             stateStore: FileSyncStateStore()
@@ -184,6 +184,24 @@ final class LiveSyncManager {
         }
         if !enabled { stopBrowsing() }
         onStatusChange?()
+    }
+
+    /// Re-announces under the new name wherever no other device is connected or asking; a
+    /// connected one sees it the next time it joins.
+    func deviceNameDidChange() {
+        stopBrowsing()
+        for link in links.values where link.session != nil && !link.isPaused
+            && link.session?.peers.isEmpty == true && link.requests.isEmpty {
+            stop(link)
+            start(link)
+        }
+    }
+
+    static var deviceName: String {
+        let mac = Host.current().localizedName ?? "Mac"
+        let custom = UserDefaults.standard.string(forKey: DeviceIdentity.customNameKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return custom.isEmpty ? mac : DeviceIdentity.displayName(custom: custom, model: "Mac")
     }
 
     func setPaused(_ paused: Bool, for viewModel: StudioViewModel) {
