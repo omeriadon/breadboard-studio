@@ -122,6 +122,7 @@ final class EditorModel: ObservableObject {
         var options = CanvasDisplayOptions()
         options.showGrid = settings.gridStyle != .hidden
         options.gridStyle = settings.gridStyle
+        options.gridOpacity = settings.gridOpacity
         options.majorGridInterval = settings.majorGridInterval
         options.showCurrentFlow = settings.showCurrentFlow
         options.showVoltageColors = settings.showVoltageColors
@@ -408,6 +409,9 @@ final class EditorModel: ObservableObject {
             advance(by: 1.0 / 60)
         } else {
             snapshot = simulator.solveDC(document: document)
+            // Stopped probes show the current DC value, not a trace of past edits.
+            recorder.clearSamples()
+            recorder.record(snapshot, document: document)
         }
         readingsRevision &+= 1
     }
@@ -422,7 +426,6 @@ final class EditorModel: ObservableObject {
     func probe(_ quantity: ProbeQuantity) {
         // A small window reads one thing at a time.
         if !canEdit || recorder.channels.count >= ProbeRecorder.colorNames.count { recorder.removeAll() }
-        if !isSimulating { play() }
         recorder.add(quantity, document: document)
         recorder.record(snapshot, document: document)
         showsProbe = true

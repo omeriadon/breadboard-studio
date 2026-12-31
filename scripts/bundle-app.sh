@@ -1,6 +1,8 @@
 #!/bin/bash
 # Builds "build/Breadboard Studio.app" from the SwiftPM release binary.
 # Override the toolchain with DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer.
+# Signs with Apple Development and iCloud sync when this Mac has a matching provisioning
+# profile, ad hoc otherwise (CI, other Macs). BREADBOARD_ADHOC=1 forces ad hoc.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
@@ -144,6 +146,19 @@ done
 add_sdk_keys "$PLIST"
 plutil -lint "$PLIST"
 
+# Apple signing if possible: see scripts/find-mac-signing.py. To create or renew the profile,
+# let Xcode's automatic signing build any macOS app with this bundle ID and the iCloud
+# key-value storage capability under team P6PV2R9443.
+IDENTITY="-"
+PROFILE=""
+if [[ "${BREADBOARD_ADHOC:-0}" != 1 ]]; then
+    SIGNING="$(python3 -I "$ROOT/scripts/find-mac-signing.py")"
+    if [[ -n "$SIGNING" ]]; then
+        IDENTITY="${SIGNING%%$'\t'*}"
+        PROFILE="${SIGNING#*$'\t'}"
+    fi
+fi
+
 # Quick Look extensions. Usage: make_appex <SwiftPM product> <extension point> <class> <display name> <id suffix> [extra attribute XML]
 make_appex() {
     local name="$1" appex="$CONTENTS/PlugIns/$1.appex"
@@ -181,7 +196,7 @@ make_appex() {
 APPEX
     add_sdk_keys "$appex/Contents/Info.plist"
     plutil -lint -s "$appex/Contents/Info.plist"
-    codesign --force --sign - --entitlements "$ROOT/QuickLookExtension/QuickLook.entitlements" "$appex"
+    codesign --force --sign "$IDENTITY" --entitlements "$ROOT/QuickLookExtension/QuickLook.entitlements" "$appex"
 }
 make_appex BreadboardQuickLookThumbnail com.apple.quicklook.thumbnail ThumbnailProvider \
     "Breadboard Thumbnails" quicklook-thumbnail
@@ -189,9 +204,17 @@ make_appex BreadboardQuickLookPreview com.apple.quicklook.preview PreviewProvide
     "Breadboard Preview" quicklook-preview "<key>QLIsDataBasedPreview</key><true/>"
 
 # Sign inside out. No --deep when signing: it would strip the extensions' sandbox entitlements.
-codesign --force --sign - "$CONTENTS/MacOS/BreadboardStudioMCP"
-codesign --force --sign - "$CONTENTS/Frameworks/SFGiant.framework"
-codesign --force --sign - "$APP"
+# Restricted (iCloud) entitlements go on the app alone, which is what carries the profile.
+codesign --force --sign "$IDENTITY" "$CONTENTS/MacOS/BreadboardStudioMCP"
+codesign --force --sign "$IDENTITY" "$CONTENTS/Frameworks/SFGiant.framework"
+if [[ -n "$PROFILE" ]]; then
+    cp "$PROFILE" "$CONTENTS/embedded.provisionprofile"
+    codesign --force --sign "$IDENTITY" --entitlements "$ROOT/scripts/BreadboardStudio-macOS.entitlements" "$APP"
+    echo "Signed with Apple Development and iCloud sync"
+else
+    codesign --force --sign - "$APP"
+    echo "Signed ad hoc: no iCloud sync"
+fi
 codesign --verify --deep --strict "$APP"
 
 # Register the document type, icon and extensions with Launch Services and PlugInKit (no launch).

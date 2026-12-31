@@ -53,6 +53,7 @@ public final class SyncedSettingsStore: ObservableObject {
         "studio.breadboardFinish",
         // Canvas & grid
         "studio.gridStyle",
+        "studio.gridOpacity",
         "studio.majorGridInterval",
         "studio.crosshairMode",
         "studio.showFullCrosshair",
