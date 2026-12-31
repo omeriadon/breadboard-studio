@@ -26,6 +26,8 @@
 		BB105000000000000000000B = {isa = PBXBuildFile; fileRef = BB105000000000000000000A;};
 		BB105000000000000000000C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncedSettingsStore.swift; sourceTree = "<group>";};
 		BB105000000000000000000D = {isa = PBXBuildFile; fileRef = BB105000000000000000000C;};
+		BB1050000000000000000024 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiringPreviews.swift; sourceTree = "<group>";};
+		BB1050000000000000000025 = {isa = PBXBuildFile; fileRef = BB1050000000000000000024;};
 		BB1050000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsVisualPickers.swift; sourceTree = "<group>";};
 		BB1050000000000000000021 = {isa = PBXBuildFile; fileRef = BB1050000000000000000020;};
 		BB1050000000000000000003 = {isa = XCLocalSwiftPackageReference; relativePath = "..";};
@@ -35,10 +37,10 @@
 		BB105000000000000000000F = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>";};
 		BB1050000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BreadboardStudioiOS.entitlements; sourceTree = "<group>";};
 		BB1050000000000000000011 = {isa = PBXFileSystemSynchronizedRootGroup; path = BreadboardStudioiOS; sourceTree = "<group>";};
-		BB1050000000000000000012 = {isa = PBXGroup; children = (BB105000000000000000000A, BB105000000000000000000C, BB1050000000000000000020); name = "Shared with Mac"; path = ../Sources/BreadboardStudioApp; sourceTree = "<group>";};
+		BB1050000000000000000012 = {isa = PBXGroup; children = (BB105000000000000000000A, BB105000000000000000000C, BB1050000000000000000020, BB1050000000000000000024); name = "Shared with Mac"; path = ../Sources/BreadboardStudioApp; sourceTree = "<group>";};
 		BB1050000000000000000013 = {isa = PBXGroup; children = (BB105000000000000000000E, BB1060000000000000000002); name = Products; sourceTree = "<group>";};
 		BB1050000000000000000014 = {isa = PBXGroup; children = (BB1050000000000000000011, BB1060000000000000000001, BB1050000000000000000012, BB105000000000000000000F, BB1050000000000000000010, BB1050000000000000000022, BB1050000000000000000013); sourceTree = "<group>";};
-		BB1050000000000000000015 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BB105000000000000000000B, BB105000000000000000000D, BB1050000000000000000021); runOnlyForDeploymentPostprocessing = 0;};
+		BB1050000000000000000015 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BB105000000000000000000B, BB105000000000000000000D, BB1050000000000000000021, BB1050000000000000000025); runOnlyForDeploymentPostprocessing = 0;};
 		BB1050000000000000000016 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (BB1050000000000000000002, BB1050000000000000000005, BB1050000000000000000007, BB1050000000000000000009); runOnlyForDeploymentPostprocessing = 0;};
 		BB1050000000000000000017 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
 		BB1050000000000000000019 = {isa = PBXNativeTarget; buildConfigurationList = BB1050000000000000000018; buildPhases = (BB1050000000000000000023, BB1050000000000000000015, BB1050000000000000000016, BB1050000000000000000017); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (BB1050000000000000000011); name = BreadboardStudioiOS; packageProductDependencies = (BB1050000000000000000001, BB1050000000000000000004, BB1050000000000000000006, BB1050000000000000000008); productName = BreadboardStudioiOS; productReference = BB105000000000000000000E; productType = "com.apple.product-type.application";};
