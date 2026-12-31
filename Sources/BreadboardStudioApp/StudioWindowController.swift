@@ -615,6 +615,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func makeAIPanel() -> AIPanelView {
         AIPanelView(
             circuitContextProvider: { [weak self] in self?.viewModel.aiCircuitContext() ?? "" },
+            viewModelProvider: { [weak self] in self?.viewModel },
             onOpenSettings: { [weak self] in self?.showSettings() }
         )
     }
