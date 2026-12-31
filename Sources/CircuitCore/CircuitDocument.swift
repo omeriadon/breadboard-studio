@@ -281,6 +281,12 @@ public final class CircuitHistory {
         for index in redoStack.indices { redoStack[index].title = title }
     }
 
+    /// Folds every step recorded since `document` was current into one.
+    public func collapse(to document: CircuitDocument) {
+        guard let index = undoStack.lastIndex(of: document) else { return }
+        undoStack.removeSubrange((index + 1)...)
+    }
+
     public func clear() {
         undoStack.removeAll()
         redoStack.removeAll()

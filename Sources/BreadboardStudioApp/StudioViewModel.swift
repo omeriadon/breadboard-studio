@@ -139,6 +139,12 @@ public final class StudioViewModel: ObservableObject {
     }
     public let canvasController = CanvasController()
     public let history = CircuitHistory()
+
+    /// Set while the MCP bridge is carrying out a request.
+    var isApplyingBridgeEdit = false
+    /// The document when the current AI request started; `nil` when none is running.
+    private var aiRequestStart: CircuitDocument?
+    private var editedByUserDuringAIRequest = false
     public let settings: StudioSettings
     private let simulator = CircuitSimulator()
     var analyzerController: CircuitAnalyzerWindowController?
@@ -459,6 +465,7 @@ public final class StudioViewModel: ObservableObject {
         // An edit built from an older copy is still the same circuit to live sync.
         if updated.id == nil { updated.id = document.id }
         guard updated != document else { return }
+        if !isApplyingBridgeEdit { editedByUserDuringAIRequest = true }
         if recordUndo {
             commitUndoGroup()
             history.recordSnapshot(document)
@@ -468,6 +475,41 @@ public final class StudioViewModel: ObservableObject {
         }
         document = updated
         documentDidChange()
+    }
+
+    // MARK: - AI Edits
+
+    /// Remembers where an AI request started, for `finishAIRequest(reply:)`.
+    func beginAIRequest() {
+        commitUndoGroup()
+        aiRequestStart = document
+        editedByUserDuringAIRequest = false
+    }
+
+    /// Applies the actions in `reply` and reports everything the request changed, including edits
+    /// made through MCP tools. The whole request undoes as one step, unless the user also edited
+    /// meanwhile; then their steps are left alone and only the reply's actions are reported.
+    func finishAIRequest(reply: String) -> (report: AICircuitActionReport, result: CircuitDocument)? {
+        commitUndoGroup()
+        let start = aiRequestStart ?? document
+        let isOnlyAI = aiRequestStart != nil && !editedByUserDuringAIRequest
+        aiRequestStart = nil
+        let toolResult = document
+
+        let executor = AICircuitActionExecutor(wireColor: settings.wireColor, routingStyle: settings.wireRoutingStyle,
+                                               breadboardFinish: settings.breadboardFinish)
+        let applied = executor.apply(reply: reply, to: document)
+        if let applied { applyDocumentChange(applied.document) }
+
+        var report = applied?.report ?? AICircuitActionReport()
+        if isOnlyAI, toolResult != start {
+            history.collapse(to: start)
+            updateHistoryFlags()
+            report.countToolEdits(from: start, to: toolResult)
+        }
+        guard applied != nil || !report.summary.isEmpty else { return nil }
+        if document != start { scheduleZoomToFit() }
+        return (report, document)
     }
 
     // MARK: - Live Sync
@@ -490,6 +532,7 @@ public final class StudioViewModel: ObservableObject {
     func applyRemoteDocument(_ merged: CircuitDocument) {
         let before = document
         guard merged != before else { return }
+        editedByUserDuringAIRequest = true
         pendingUndoSnapshot = pendingUndoSnapshot?.rebasing(from: before, to: merged)
         history.rewrite(current: merged) { $0.rebasing(from: before, to: merged) }
         document = merged
@@ -506,6 +549,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func undo() {
+        editedByUserDuringAIRequest = true
         commitUndoGroup()
         guard let previous = history.undo(current: document) else { return }
         document = previous
@@ -515,6 +559,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func redo() {
+        editedByUserDuringAIRequest = true
         commitUndoGroup()
         guard let next = history.redo(current: document) else {
             updateHistoryFlags()
