@@ -623,8 +623,7 @@ public struct BuiltInSemiconductorsPack: ComponentPack {
                     PropertySpec(key: "kp", label: "Kp (0 = from Rds)", defaultValue: .double(0.0), control: .numeric(min: 0.0, max: 100.0, step: 0.1, unit: "A/V²")),
                     PropertySpec(key: "lambda", label: "Lambda", defaultValue: .double(0.01), control: .numeric(min: 0.0, max: 0.2, step: 0.005, unit: "1/V"))
                 ],
-                // There is no P-channel symbol yet, so the canvas draws the N-channel one.
-                symbolKind: .nMosfet,
+                symbolKind: .pMosfet,
                 simulationModelID: "p_mosfet"
             ),
             ComponentDescriptor(

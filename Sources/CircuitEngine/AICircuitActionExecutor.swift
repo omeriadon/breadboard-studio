@@ -175,7 +175,7 @@ public struct AICircuitActionExecutor: Sendable {
         if let exact = document.descriptor(for: name) { return exact }
         let key = normalized(name)
         guard !key.isEmpty else { return nil }
-        let all = ComponentCatalog.shared.allDescriptors + document.subcircuits.map { $0.makeDescriptor() }
+        let all = ComponentCatalog.shared.allDescriptors + document.localDescriptors
         return all.first { normalized($0.typeID) == key }
             ?? typeAliases[key].flatMap { document.descriptor(for: $0) }
             ?? all.first { normalized($0.displayName) == key }
@@ -253,7 +253,7 @@ public struct AICircuitActionExecutor: Sendable {
 
     /// The action format and parts list that go in the system prompt.
     public static func instructions(for document: CircuitDocument) -> String {
-        let descriptors = ComponentCatalog.shared.allDescriptors + document.subcircuits.map { $0.makeDescriptor() }
+        let descriptors = ComponentCatalog.shared.allDescriptors + document.localDescriptors
         let parts = descriptors.map { descriptor in
             let pins = descriptor.pins.map { $0.id }.joined(separator: ",")
             let properties = descriptor.properties.map(\.key).joined(separator: ",")

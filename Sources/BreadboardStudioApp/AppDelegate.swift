@@ -545,6 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Package Selection as Custom IC…", when: { [unowned self] in
                 !viewModel.selection.componentIDs.isEmpty
             }) { [unowned self] in viewModel.showCreateICSheet = true },
+            studio("Part Designer…") { [unowned self] in PartDesignerSheetController.present(viewModel: viewModel) },
             studio("PCB Sync, DRC & Gerber Export…") { [unowned self] in
                 PCBSyncSheetController.present(viewModel: viewModel)
             },
@@ -593,6 +594,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             command("Circuit Analyzer…", "a", [.command, .option], available: { [unowned self] in isUnblocked }) {
                 [unowned self] in viewModel.showCircuitAnalyzer()
             },
+            studio("Testbench…") { [unowned self] in TestbenchSheetController.present(viewModel: viewModel) },
+            studio("Check Lab Work…") { [unowned self] in LabCheckSheetController.present(viewModel: viewModel) },
             studio("Run Electrical Rules Check (ERC)") { [unowned self] in viewModel.runRulesCheck() },
             studio("Clear Oscilloscope") { [unowned self] in viewModel.clearOscilloscope() },
         ])
