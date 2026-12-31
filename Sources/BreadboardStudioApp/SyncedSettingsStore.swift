@@ -74,6 +74,13 @@ public final class SyncedSettingsStore: ObservableObject {
         "studio.wireRoutingStyle",
         "studio.wireColor",
         "studio.wireThickness",
+        "studio.routingMode",
+        "studio.crossingStyle",
+        "studio.cornerStyle",
+        "studio.junctionDots",
+        "studio.currentDirection",
+        "studio.defaultLengthUnit",
+        "studio.defaultGridSpacing",
         // Simulation
         "studio.simulationSpeed",
         "studio.showCurrentFlow",

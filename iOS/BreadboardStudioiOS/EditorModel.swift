@@ -146,6 +146,9 @@ final class EditorModel: ObservableObject {
         options.wireColor = settings.wireColor
         options.wireRoutingStyle = settings.wireRoutingStyle
         options.wireThickness = settings.wireThickness
+        options.routingMode = settings.wireRoutingMode
+        options.wireAppearance = settings.wireAppearance
+        options.currentDirection = settings.currentDirection
         options.currentDotSpeed = settings.currentFlowSpeed
         options.themePreset = settings.themePreset
         options.renderStyle = settings.renderStyle
@@ -288,9 +291,15 @@ final class EditorModel: ObservableObject {
                   ($0.start == start && $0.end == end) || ($0.start == end && $0.end == start)
               }) else { return }
         var updated = document
+        let options = displayOptions
+        var waypoints: [GridPoint] = []
+        if options.routingMode == .autoRoute,
+           let a = document.worldPosition(for: start), let b = document.worldPosition(for: end) {
+            waypoints = document.newWireWaypoints(from: a, to: b, through: [], mode: .autoRoute, style: .orthogonal)
+        }
         updated.wires.append(Wire(
             start: start, end: end, color: settings.wireColor,
-            routingStyle: settings.wireRoutingStyle, waypoints: [], label: ""
+            routingStyle: options.effectiveWireStyle, waypoints: waypoints, label: ""
         ))
         apply(updated)
     }

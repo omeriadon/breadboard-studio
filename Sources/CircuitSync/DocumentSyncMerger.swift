@@ -52,6 +52,10 @@ public struct DocumentSyncMerger: Sendable {
         scalar("title", seeding ? nil : old.title, new.title, into: &changes)
         scalar("notes", seeding ? nil : old.notes, new.notes, into: &changes)
         scalar("schemaVersion", seeding ? nil : old.schemaVersion, new.schemaVersion, into: &changes)
+        // Absent until someone changes them, so documents that never do keep the same records.
+        if old.units != new.units || (seeding && new.units != nil) {
+            scalar("units", nil, new.resolvedUnits, into: &changes)
+        }
         diff(.breadboards, old.breadboards, new.breadboards, into: &changes)
         diff(.components, old.components, new.components, into: &changes)
         diff(.wires, old.wires, new.wires, into: &changes)
@@ -175,6 +179,7 @@ public struct DocumentSyncMerger: Sendable {
         case .scalar:
             switch record.key.id {
             case "title", "notes": return (try? SyncCoding.decode(String.self, from: value)) != nil
+            case "units": return (try? SyncCoding.decode(DocumentUnits.self, from: value)) != nil
             case "schemaVersion": return (try? SyncCoding.decode(Int.self, from: value)) != nil
             default: return false
             }
@@ -231,6 +236,8 @@ public struct DocumentSyncMerger: Sendable {
             wireBuses: items(.wireBuses),
             customParts: items(.customParts)
         )
+
+        result.resolvedUnits = scalarValue("units", DocumentUnits.standard)
 
         // A wire drawn on one device to something another device deleted would dangle. Hide
         // it rather than delete it, so it returns if the target is restored. This asks only

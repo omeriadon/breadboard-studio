@@ -275,8 +275,8 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Add Power Port…", "bolt.fill", "⇧P", keywords: "gnd ground vcc supply rail 3.3v 5v 12v vbat") {
                 viewModel.requestPowerPort()
             },
-            action("Auto-Route Wires", "point.topleft.down.curvedto.point.bottomright.up", keywords: "router obstacle avoid tidy") {
-                viewModel.canvasController.canvasView?.autoRouteSelectedWires()
+            action("Tidy Wires", "point.topleft.down.curvedto.point.bottomright.up", keywords: "router auto-route obstacle avoid neat") {
+                viewModel.canvasController.canvasView?.tidyWires()
             },
             action("Clean Up Wires", "wand.and.stars", keywords: "merge stubs junction tidy") {
                 viewModel.canvasController.canvasView?.cleanUpWires()

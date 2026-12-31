@@ -109,6 +109,9 @@ public final class StudioViewModel: ObservableObject {
         didSet { if hoveredStatus != oldValue { onStatusTextChange?() } }
     }
     /// Breadboard hole or grid cell under the cursor, e.g. "BB1 · E14".
+    public var cursorPositionText: String? {
+        didSet { if cursorPositionText != oldValue { onStatusTextChange?() } }
+    }
     public var cursorLocationText: String? {
         didSet { if cursorLocationText != oldValue { onStatusTextChange?() } }
     }
@@ -204,7 +207,8 @@ public final class StudioViewModel: ObservableObject {
     public init(settings: StudioSettings? = nil, document: CircuitDocument? = nil) {
         let settings = settings ?? .shared
         self.settings = settings
-        let initial = document ?? TemplateLibrary.makeBlankFreeForm()
+        var initial = document ?? TemplateLibrary.makeBlankFreeForm()
+        if document == nil { initial.resolvedUnits = settings.newDocumentUnits }
         self.document = initial
         self.savedDocument = initial
         self.simulationSpeed = settings.defaultSimulationSpeed
@@ -261,6 +265,9 @@ public final class StudioViewModel: ObservableObject {
         options.wireColor = settings.wireColor
         options.wireRoutingStyle = settings.wireRoutingStyle
         options.wireThickness = settings.wireThickness
+        options.routingMode = settings.wireRoutingMode
+        options.wireAppearance = settings.wireAppearance
+        options.currentDirection = settings.currentDirection
         options.currentDotSpeed = settings.currentFlowSpeed
         options.appearanceOverride = settings.canvasOverride
         options.accentHex = settings.accentHex
@@ -1648,6 +1655,7 @@ public final class StudioViewModel: ObservableObject {
         guard confirmDiscardIfNeeded(actionTitle: "opening a template") else { return false }
         var newDoc = template.build()
         Self.applyFinish(settings.breadboardFinish, to: &newDoc)
+        newDoc.resolvedUnits = settings.newDocumentUnits
         replaceDocument(newDoc, url: nil)
         if template.id == "rc_charging" || template.id == "raspberry_pi_breadboard" {
             showOscilloscopeDrawer = true
@@ -1667,6 +1675,7 @@ public final class StudioViewModel: ObservableObject {
             + ["", "Hints:"]
             + lab.hints.map { "• \($0)" }).joined(separator: "\n")
         Self.applyFinish(settings.breadboardFinish, to: &newDoc)
+        newDoc.resolvedUnits = settings.newDocumentUnits
         replaceDocument(newDoc, url: nil)
         activeLabID = lab.id
         if settings.zoomToFitOnLoad { scheduleZoomToFit() }
@@ -1776,7 +1785,9 @@ public final class StudioViewModel: ObservableObject {
 
     public func newFreeFormDocument() {
         guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
-        replaceDocument(TemplateLibrary.makeBlankFreeForm(), url: nil)
+        var blank = TemplateLibrary.makeBlankFreeForm()
+        blank.resolvedUnits = settings.newDocumentUnits
+        replaceDocument(blank, url: nil)
         scheduleZoomToFit()
         showToast("New free-form circuit")
     }
@@ -1787,6 +1798,7 @@ public final class StudioViewModel: ObservableObject {
             BreadboardInstance(kind: .half400, label: "BB1", position: GridPoint(x: 6, y: 4)),
         ])
         Self.applyFinish(settings.breadboardFinish, to: &blank)
+        blank.resolvedUnits = settings.newDocumentUnits
         replaceDocument(blank, url: nil)
         scheduleZoomToFit()
         showToast("New breadboard circuit")
@@ -1805,7 +1817,8 @@ public final class StudioViewModel: ObservableObject {
             switch SPICESubcircuitEngine.load(text, title: url.deletingPathExtension().lastPathComponent) {
             case .nothing(let warnings):
                 presentError(title: "Nothing to Import", message: warnings.prefix(12).joined(separator: "\n"))
-            case .circuit(let imported, let warnings):
+            case .circuit(var imported, let warnings):
+                imported.resolvedUnits = settings.newDocumentUnits
                 guard confirmDiscardIfNeeded(actionTitle: "importing a netlist") else { return }
                 replaceDocument(imported, url: nil, isSaved: false)
                 scheduleZoomToFit()
@@ -1957,7 +1970,9 @@ public final class StudioViewModel: ObservableObject {
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
-                showPinLabels: displayOptions.showPinLabels
+                showPinLabels: displayOptions.showPinLabels,
+                wiring: displayOptions.wireAppearance,
+                wireWidth: displayOptions.wireThickness
             )
         }
     }
@@ -1970,7 +1985,9 @@ public final class StudioViewModel: ObservableObject {
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
-                showPinLabels: displayOptions.showPinLabels
+                showPinLabels: displayOptions.showPinLabels,
+                wiring: displayOptions.wireAppearance,
+                wireWidth: displayOptions.wireThickness
             )
         }
     }
@@ -1983,7 +2000,9 @@ public final class StudioViewModel: ObservableObject {
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
-                showPinLabels: displayOptions.showPinLabels
+                showPinLabels: displayOptions.showPinLabels,
+                wiring: displayOptions.wireAppearance,
+                wireWidth: displayOptions.wireThickness
             ).utf8)
         }
     }
@@ -2109,6 +2128,9 @@ public final class StudioViewModel: ObservableObject {
             if self?.cursorLocationText != text {
                 self?.cursorLocationText = text
             }
+        }
+        callbacks.onCursorPositionChange = { [weak self] text in
+            self?.cursorPositionText = text
         }
         callbacks.onEditLabel = { [weak self] id in
             // A turn later, so the modal prompt does not run inside the canvas's mouse handling.

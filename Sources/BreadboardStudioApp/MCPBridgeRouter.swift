@@ -179,7 +179,10 @@ struct MCPBridgeRouter {
     }
 
     private func screenshot() throws -> JSONValue {
-        guard let png = CircuitExporter.exportPNG(document: document, snapshot: viewModel.snapshot, scale: 2.0) else {
+        guard let png = CircuitExporter.exportPNG(
+            document: document, snapshot: viewModel.snapshot, scale: 2.0,
+            wiring: viewModel.displayOptions.wireAppearance, wireWidth: viewModel.displayOptions.wireThickness
+        ) else {
             throw MCPBridgeError("Could not render the circuit")
         }
         return ["mimeType": "image/png", "base64": .string(png.base64EncodedString())]
@@ -433,6 +436,7 @@ struct MCPBridgeRouter {
         try requireDiscardable(params)
         var loaded = template.build()
         StudioViewModel.applyFinish(viewModel.settings.breadboardFinish, to: &loaded)
+        loaded.resolvedUnits = viewModel.settings.newDocumentUnits
         viewModel.replaceDocument(loaded, url: nil)
         viewModel.scheduleZoomToFit()
         return changed(["loaded": .string(id), "title": .string(loaded.title)])

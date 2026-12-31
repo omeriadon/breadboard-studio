@@ -1,6 +1,8 @@
 import AppKit
+import CircuitCanvas
 import CircuitCore
 import CircuitEngine
+import Combine
 
 /// Hover readout, cursor hole, mode, total power.
 @MainActor
@@ -12,6 +14,13 @@ final class StatusBarPanelView: FlippedView {
     private let state = UI.label("", size: 10.5, weight: .semibold)
     private let power = UI.label("", size: 10.5, weight: .medium, color: .secondaryLabelColor, mono: true)
     private var freeForm: ActionButton!
+    private var scale: ActionButton!
+    private let position = UI.label("", size: 11, weight: .semibold, mono: true)
+    private let routing = GlassSegmentedControl(
+        WireRoutingMode.allCases.map { .init($0.title) }, controlSize: .small
+    )
+    private var scalePopover: DocumentScalePopoverController?
+    private var observers: Set<AnyCancellable> = []
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
@@ -26,17 +35,31 @@ final class StatusBarPanelView: FlippedView {
         freeForm.setButtonType(.pushOnPushOff)
         freeForm.toolTip = "Allow Free-Form Placement"
 
+        scale = ActionButton("", symbol: nil) { [weak self] in self?.showScalePopover() }
+        scale.bezelStyle = .accessoryBarAction
+        scale.controlSize = .small
+        scale.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        scale.toolTip = "Scale and Units"
+        scale.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        routing.toolTip = "Wire Routing"
+        routing.setAccessibilityLabel("Wire Routing")
+        routing.setContentCompressionResistancePriority(.required, for: .horizontal)
+        routing.onSelect = { [weak viewModel] index in
+            viewModel?.setSetting(\.wireRoutingMode, WireRoutingMode.allCases[index])
+        }
+
         dot.translatesAutoresizingMaskIntoConstraints = false
         dot.widthAnchor.constraint(equalToConstant: 6).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
 
         message.lineBreakMode = .byTruncatingMiddle
-        for label in [cursor, state, power] {
+        for label in [cursor, position, state, power] {
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
         let modeGroup = UI.stack([dot, state], spacing: 5)
         modeGroup.setHuggingPriority(.required, for: .horizontal)
-        let row = UI.stack([message, UI.spacer(), cursor, freeForm, modeGroup, power], spacing: 12)
+        let row = UI.stack([message, UI.spacer(), cursor, position, scale, routing, freeForm, modeGroup, power], spacing: 12)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
@@ -44,6 +67,31 @@ final class StatusBarPanelView: FlippedView {
             row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+
+        // The grid's spacing on screen changes with the zoom, not only with the document.
+        viewModel.canvasController.$zoomPercentage
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateScale() }
+            .store(in: &observers)
+    }
+
+    private func updateScale() {
+        let settings = viewModel.settings
+        // The board layout has no grid lines of its own.
+        scale.isHidden = viewModel.canvasController.pcbView != nil
+        let step = CanvasGrid.visibleStep(
+            style: settings.gridStyle,
+            zoom: CGFloat(viewModel.canvasController.zoomPercentage) / 100,
+            majorInterval: settings.majorGridInterval
+        )
+        let title = "Grid \(viewModel.document.resolvedUnits.format(squares: Double(step)))"
+        if scale.title != title { scale.title = title }
+    }
+
+    private func showScalePopover() {
+        let popover = DocumentScalePopoverController(viewModel: viewModel)
+        scalePopover = popover
+        popover.show(relativeTo: scale)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -54,6 +102,8 @@ final class StatusBarPanelView: FlippedView {
         message.stringValue = viewModel.hoveredStatus ?? (viewModel.hasUnsavedChanges ? "\(name) — Edited" : name)
         message.textColor = viewModel.hoveredStatus == nil ? .secondaryLabelColor : .labelColor
         cursor.stringValue = viewModel.cursorLocationText ?? ""
+        position.stringValue = viewModel.cursorPositionText ?? ""
+        position.isHidden = viewModel.cursorPositionText == nil
         // Over a tie point the hover status repeats the cursor location; show it once.
         let plain = { (text: String) in text.filter { $0.isLetter || $0.isNumber } }
         cursor.isHidden = viewModel.cursorLocationText.map { location in
@@ -63,6 +113,8 @@ final class StatusBarPanelView: FlippedView {
 
     func update() {
         updateStatusText()
+        updateScale()
+        routing.selectedSegment = WireRoutingMode.allCases.firstIndex(of: viewModel.settings.wireRoutingMode) ?? 0
 
         let color: NSColor
         if !viewModel.isSimulating {

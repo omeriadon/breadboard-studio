@@ -34,6 +34,8 @@ public struct CircuitScene {
     public var animationPhase: Double
     /// A wire being drawn, from an existing endpoint to a finger or Pencil.
     public var wirePreview: (start: PinEndpoint, to: CGPoint)?
+    /// Routes the Direct preview around bodies and wires too, as the Mac canvas does.
+    var routesDirectPreview = false
     /// Spots with a scope probe on them.
     public var probePoints: [CGPoint] = []
     /// The scale the caller applied to the context, so outlines and markers keep their screen size.
@@ -112,7 +114,10 @@ public struct CircuitScene {
     }
 
     /// The topmost thing within `tolerance` world points. Pins and holes win over the bodies under them.
-    public static func hitTest(_ point: CGPoint, in document: CircuitDocument, tolerance: CGFloat) -> CircuitHit? {
+    public static func hitTest(
+        _ point: CGPoint, in document: CircuitDocument, tolerance: CGFloat,
+        appearance: WireAppearance = WireAppearance()
+    ) -> CircuitHit? {
         func distance(_ other: CGPoint) -> CGFloat { hypot(point.x - other.x, point.y - other.y) }
 
         var pin: (hit: CircuitHit, distance: CGFloat)?
@@ -140,11 +145,9 @@ public struct CircuitScene {
                 .insetBy(dx: -4, dy: -4).contains(point)
         }) { return .component(component.id) }
 
+        let paths = document.wirePaths(appearance: appearance)
         for wire in document.wires.reversed() {
-            guard let points = wirePoints(wire, in: document) else { continue }
-            let area = ComponentRenderer.makeWirePath(points: points, style: wire.routingStyle)
-                .copy(strokingWithWidth: tolerance * 1.4, lineCap: .round, lineJoin: .round, miterLimit: 2)
-            if area.contains(point) { return .wire(wire.id) }
+            if let path = paths[wire.id], path.distance(to: point) <= tolerance * 0.7 { return .wire(wire.id) }
         }
 
         let grid = GridPoint.fromCanvasPoint(point)
@@ -208,6 +211,7 @@ public struct CircuitScene {
 
         PCBRenderer.draw(document, in: ctx, theme: theme)
 
+        let paths = document.wirePaths(appearance: options.wireAppearance, wireWidth: wireWidth)
         for wire in document.wires {
             guard let points = Self.wirePoints(wire, in: document) else { continue }
             let telemetry = live.wireTelemetry[wire.id]
@@ -225,13 +229,16 @@ public struct CircuitScene {
                 isSimulating: simulating,
                 renderStyle: options.renderStyle,
                 theme: theme,
+                path: paths[wire.id],
+                currentDirection: options.currentDirection,
                 in: ctx
             )
         }
 
         ComponentRenderer.drawSolderJunctionDots(
             for: document, nodeVoltages: live.nodeVoltages, showVoltageColors: showVoltage,
-            wireThickness: wireWidth, isSimulating: simulating, theme: theme, in: ctx
+            wireThickness: wireWidth, isSimulating: simulating, size: options.wireAppearance.junction,
+            theme: theme, in: ctx
         )
 
         let connected = Set(document.wires.flatMap { [$0.start, $0.end] })
@@ -273,21 +280,35 @@ public struct CircuitScene {
         }
 
         if let wirePreview, let start = document.worldPosition(for: wirePreview.start) {
-            ComponentRenderer.drawWire(
-                points: WireRouter.route(
-                    from: start, to: GridPoint.fromCanvasPoint(wirePreview.to), style: options.wireRoutingStyle
-                ).map { $0.toCanvasPoint() },
-                style: options.wireRoutingStyle,
-                baseColor: theme.color(for: options.wireColor),
-                showCurrentFlow: false,
-                isPreview: true,
-                wireThickness: wireWidth,
-                isSimulating: false,
-                renderStyle: options.renderStyle,
-                theme: theme,
-                in: ctx
+            drawPreview(from: start, to: GridPoint.fromCanvasPoint(wirePreview.to), wireWidth: wireWidth, in: ctx)
+        }
+    }
+
+    private func drawPreview(from start: GridPoint, to end: GridPoint, wireWidth: CGFloat, in ctx: CGContext) {
+        let style = options.effectiveWireStyle
+        var waypoints: [GridPoint] = []
+        if options.routingMode == .autoRoute || routesDirectPreview {
+            waypoints = document.newWireWaypoints(
+                from: start, to: end, through: [], mode: options.routingMode, style: style
             )
         }
+        let points = WireRouter.route(from: start, to: end, style: style, waypoints: waypoints).map { $0.toCanvasPoint() }
+        ComponentRenderer.drawWire(
+            points: points,
+            style: style,
+            baseColor: theme.color(for: options.wireColor),
+            showCurrentFlow: false,
+            isPreview: true,
+            wireThickness: wireWidth,
+            isSimulating: false,
+            renderStyle: options.renderStyle,
+            theme: theme,
+            path: WireGeometry.Input.previewPath(
+                points: points, style: style, over: document.wireGeometryInputs(),
+                appearance: options.wireAppearance, wireWidth: wireWidth
+            ),
+            in: ctx
+        )
     }
 
     private func drawLabels(in ctx: CGContext, live: SimulationSnapshot) {
