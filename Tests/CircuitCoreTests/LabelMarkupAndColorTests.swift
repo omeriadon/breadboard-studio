@@ -43,6 +43,12 @@ import CircuitCore
         #expect(negative.blue > negative.red)
     }
 
+    @Test func logicLevelsAreTellableApartInTheDark() {
+        let low = VoltageColorScale.color(for: 2, onDarkBackground: true)
+        let high = VoltageColorScale.color(for: 5, onDarkBackground: true)
+        #expect(luminance(high) > luminance(low) * 1.6)
+    }
+
     @Test(arguments: [(true, 1.0), (true, -1.0), (false, 1.0), (false, -1.0)])
     func lightnessIsMonotonicInMagnitude(dark: Bool, sign: Double) {
         let values = stride(from: 0.5, through: 12.0, by: 0.5).map {
