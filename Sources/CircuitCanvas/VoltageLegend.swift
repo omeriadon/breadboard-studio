@@ -46,13 +46,18 @@ public enum VoltageLegend {
         let sliceWidth = bar.width / CGFloat(slices)
         for slice in 0..<slices {
             let voltage = range.lowerBound + span * (Double(slice) + 0.5) / Double(slices)
-            ctx.setFillColor(theme.voltageColor(for: voltage))
+            // A bar that starts or ends at ground takes its own color there, not a grey sliver.
+            let tinted = range.lowerBound >= 0 ? max(voltage, VoltageColorScale.groundThreshold)
+                : range.upperBound <= 0 ? min(voltage, -VoltageColorScale.groundThreshold) : voltage
+            ctx.setFillColor(theme.voltageColor(for: tinted))
             ctx.fill(CGRect(x: bar.minX + CGFloat(slice) * sliceWidth, y: bar.minY, width: sliceWidth + 0.5, height: bar.height))
         }
         // The ground band is narrower than a slice, so it gets its own visible width.
         let ground = bar.minX + bar.width * CGFloat(-range.lowerBound / span)
-        ctx.setFillColor(theme.voltageColor(for: 0))
-        ctx.fill(CGRect(x: min(max(ground - 3, bar.minX), bar.maxX - 6), y: bar.minY, width: 6, height: bar.height))
+        if range.lowerBound < 0, range.upperBound > 0 {
+            ctx.setFillColor(theme.voltageColor(for: 0))
+            ctx.fill(CGRect(x: min(max(ground - 3, bar.minX), bar.maxX - 6), y: bar.minY, width: 6, height: bar.height))
+        }
         ctx.restoreGState()
 
         let font = ComponentRenderer.cachedMonospacedFont(size: 9.5, weight: .semibold)

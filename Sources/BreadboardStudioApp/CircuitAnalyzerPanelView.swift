@@ -5,7 +5,7 @@ import CircuitEngine
 /// DC sweeps, Bode plots, FFT spectra, truth tables, parametric sweeps, Monte Carlo runs and
 /// logic captures for the current circuit. The document is never changed.
 @MainActor
-final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+final class CircuitAnalyzerPanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let viewModel: StudioViewModel
     private var observer: Coalescer?
     private var analyzedDocument: CircuitDocument?
@@ -89,40 +89,31 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
     private static let inputModels: Set<String> = ["switch_spst", "switch_spdt", "voltage_source"]
     private static let outputModels: Set<String> = ["logic_probe", "led"]
 
+    /// The smallest layout the pages fit in. A smaller pane scrolls.
+    private static let contentMinimum = NSSize(width: 800, height: 560)
+
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 660),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "Circuit Analyzer"
-        window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
-        window.contentMinSize = NSSize(width: 800, height: 620)
-        super.init(window: window)
+        super.init(frame: .zero)
         build()
         reloadParts()
-        window.center()
-        window.setFrameAutosaveName("CircuitAnalyzer")
         observer = Coalescer([viewModel.objectWillChange]) { [weak self] in
-            guard let self, self.window?.isVisible == true else { return }
+            guard let self, window != nil, !isHiddenOrHasHiddenAncestor else { return }
             reloadParts()
         }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    override func showWindow(_ sender: Any?) {
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
         reloadParts()
-        super.showWindow(sender)
     }
 
     // MARK: - Layout
 
     private func build() {
-        guard let content = window?.contentView else { return }
+        let content = FlippedView()
         tabs.onSelect = { [weak self] _ in self?.tabChanged() }
 
         sweptPopUp.target = self
@@ -141,6 +132,28 @@ final class CircuitAnalyzerWindowController: NSWindowController, NSTableViewData
         let header = UI.stack([UI.spacer(), tabs, UI.spacer()])
         header.distribution = .equalCentering
         UI.pin(UI.column([header, holder], spacing: 12, insets: NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)), to: content)
+
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = content
+        content.translatesAutoresizingMaskIntoConstraints = false
+        let clip = scroll.contentView
+        let fitsWidth = content.widthAnchor.constraint(equalTo: clip.widthAnchor)
+        let fitsHeight = content.heightAnchor.constraint(equalTo: clip.heightAnchor)
+        fitsWidth.priority = .defaultHigh
+        fitsHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            content.topAnchor.constraint(equalTo: clip.topAnchor),
+            content.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.contentMinimum.width),
+            content.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.contentMinimum.height),
+            fitsWidth,
+            fitsHeight,
+        ])
+        UI.pin(scroll, to: self)
         tabChanged()
     }
 

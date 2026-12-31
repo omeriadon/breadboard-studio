@@ -1,10 +1,88 @@
 import CircuitCore
-import CircuitEngine
 import Foundation
+
+public enum MeterMode: String, CaseIterable, Sendable {
+    case dcVoltage = "DC V"
+    case nodes = "Nodes"
+    case resistance = "Ω"
+
+    public var accessibilityName: String {
+        switch self {
+        case .dcVoltage:  return "DC Voltage"
+        case .nodes:      return "Differential and Node Info"
+        case .resistance: return "Continuity and Resistance"
+        }
+    }
+}
+
+/// What the meter shows for two probes: V(red) − V(black) from the live solver.
+public struct MeterReading: Equatable, Sendable {
+    public enum Tag: Equatable, Sendable {
+        case sameNet, continuity, overload
+
+        public var text: String {
+            switch self {
+            case .sameNet: return "SAME NET"
+            case .continuity: return "CONTINUITY"
+            case .overload: return "OL"
+            }
+        }
+    }
+
+    public var value = "– – –"
+    public var note = ""
+    public var tag: Tag?
+    public var redVolts: Double?
+    public var blackVolts: Double?
+
+    public static func format(volts: Double) -> String {
+        abs(volts) < 0.005 ? "0.00 V" : String(format: "%+.2f V", volts)
+    }
+
+    public init(
+        document: CircuitDocument, snapshot: SimulationSnapshot, mode: MeterMode,
+        red: PinEndpoint?, black: PinEndpoint?, isSimulating: Bool
+    ) {
+        var circuit = MeterCircuit(document: document)
+        redVolts = red.flatMap { circuit.voltage(at: $0, in: snapshot) }
+        blackVolts = black.flatMap { circuit.voltage(at: $0, in: snapshot) }
+        guard let red, let black else {
+            note = "Place both probes"
+            return
+        }
+        guard document.worldPosition(for: red) != nil, document.worldPosition(for: black) != nil else {
+            note = "A probed part was removed"
+            return
+        }
+        switch mode {
+        case .dcVoltage, .nodes:
+            if let a = redVolts, let b = blackVolts {
+                value = Self.format(volts: a - b)
+                note = isSimulating ? "V(red) − V(black)" : "DC operating point"
+            } else {
+                note = "Floating node: nothing connected"
+            }
+            if mode == .nodes, circuit.resistance(from: red, to: black) == 0 { tag = .sameNet }
+        case .resistance:
+            if let ohms = circuit.resistance(from: red, to: black) {
+                if ohms < 1 {
+                    value = "SHORT"
+                    tag = .continuity
+                } else {
+                    value = EngineeringFormatter.format(ohms, unit: "Ω")
+                }
+            } else {
+                value = "OPEN"
+                tag = .overload
+            }
+            note = "Passive parts only"
+        }
+    }
+}
 
 /// What the meter can tell about two probed points: which copper they share, the DC level
 /// of each, and the resistance of the passive parts between them.
-struct MeterCircuit {
+public struct MeterCircuit {
     private enum Node: Hashable {
         case pin(UUID, String)
         case strip(UUID, String)
@@ -22,7 +100,7 @@ struct MeterCircuit {
     private var parent: [Node: Node] = [:]
 
     /// Copper only: wires, breadboard strips, coincident pins and ground symbols.
-    init(document: CircuitDocument) {
+    public init(document: CircuitDocument) {
         self.document = document
 
         for wire in document.wires {
@@ -63,7 +141,7 @@ struct MeterCircuit {
     // MARK: - Voltage
 
     /// The solved DC level at `endpoint`, or `nil` if the point is floating or gone.
-    mutating func voltage(at endpoint: PinEndpoint, in snapshot: SimulationSnapshot) -> Double? {
+    public mutating func voltage(at endpoint: PinEndpoint, in snapshot: SimulationSnapshot) -> Double? {
         guard let position = document.worldPosition(for: endpoint) else { return nil }
         if let volts = snapshot.nodeVoltages[position] { return volts }
         guard let target = node(for: endpoint) else { return nil }
@@ -81,7 +159,7 @@ struct MeterCircuit {
 
     /// Ohms between two points with every source and semiconductor treated as open.
     /// Returns `nil` for an open circuit.
-    func resistance(from red: PinEndpoint, to black: PinEndpoint) -> Double? {
+    public func resistance(from red: PinEndpoint, to black: PinEndpoint) -> Double? {
         var circuit = self
         guard let a = circuit.node(for: red), let b = circuit.node(for: black) else { return nil }
         let resistors = circuit.addPassives()
@@ -207,7 +285,7 @@ struct MeterCircuit {
 
 extension CircuitDocument {
     /// Short human name for a probed point, e.g. "R1 · pin 2" or "BB1 · A12".
-    func probeDescription(_ endpoint: PinEndpoint) -> String {
+    public func probeDescription(_ endpoint: PinEndpoint) -> String {
         switch endpoint {
         case .componentPin(let componentID, let pinID):
             guard let component = component(id: componentID) else { return "Removed part" }

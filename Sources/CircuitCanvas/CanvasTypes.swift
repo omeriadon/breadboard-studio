@@ -244,6 +244,13 @@ public struct CanvasDisplayOptions: Equatable, Hashable, Sendable {
         }
     }
     public var allowFreeFormPlacement: Bool = true
+    /// A clicking mouse wheel zooms instead of scrolling. Trackpads always scroll.
+    public var mouseWheelZooms: Bool = false
+    public var boxSelection: BoxSelectionRule = .touching
+    public var hapticFeedback: Bool = true
+    /// Off: the canvas goes back to Select once a wire is joined at both ends.
+    public var wireToolStaysActive: Bool = true
+    public var pcbRules = PCBRules()
 
     public init(
         showGrid: Bool = true,
@@ -364,6 +371,9 @@ public struct CanvasInteractionCallbacks {
     /// Fired once right before the first document mutation of a continuous drag gesture
     /// so the host can snapshot the pre-drag document for a single undo step.
     public var onBeginUndoGroup: (() -> Void)?
+
+    /// Fired when that gesture is over.
+    public var onEndUndoGroup: (() -> Void)?
 
     /// Fired when a continuous drag gesture is cancelled (e.g. released over a sidebar exclusion zone)
     /// so the host can discard the pending undo snapshot without leaving a phantom undo entry.

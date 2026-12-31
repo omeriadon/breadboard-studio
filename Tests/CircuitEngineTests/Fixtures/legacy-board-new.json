@@ -1,0 +1,544 @@
+{
+  "breadboards" : [
+    {
+      "colorTheme" : "Classic Ivory",
+      "id" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+      "kind" : "half_400",
+      "label" : "BB1",
+      "position" : {
+        "x" : 6,
+        "y" : 4
+      }
+    }
+  ],
+  "components" : [
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "B017971A-36B0-46D1-81BE-4134313F9E01",
+      "label" : "BAT1",
+      "position" : {
+        "x" : 1,
+        "y" : 1
+      },
+      "properties" : {
+        "internalResistance" : {
+          "double" : {
+            "_0" : 0.5
+          }
+        },
+        "voltage" : {
+          "double" : {
+            "_0" : 9
+          }
+        }
+      },
+      "rotation" : 0,
+      "typeID" : "battery_9v"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "0D4AC54A-D812-4E89-949D-2AEEE3F9B146",
+      "label" : "GND1",
+      "position" : {
+        "x" : 0,
+        "y" : 5
+      },
+      "properties" : {
+
+      },
+      "rotation" : 0,
+      "typeID" : "ground"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "A729722D-1287-401E-A159-E7B2188C9497",
+      "label" : "SW1",
+      "position" : {
+        "x" : 11,
+        "y" : 8
+      },
+      "properties" : {
+        "closed" : {
+          "bool" : {
+            "_0" : true
+          }
+        }
+      },
+      "rotation" : 0,
+      "typeID" : "switch_spst"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "CBCB6B29-5074-4FB2-A616-F06C19A294F2",
+      "label" : "R1",
+      "position" : {
+        "x" : 14,
+        "y" : 9
+      },
+      "properties" : {
+        "powerRating" : {
+          "double" : {
+            "_0" : 0.25
+          }
+        },
+        "resistance" : {
+          "double" : {
+            "_0" : 330
+          }
+        }
+      },
+      "rotation" : 0,
+      "typeID" : "resistor"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "0DC724BF-9AF0-4FDB-AB30-1E73F65A528B",
+      "label" : "LED1",
+      "position" : {
+        "x" : 18,
+        "y" : 10
+      },
+      "properties" : {
+        "color" : {
+          "string" : {
+            "_0" : "Red"
+          }
+        },
+        "forwardVoltage" : {
+          "double" : {
+            "_0" : 2
+          }
+        },
+        "maxCurrent" : {
+          "double" : {
+            "_0" : 0.03
+          }
+        }
+      },
+      "rotation" : 0,
+      "typeID" : "led_red"
+    },
+    {
+      "flippedHorizontal" : false,
+      "flippedVertical" : false,
+      "id" : "39B49B11-0F83-4F10-8BA0-F156B07D769E",
+      "label" : "VM1",
+      "position" : {
+        "x" : 18,
+        "y" : 16
+      },
+      "properties" : {
+
+      },
+      "rotation" : 0,
+      "typeID" : "voltmeter"
+    }
+  ],
+  "customParts" : [
+
+  ],
+  "labels" : [
+
+  ],
+  "netLabels" : [
+
+  ],
+  "notes" : "Toggle SW1 to turn LED1 on\/off. Components plugged into the same breadboard column (A–E) connect automatically!",
+  "pcbBoards" : [
+    {
+      "hasGroundPlane" : false,
+      "id" : "F01953B2-D45C-41B6-B2BF-44E5752D70FD",
+      "label" : "PCB1",
+      "mountingHoles" : true,
+      "position" : {
+        "x" : 0,
+        "y" : 1
+      },
+      "size" : {
+        "height" : 15,
+        "width" : 18
+      },
+      "solderMask" : "classicGreen"
+    }
+  ],
+  "pcbFootprints" : [
+    {
+      "boardID" : "F01953B2-D45C-41B6-B2BF-44E5752D70FD",
+      "componentID" : "B017971A-36B0-46D1-81BE-4134313F9E01",
+      "footprintID" : "HEADER-1x2",
+      "id" : "B017971A-36B0-46D1-81BE-4134313F9E01",
+      "pads" : [
+        {
+          "drillMM" : 1,
+          "heightMM" : 1.7,
+          "netName" : "Net-(BAT1-+)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "pos",
+          "shape" : "round",
+          "widthMM" : 1.7
+        },
+        {
+          "drillMM" : 1,
+          "heightMM" : 1.7,
+          "netName" : "GND",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 2.54,
+            "y" : 0
+          },
+          "pinID" : "neg",
+          "shape" : "round",
+          "widthMM" : 1.7
+        }
+      ],
+      "positionMM" : {
+        "x" : 38.1,
+        "y" : 7.62
+      },
+      "reference" : "BAT1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "9 V"
+    },
+    {
+      "boardID" : "F01953B2-D45C-41B6-B2BF-44E5752D70FD",
+      "componentID" : "A729722D-1287-401E-A159-E7B2188C9497",
+      "footprintID" : "HEADER-1x2",
+      "id" : "A729722D-1287-401E-A159-E7B2188C9497",
+      "pads" : [
+        {
+          "drillMM" : 1,
+          "heightMM" : 1.7,
+          "netName" : "Net-(BAT1-+)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "a",
+          "shape" : "round",
+          "widthMM" : 1.7
+        },
+        {
+          "drillMM" : 1,
+          "heightMM" : 1.7,
+          "netName" : "Net-(R1-1)",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 2.54,
+            "y" : 0
+          },
+          "pinID" : "b",
+          "shape" : "round",
+          "widthMM" : 1.7
+        }
+      ],
+      "positionMM" : {
+        "x" : 2.54,
+        "y" : 10.16
+      },
+      "reference" : "SW1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "Toggle Switch (SPST)"
+    },
+    {
+      "boardID" : "F01953B2-D45C-41B6-B2BF-44E5752D70FD",
+      "componentID" : "CBCB6B29-5074-4FB2-A616-F06C19A294F2",
+      "footprintID" : "AXIAL-0.4",
+      "id" : "CBCB6B29-5074-4FB2-A616-F06C19A294F2",
+      "pads" : [
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(R1-1)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "a",
+          "shape" : "round",
+          "widthMM" : 1.8
+        },
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(LED1-+)",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 10.16,
+            "y" : 0
+          },
+          "pinID" : "b",
+          "shape" : "round",
+          "widthMM" : 1.8
+        }
+      ],
+      "positionMM" : {
+        "x" : 7.62,
+        "y" : 5.08
+      },
+      "reference" : "R1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "330 Ω"
+    },
+    {
+      "boardID" : "F01953B2-D45C-41B6-B2BF-44E5752D70FD",
+      "componentID" : "0DC724BF-9AF0-4FDB-AB30-1E73F65A528B",
+      "footprintID" : "LED-5MM",
+      "id" : "0DC724BF-9AF0-4FDB-AB30-1E73F65A528B",
+      "pads" : [
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "Net-(LED1-+)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "anode",
+          "shape" : "round",
+          "widthMM" : 1.8
+        },
+        {
+          "drillMM" : 0.9,
+          "heightMM" : 1.8,
+          "netName" : "GND",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 2.54,
+            "y" : 0
+          },
+          "pinID" : "cathode",
+          "shape" : "round",
+          "widthMM" : 1.8
+        }
+      ],
+      "positionMM" : {
+        "x" : 22.86,
+        "y" : 5.08
+      },
+      "reference" : "LED1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "Red LED"
+    },
+    {
+      "boardID" : "F01953B2-D45C-41B6-B2BF-44E5752D70FD",
+      "componentID" : "39B49B11-0F83-4F10-8BA0-F156B07D769E",
+      "footprintID" : "HEADER-1x2",
+      "id" : "39B49B11-0F83-4F10-8BA0-F156B07D769E",
+      "pads" : [
+        {
+          "drillMM" : 1,
+          "heightMM" : 1.7,
+          "netName" : "Net-(LED1-+)",
+          "number" : "1",
+          "offsetMM" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "pinID" : "pos",
+          "shape" : "round",
+          "widthMM" : 1.7
+        },
+        {
+          "drillMM" : 1,
+          "heightMM" : 1.7,
+          "netName" : "GND",
+          "number" : "2",
+          "offsetMM" : {
+            "x" : 2.54,
+            "y" : 0
+          },
+          "pinID" : "neg",
+          "shape" : "round",
+          "widthMM" : 1.7
+        }
+      ],
+      "positionMM" : {
+        "x" : 30.48,
+        "y" : 5.08
+      },
+      "reference" : "VM1",
+      "rotationDegrees" : 0,
+      "side" : "F.Cu",
+      "value" : "Voltmeter"
+    }
+  ],
+  "pcbTraces" : [
+
+  ],
+  "pcbVias" : [
+
+  ],
+  "schemaVersion" : 1,
+  "subcircuits" : [
+
+  ],
+  "title" : "Breadboard LED & Switch",
+  "wireBuses" : [
+
+  ],
+  "wires" : [
+    {
+      "color" : "Red",
+      "end" : {
+        "breadboardHole" : {
+          "breadboardID" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+          "holeID" : "T+1"
+        }
+      },
+      "id" : "2065BF64-E587-4FC1-A8BD-02D8D4A969AF",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "B017971A-36B0-46D1-81BE-4134313F9E01",
+          "pinID" : "pos"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    },
+    {
+      "color" : "Black",
+      "end" : {
+        "breadboardHole" : {
+          "breadboardID" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+          "holeID" : "T-1"
+        }
+      },
+      "id" : "9990B891-EFD2-4ACC-8992-86CD2232895D",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "B017971A-36B0-46D1-81BE-4134313F9E01",
+          "pinID" : "neg"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    },
+    {
+      "color" : "Black",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "0D4AC54A-D812-4E89-949D-2AEEE3F9B146",
+          "pinID" : "gnd"
+        }
+      },
+      "id" : "59E3F0DF-FA3A-4C82-B32F-2C446C3C857A",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "componentPin" : {
+          "componentID" : "B017971A-36B0-46D1-81BE-4134313F9E01",
+          "pinID" : "neg"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    },
+    {
+      "color" : "Red",
+      "end" : {
+        "breadboardHole" : {
+          "breadboardID" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+          "holeID" : "A5"
+        }
+      },
+      "id" : "DC2F5DB3-A565-4DE5-B751-977EC03F4547",
+      "label" : "",
+      "routingStyle" : "Jumper",
+      "start" : {
+        "breadboardHole" : {
+          "breadboardID" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+          "holeID" : "T+5"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    },
+    {
+      "color" : "Black",
+      "end" : {
+        "breadboardHole" : {
+          "breadboardID" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+          "holeID" : "T-15"
+        }
+      },
+      "id" : "39053055-BFC1-4C6B-982D-28EB2DBFCB9E",
+      "label" : "",
+      "routingStyle" : "Jumper",
+      "start" : {
+        "breadboardHole" : {
+          "breadboardID" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+          "holeID" : "A15"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    },
+    {
+      "color" : "Yellow",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "39B49B11-0F83-4F10-8BA0-F156B07D769E",
+          "pinID" : "pos"
+        }
+      },
+      "id" : "03A0858E-BC90-4ADB-8895-C1CCC1D64E73",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "breadboardHole" : {
+          "breadboardID" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+          "holeID" : "E12"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    },
+    {
+      "color" : "Blue",
+      "end" : {
+        "componentPin" : {
+          "componentID" : "39B49B11-0F83-4F10-8BA0-F156B07D769E",
+          "pinID" : "neg"
+        }
+      },
+      "id" : "B92EBFF5-F953-449C-9905-940AEB5AA3A7",
+      "label" : "",
+      "routingStyle" : "Orthogonal",
+      "start" : {
+        "breadboardHole" : {
+          "breadboardID" : "DCA806E5-17C1-4683-88E5-DCB9B68AD39F",
+          "holeID" : "E15"
+        }
+      },
+      "waypoints" : [
+
+      ]
+    }
+  ]
+}

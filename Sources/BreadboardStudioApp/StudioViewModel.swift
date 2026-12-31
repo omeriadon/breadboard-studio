@@ -44,6 +44,10 @@ public final class StudioViewModel: ObservableObject {
     var onDocumentEdited: (() -> Void)?
     /// Set by live sync: called after a different circuit takes this one's place.
     var onDocumentReplaced: (() -> Void)?
+    /// The schematic of the circuit, and the one held still under a drag.
+    var schematicCache: SchematicSheet?
+    var schematicGesture: SchematicSheet?
+    var isDraggingOnCanvas = false
     private var isReplacingDocument = false
     @Published public var selection = CanvasSelection() {
         didSet {
@@ -120,7 +124,9 @@ public final class StudioViewModel: ObservableObject {
     public var isWindowOccluded = false {
         didSet { if isWindowOccluded != oldValue { updateSimulationTimer() } }
     }
-    @Published public var showOscilloscopeDrawer: Bool = false
+    @Published public var showOscilloscopeDrawer: Bool = false {
+        didSet { settings.defaults.set(showOscilloscopeDrawer, forKey: SessionKey.scope) }
+    }
     @Published public var drawerTab: DrawerTab = .oscilloscope
     @Published public var showTemplatesSheet: Bool = false
     @Published public var showCreateICSheet: Bool = false
@@ -134,7 +140,12 @@ public final class StudioViewModel: ObservableObject {
     @Published public var commandPaletteMode: CommandPaletteMode = .all
     @Published public private(set) var recentComponentIDs: [String] = []
     @Published public var showCustomBreadboardSheet: Bool = false
-    @Published public var showMultimeter: Bool = false
+    @Published public var showCircuitAnalyzerPane: Bool = false {
+        didSet { settings.defaults.set(showCircuitAnalyzerPane, forKey: SessionKey.analyzer) }
+    }
+    @Published public var showMultimeter: Bool = false {
+        didSet { settings.defaults.set(showMultimeter, forKey: SessionKey.meter) }
+    }
     @Published public var multimeterProbes = MultimeterProbes()
     @Published public var statusToast: String?
     @Published public var showLeftSidebar: Bool = true
@@ -161,14 +172,13 @@ public final class StudioViewModel: ObservableObject {
     private var editedByUserDuringAIRequest = false
     public let settings: StudioSettings
     private let simulator = CircuitSimulator()
-    var analyzerController: CircuitAnalyzerWindowController?
     private var simulationTimer: Timer?
     private var settingsObserver: AnyCancellable?
     private var remoteSyncObserver: NSObjectProtocol?
     private var scopeHistory: [OscilloscopeSample] = []
     private var toastTask: Task<Void, Never>?
     /// Traces probed directly on the canvas. Session state, never saved with the document.
-    private(set) var probeRecorder = ProbeRecorder(depth: StudioViewModel.scopeHistoryDepth)
+    private(set) var probeRecorder = ProbeRecorder()
     /// The part `⇧D` places again.
     private var lastPlacement: ComponentInstance?
     /// Parts saved for reuse across documents.
@@ -194,9 +204,6 @@ public final class StudioViewModel: ObservableObject {
     /// The document as last opened or saved; `nil` when it has never been on disk (an import).
     private var savedDocument: CircuitDocument?
 
-    /// Oscilloscope samples kept per probe.
-    static let scopeHistoryDepth = 600
-
     /// The simulation loop follows the Mac's display refresh rate.
     static var simulationRate: Int {
         min(120, max(30, NSScreen.main?.maximumFramesPerSecond ?? 60))
@@ -207,11 +214,17 @@ public final class StudioViewModel: ObservableObject {
     public init(settings: StudioSettings? = nil, document: CircuitDocument? = nil) {
         let settings = settings ?? .shared
         self.settings = settings
-        var initial = document ?? TemplateLibrary.makeBlankFreeForm()
-        if document == nil { initial.resolvedUnits = settings.newDocumentUnits }
+        // What was open when the app last ran.
+        _showOscilloscopeDrawer = Published(initialValue: settings.defaults.bool(forKey: SessionKey.scope))
+        _showMultimeter = Published(initialValue: settings.defaults.bool(forKey: SessionKey.meter))
+        _showCircuitAnalyzerPane = Published(initialValue: settings.defaults.bool(forKey: SessionKey.analyzer))
+        _recentComponentIDs = Published(initialValue: settings.defaults.stringArray(forKey: SessionKey.recents) ?? [])
+        let initial = document ?? Self.blankDocument(settings.newDocumentKind, settings: settings)
         self.document = initial
         self.savedDocument = initial
         self.simulationSpeed = settings.defaultSimulationSpeed
+        // Only the app's own documents keep recovery copies; a test's must not reach the real folder.
+        autosaver = Autosaver(recovery: settings === StudioSettings.shared ? .standard : nil)
         applySettings()
         snapshot = checked(simulator.solveDC(document: initial))
         updateHistoryFlags()
@@ -228,6 +241,8 @@ public final class StudioViewModel: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.settingsDidChange() }
         }
+        autosaver.attach(to: self)
+        observeAppActivation()
     }
 
     isolated deinit {
@@ -236,9 +251,38 @@ public final class StudioViewModel: ObservableObject {
         if let remoteSyncObserver {
             NotificationCenter.default.removeObserver(remoteSyncObserver)
         }
+        activationObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     // MARK: - Settings
+
+    /// Saves and keeps recovery copies in the background.
+    private(set) var autosaver: Autosaver
+    /// What the file held when it was last read or written here; `nil` when there is no file.
+    var diskData: Data?
+    /// The circuit as its file held it when it was opened here, whatever has been saved since.
+    private(set) var openedDocument: CircuitDocument?
+    private var activationObservers: [NSObjectProtocol] = []
+    private var isAppInBackground = false
+    private var appliedProblemLevel: ProblemLevel?
+
+    private func observeAppActivation() {
+        let states = [(NSApplication.didResignActiveNotification, true), (NSApplication.didBecomeActiveNotification, false)]
+        activationObservers = states.map { name, inBackground in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setAppInBackground(inBackground) }
+            }
+        }
+    }
+
+    func setAppInBackground(_ inBackground: Bool) {
+        isAppInBackground = inBackground
+        if inBackground { autosaver.run() }
+        if settings.pauseInBackground { updateSimulationTimer() }
+    }
+
+    /// Whether the frame loop is scheduled.
+    var isSimulationLoopRunning: Bool { simulationTimer != nil }
 
     private var appliedSettings: CanvasDisplayOptions?
     private var appliedSpeed: Double?
@@ -246,36 +290,8 @@ public final class StudioViewModel: ObservableObject {
 
     /// The canvas options the settings currently describe.
     private func optionsFromSettings() -> CanvasDisplayOptions {
-        var options = CanvasDisplayOptions()
-        options.showGrid = settings.gridStyle != .hidden
-        options.gridStyle = settings.gridStyle
-        options.gridOpacity = settings.gridOpacity
-        options.majorGridInterval = settings.majorGridInterval
-        options.snapToGrid = settings.snapToGrid
-        options.showCurrentFlow = settings.showCurrentFlow
-        options.showVoltageColors = settings.showVoltageColors
-        options.showPinLabels = settings.showPinLabels
-        options.showReferenceDesignators = settings.showReferenceDesignators
-        options.showComponentValues = settings.showComponentValues
-        options.showHoverTooltips = settings.showHoverTooltips
-        options.highlightConnectedNet = settings.highlightConnectedNet
-        options.zoomSensitivity = settings.zoomSensitivity
-        options.invertScrollZoom = settings.invertScrollZoom
-        options.autoWireOnNodeClick = settings.autoWireOnNodeClick
-        options.wireColor = settings.wireColor
-        options.wireRoutingStyle = settings.wireRoutingStyle
-        options.wireThickness = settings.wireThickness
-        options.routingMode = settings.wireRoutingMode
-        options.wireAppearance = settings.wireAppearance
-        options.currentDirection = settings.currentDirection
-        options.currentDotSpeed = settings.currentFlowSpeed
-        options.appearanceOverride = settings.canvasOverride
-        options.accentHex = settings.accentHex
-        options.themePreset = settings.themePreset
-        options.renderStyle = settings.renderStyle
+        var options = settings.canvasOptions
         options.isSimulating = isSimulating
-        options.showMiniMap = settings.showMiniMap
-        options.allowFreeFormPlacement = settings.allowFreeFormPlacement
         options.crosshairMode = crosshairMode
         return options
     }
@@ -294,6 +310,7 @@ public final class StudioViewModel: ObservableObject {
             appliedSettings = options
             displayOptions = options
         }
+        applyEngineSettings()
         if appliedSpeed != settings.defaultSimulationSpeed {
             appliedSpeed = settings.defaultSimulationSpeed
             simulationSpeed = settings.defaultSimulationSpeed
@@ -309,6 +326,25 @@ public final class StudioViewModel: ObservableObject {
                 if updated != document { applyDocumentChange(updated) }
             }
         }
+    }
+
+    /// The settings the simulator, history and background saving read rather than the canvas.
+    private func applyEngineSettings() {
+        history.maxDepth = settings.undoDepth
+        probeRecorder.depth = settings.scopeSamples
+        autosaver.settingsDidChange(interval: settings.autosaveInterval)
+        var resolve = false
+        if simulator.options != settings.simulationOptions {
+            simulator.options = settings.simulationOptions
+            resolve = true
+        }
+        if appliedProblemLevel != settings.problemLevel {
+            appliedProblemLevel = settings.problemLevel
+            resolve = true
+        }
+        if isSimulating { updateSimulationTimer() }
+        // The first pass runs from `init`, which solves the circuit itself.
+        if resolve, appliedSettings != nil { refreshSolverAfterEdit() }
     }
 
     private func settingsDidChange() {
@@ -339,7 +375,8 @@ public final class StudioViewModel: ObservableObject {
     private func updateSimulationTimer() {
         simulationTimer?.invalidate()
         simulationTimer = nil
-        guard isSimulating, !isPaused, !isWindowOccluded else { return }
+        guard isSimulating, !isPaused, !isWindowOccluded,
+              !(isAppInBackground && settings.pauseInBackground) else { return }
         tickInterval = 1.0 / Double(Self.simulationRate)
         let timer = Timer(timeInterval: tickInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -366,8 +403,8 @@ public final class StudioViewModel: ObservableObject {
         var next = simulator.step(document: document, dt: dt)
         if let sample = next.oscilloscopeHistory.last, sample.time != scopeHistory.last?.time {
             scopeHistory.append(sample)
-            if scopeHistory.count > Self.scopeHistoryDepth {
-                scopeHistory.removeFirst(scopeHistory.count - Self.scopeHistoryDepth)
+            if scopeHistory.count > settings.scopeSamples {
+                scopeHistory.removeFirst(scopeHistory.count - settings.scopeSamples)
             }
         }
         next.oscilloscopeHistory = scopeHistory
@@ -388,6 +425,11 @@ public final class StudioViewModel: ObservableObject {
             solverForm.message = solverForm.message.replacingOccurrences(of: " has a problem: ", with: ": ")
             guard !seen.contains(key(solverForm)), seen.insert(key(diagnostic)).inserted else { continue }
             result.diagnostics.append(diagnostic)
+        }
+        switch settings.problemLevel {
+        case .all: break
+        case .warnings: result.diagnostics.removeAll { $0.severity == .info }
+        case .errors: result.diagnostics.removeAll { $0.severity != .error }
         }
         return result
     }
@@ -504,10 +546,16 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool = true) {
+        applyDocumentChange(updated, recordUndo: recordUndo, pinningSchematic: true)
+    }
+
+    /// - Parameter pinningSchematic: keep parts where the schematic has shown them.
+    func applyDocumentChange(_ updated: CircuitDocument, recordUndo: Bool, pinningSchematic: Bool) {
         var updated = updated
         // An edit built from an older copy is still the same circuit to live sync.
         if updated.id == nil { updated.id = document.id }
         guard updated != document else { return }
+        if pinningSchematic, let schematicCache { updated = schematicCache.pinning(updated) }
         if !isApplyingBridgeEdit { editedByUserDuringAIRequest = true }
         if recordUndo {
             commitUndoGroup()
@@ -629,12 +677,12 @@ public final class StudioViewModel: ObservableObject {
     private func pruneSelection() {
         let validComps = Set(document.components.map(\.id))
         let validBoards = Set(document.breadboards.map(\.id))
-        let validWires = Set(document.wires.map(\.id))
+        let validWires = Set(document.wires.map(\.id)).union(schematicCache?.wireNets.keys.map { $0 } ?? [])
         selection.componentIDs.formIntersection(validComps)
         selection.breadboardIDs.formIntersection(validBoards)
         selection.wireIDs.formIntersection(validWires)
         selection.labelIDs.formIntersection(document.labels.map(\.id))
-        selection.netLabelIDs.formIntersection(document.netLabels.map(\.id))
+        selection.netLabelIDs.formIntersection(document.netLabels.map(\.id) + (schematicCache.map { $0.labelPins.keys.map { $0 } } ?? []))
         pcbTraceSelection.formIntersection(document.pcbTraces.map(\.id))
         pcbViaSelection.formIntersection(document.pcbVias.map(\.id))
     }
@@ -675,6 +723,20 @@ public final class StudioViewModel: ObservableObject {
         lastPlacement = instance
         noteRecentComponent(typeID)
         showToast("Added \(desc.displayName) (\(label))")
+    }
+
+    private func addToSchematic(typeID: String, at position: GridPoint, rotation: Rotation) {
+        guard let desc = document.descriptor(for: typeID) else { return }
+        let instance = ComponentInstance(
+            typeID: typeID,
+            label: document.nextLabel(forPrefix: desc.shortPrefix),
+            position: position,
+            rotation: rotation,
+            properties: desc.defaultPropertyMap
+        )
+        placeOnSchematic(instance)
+        lastPlacement = instance
+        noteRecentComponent(typeID)
     }
 
     /// Commits a part placed interactively on the canvas, keeping the rotation chosen while placing.
@@ -753,6 +815,7 @@ public final class StudioViewModel: ObservableObject {
     public func addProbeChannel(_ quantity: ProbeQuantity) {
         objectWillChange.send()
         probeRecorder.add(quantity, document: document)
+        saveProbes()
         if isSimulating { probeRecorder.record(snapshot, document: document) }
         drawerTab = .oscilloscope
         showOscilloscopeDrawer = true
@@ -763,6 +826,38 @@ public final class StudioViewModel: ObservableObject {
     public func removeProbeChannel(id: UUID) {
         objectWillChange.send()
         probeRecorder.remove(id: id)
+        saveProbes()
+    }
+
+    // MARK: - Restored between launches
+
+    private enum SessionKey {
+        static let scope = "studio.session.showsScope"
+        static let meter = "studio.session.showsMeter"
+        static let analyzer = "studio.session.circuitAnalyzer"
+        static let recents = "studio.session.recentParts"
+        static let probes = "studio.session.probes."
+    }
+
+    /// Scope probes are remembered against the circuit's file, not written into it.
+    private var probesKey: String? { currentFileURL.map { SessionKey.probes + $0.path } }
+
+    private func saveProbes() {
+        guard let probesKey else { return }
+        let quantities = probeRecorder.channels.map(\.quantity)
+        if quantities.isEmpty {
+            settings.defaults.removeObject(forKey: probesKey)
+        } else if let data = try? JSONEncoder().encode(quantities) {
+            settings.defaults.set(data, forKey: probesKey)
+        }
+    }
+
+    private func restoreProbes() {
+        guard let probesKey, let data = settings.defaults.data(forKey: probesKey),
+              let quantities = try? JSONDecoder().decode([ProbeQuantity].self, from: data) else { return }
+        for quantity in quantities {
+            probeRecorder.add(quantity, document: document)
+        }
     }
 
     private func noteRecentComponent(_ typeID: String) {
@@ -773,6 +868,7 @@ public final class StudioViewModel: ObservableObject {
             list.removeSubrange(6...)
         }
         recentComponentIDs = list
+        settings.defaults.set(list, forKey: SessionKey.recents)
     }
 
     public func addBreadboard(kind: BreadboardKind, at position: GridPoint? = nil) {
@@ -875,7 +971,14 @@ public final class StudioViewModel: ObservableObject {
 
     public func renameNetLabel(id: UUID, name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = document.netLabels.firstIndex(where: { $0.id == id }) else { return }
+        guard !trimmed.isEmpty else { return }
+        guard let index = document.netLabels.firstIndex(where: { $0.id == id }) else {
+            // A name the schematic made up; keeping it stores it on its pin.
+            editInFocusedView { view, _ in
+                for index in view.netLabels.indices where view.netLabels[index].id == id { view.netLabels[index].name = trimmed }
+            }
+            return
+        }
         var updated = document
         updated.netLabels[index].name = trimmed
         applyDocumentChange(updated, recordUndo: true)
@@ -883,7 +986,18 @@ public final class StudioViewModel: ObservableObject {
 
     /// Live edits from the inspector. Consecutive typing in the name field undoes as one step.
     public func updateNetLabel(id: UUID, name: String? = nil, style: NetLabelStyle? = nil) {
-        guard let index = document.netLabels.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = document.netLabels.firstIndex(where: { $0.id == id }) else {
+            editInFocusedView { view, _ in
+                for index in view.netLabels.indices where view.netLabels[index].id == id {
+                    if let name { view.netLabels[index].name = name }
+                    if let style {
+                        view.netLabels[index].style = style
+                        view.netLabels[index].isGlobalPower = style == .globalPower
+                    }
+                }
+            }
+            return
+        }
         var updated = document
         if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             updated.netLabels[index].name = name
@@ -906,7 +1020,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     private func promptForNetLabelName(id: UUID) {
-        guard let label = document.netLabel(id: id) else { return }
+        guard let label = document.netLabel(id: id) ?? drawnDocument(partViewMode).netLabel(id: id) else { return }
         let alert = NSAlert()
         alert.messageText = "Rename Net Label"
         alert.informativeText = "Labels with the same name are one net."
@@ -1078,7 +1192,8 @@ public final class StudioViewModel: ObservableObject {
             return
         }
         guard !selection.isEmpty, confirmBreadboardRemoval() else { return }
-        var updated = document
+        let mode = partViewMode
+        var updated = drawnDocument(mode)
         if !selection.wireIDs.isEmpty {
             updated.removeWires(ids: selection.wireIDs)
         }
@@ -1095,7 +1210,7 @@ public final class StudioViewModel: ObservableObject {
             updated.removeNetLabels(ids: selection.netLabelIDs)
         }
         selection.clear()
-        applyDocumentChange(updated, recordUndo: true)
+        commitViewEdit(updated, from: mode)
     }
 
     private func confirmBreadboardRemoval() -> Bool {
@@ -1176,20 +1291,20 @@ public final class StudioViewModel: ObservableObject {
     public func applyWireStyle(color: WireColor? = nil, routingStyle: WireRoutingStyle? = nil) {
         if let color { setSetting(\.wireColor, color) }
         if let routingStyle { setSetting(\.wireRoutingStyle, routingStyle) }
-        var updated = document
-        for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
-            if let color { updated.wires[index].color = color }
-            if let routingStyle { updated.wires[index].routingStyle = routingStyle }
+        editInFocusedView { updated, _ in
+            for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
+                if let color { updated.wires[index].color = color }
+                if let routingStyle { updated.wires[index].routingStyle = routingStyle }
+            }
         }
-        applyDocumentChange(updated, recordUndo: true)
     }
 
     public func resetSelectedWaypoints() {
-        var updated = document
-        for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
-            updated.wires[index].waypoints = []
+        editInFocusedView { updated, _ in
+            for index in updated.wires.indices where selection.wireIDs.contains(updated.wires[index].id) {
+                updated.wires[index].waypoints = []
+            }
         }
-        applyDocumentChange(updated, recordUndo: true)
     }
 
     public func runRulesCheck() {
@@ -1216,6 +1331,24 @@ public final class StudioViewModel: ObservableObject {
         } catch {
             presentError(title: "Failed to Revert", message: error.localizedDescription)
         }
+    }
+
+    public var canRevertToOpened: Bool {
+        guard currentFileURL != nil, var opened = openedDocument else { return false }
+        // A rename since opening is not a change to the circuit.
+        opened.title = document.title
+        opened.id = document.id
+        return opened != document
+    }
+
+    /// Goes back to the circuit as it was opened. It is an ordinary edit, so Undo brings the
+    /// later work back and nothing is written until a save.
+    public func revertToOpened() {
+        guard canRevertToOpened, var opened = openedDocument else { return }
+        opened.title = document.title
+        opened.id = document.id
+        applyDocumentChange(opened)
+        showToast("Reverted to the version opened")
     }
 
     private func buildPayloadFromSelection() -> ClipboardPayload {
@@ -1684,20 +1817,26 @@ public final class StudioViewModel: ObservableObject {
     }
 
     func replaceDocument(_ newDocument: CircuitDocument, url: URL?, isSaved: Bool = true) {
+        autosaver.discardRecovery()
+        diskData = url.flatMap { try? Data(contentsOf: $0) }
         pendingUndoSnapshot = nil
         pendingUndoKey = nil
+        schematicCache = nil
+        schematicGesture = nil
         isReplacingDocument = true
         document = newDocument
         isReplacingDocument = false
         activeLabID = nil
         testbench.assertions = []
         savedDocument = isSaved ? newDocument : nil
+        openedDocument = url == nil ? nil : newDocument
         currentFileURL = url
         isRenamed = false
         hasUnsavedChanges = !isSaved
         selection.clear()
         clearProbes()
         probeRecorder.removeAll()
+        restoreProbes()
         lastPlacement = nil
         history.clear()
         updateHistoryFlags()
@@ -1716,27 +1855,9 @@ public final class StudioViewModel: ObservableObject {
 
     // MARK: - Viewport
 
-    /// Window size and the width of canvas not covered by sidebars, reported by the content view.
-    public var canvasSize: CGSize = .zero
-    public var unobstructedCanvasSize: CGSize = .zero
-
-    /// The canvas fills the window behind the glass panels, so after fitting to the full
-    /// view, step out until the circuit also fits between them.
+    /// Fits the circuit between the floating panels rather than under them.
     public func zoomToFit() {
         canvasController.zoomToFit()
-        // The board canvas fits itself between the panels.
-        guard canvasController.pcbView == nil else { return }
-        let content = CircuitExporter.contentBounds(for: document.projected(for: viewMode)).insetBy(dx: -56, dy: -56)
-        guard content.width > 0, content.height > 0,
-              unobstructedCanvasSize.width > 100, unobstructedCanvasSize.height > 100 else { return }
-        func fit(_ size: CGSize) -> CGFloat {
-            min(1.5, min(size.width / content.width, size.height / content.height))
-        }
-        let ratio = fit(canvasSize) / fit(unobstructedCanvasSize)
-        guard ratio > 1.04 else { return }
-        for _ in 0..<min(4, Int((log(ratio) / log(1.25)).rounded(.up))) {
-            canvasController.zoomOut()
-        }
     }
 
     // MARK: - Native File I/O & Export
@@ -1763,6 +1884,8 @@ public final class StudioViewModel: ObservableObject {
     /// Offers to save unsaved work. Returns `false` if the pending action should be abandoned.
     public func confirmDiscardIfNeeded(actionTitle: String) -> Bool {
         guard hasUnsavedChanges else { return true }
+        // With autosave on, a circuit with a file needs no question, as long as writing is safe.
+        if settings.autosave, currentFileURL != nil, autosaver.run() == .saved { return true }
         let alert = NSAlert()
         alert.messageText = "Save changes to “\(document.title)” before \(actionTitle)?"
         alert.informativeText = "Your changes will be lost if you don’t save them."
@@ -1777,29 +1900,39 @@ public final class StudioViewModel: ObservableObject {
         case .alertSecondButtonReturn:
             // Cleared so closing the window and then quitting only asks once.
             hasUnsavedChanges = false
+            autosaver.discardRecovery()
             return true
         default:
             return false
         }
     }
 
+    /// An empty circuit of the chosen kind, in the chosen units.
+    static func blankDocument(_ kind: NewDocumentKind, settings: StudioSettings) -> CircuitDocument {
+        var blank: CircuitDocument
+        switch kind {
+        case .freeForm:
+            blank = TemplateLibrary.makeBlankFreeForm()
+        case .breadboard:
+            blank = CircuitDocument(breadboards: [
+                BreadboardInstance(kind: settings.newBreadboardKind, label: "BB1", position: GridPoint(x: 6, y: 4)),
+            ])
+            applyFinish(settings.breadboardFinish, to: &blank)
+        }
+        blank.resolvedUnits = settings.newDocumentUnits
+        return blank
+    }
+
     public func newFreeFormDocument() {
         guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
-        var blank = TemplateLibrary.makeBlankFreeForm()
-        blank.resolvedUnits = settings.newDocumentUnits
-        replaceDocument(blank, url: nil)
+        replaceDocument(Self.blankDocument(.freeForm, settings: settings), url: nil)
         scheduleZoomToFit()
         showToast("New free-form circuit")
     }
 
     public func newBreadboardDocument() {
         guard confirmDiscardIfNeeded(actionTitle: "creating a new circuit") else { return }
-        var blank = CircuitDocument(breadboards: [
-            BreadboardInstance(kind: .half400, label: "BB1", position: GridPoint(x: 6, y: 4)),
-        ])
-        Self.applyFinish(settings.breadboardFinish, to: &blank)
-        blank.resolvedUnits = settings.newDocumentUnits
-        replaceDocument(blank, url: nil)
+        replaceDocument(Self.blankDocument(.breadboard, settings: settings), url: nil)
         scheduleZoomToFit()
         showToast("New breadboard circuit")
     }
@@ -1870,6 +2003,7 @@ public final class StudioViewModel: ObservableObject {
             let loaded = try CircuitDocument.decodeJSON(data)
             guard confirmDiscardIfNeeded(actionTitle: "opening another circuit") else { return false }
             replaceDocument(loaded, url: url)
+            diskData = data
             RecentDocumentsStore.shared.note(url)
             scheduleZoomToFit()
             showToast("Opened \(url.lastPathComponent)")
@@ -1882,9 +2016,29 @@ public final class StudioViewModel: ObservableObject {
 
     public func saveDocument() {
         if let url = syncFileLocation() {
-            writeDocument(to: url)
+            if let diskData, FileManager.default.fileExists(atPath: url.path),
+               !DocumentAutosave.isUnchanged(url, from: diskData) {
+                resolveOutsideChange(at: url)
+            } else {
+                writeDocument(to: url)
+            }
         } else {
             saveDocumentAs()
+        }
+    }
+
+    /// Asks before ⌘S writes over changes another app made.
+    private func resolveOutsideChange(at url: URL) {
+        let alert = NSAlert()
+        alert.messageText = "“\(url.lastPathComponent)” was changed by another app."
+        alert.informativeText = "Saving here replaces those changes. Save As keeps both."
+        alert.addButton(withTitle: "Save As…")
+        alert.addButton(withTitle: "Replace").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: saveDocumentAs()
+        case .alertSecondButtonReturn: writeDocument(to: url)
+        default: break
         }
     }
 
@@ -1910,10 +2064,9 @@ public final class StudioViewModel: ObservableObject {
         do {
             let started = CFAbsoluteTimeGetCurrent()
             let data = try document.encodeJSON()
-            try data.write(to: url, options: .atomic)
-            currentFileURL = url
-            savedDocument = document
-            hasUnsavedChanges = false
+            // Through a link to the file it names, rather than replacing the link.
+            try data.write(to: url.resolvingSymlinksInPath(), options: .atomic)
+            markSaved(data, at: url)
             RecentDocumentsStore.shared.note(url)
             // Quick saves stay silent; only a noticeably slow one is worth announcing.
             if CFAbsoluteTimeGetCurrent() - started > 1.0 {
@@ -1924,7 +2077,22 @@ public final class StudioViewModel: ObservableObject {
         }
     }
 
+    /// The document now matches `data` on disk.
+    func markSaved(_ data: Data, at url: URL) {
+        diskData = data
+        // Reassigned even when unchanged: an atomic write is a new file for the tracker to follow.
+        currentFileURL = url
+        savedDocument = document
+        hasUnsavedChanges = false
+        autosaver.discardRecovery()
+    }
+
     private var exportsDark: Bool {
+        switch settings.exportAppearance {
+        case .light: return false
+        case .dark: return true
+        case .match: break
+        }
         switch settings.effectiveTheme {
         case .dark: return true
         case .light: return false
@@ -1956,23 +2124,32 @@ public final class StudioViewModel: ObservableObject {
         do {
             try data.write(to: url, options: .atomic)
             showToast("Exported \(url.lastPathComponent)")
+            if settings.revealExports { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         } catch {
             presentError(title: "\(kind) Export Failed", message: error.localizedDescription)
         }
     }
 
+    /// Exports draw the view on screen.
+    private var exportStyle: ComponentRenderStyle { viewMode == .schematic ? .schematic : .physical }
+
+    private var exportedSnapshot: SimulationSnapshot {
+        viewMode == .schematic ? schematicSheet.snapshot(exportSnapshot) : exportSnapshot
+    }
+
     public func exportPNG() {
         export("PNG", type: .png, fileName: "\(sanitizedFilename(document.title)).png") {
             CircuitExporter.exportPNG(
-                document: document,
-                snapshot: exportSnapshot,
+                document: drawnDocument(viewMode),
+                snapshot: exportedSnapshot,
                 scale: CGFloat(settings.exportScale),
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
                 showPinLabels: displayOptions.showPinLabels,
                 wiring: displayOptions.wireAppearance,
-                wireWidth: displayOptions.wireThickness
+                wireWidth: displayOptions.wireThickness,
+                renderStyle: exportStyle
             )
         }
     }
@@ -1980,14 +2157,15 @@ public final class StudioViewModel: ObservableObject {
     public func exportPDF() {
         export("PDF", type: .pdf, fileName: "\(sanitizedFilename(document.title)).pdf") {
             CircuitExporter.exportPDF(
-                document: document,
-                snapshot: exportSnapshot,
+                document: drawnDocument(viewMode),
+                snapshot: exportedSnapshot,
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
                 showPinLabels: displayOptions.showPinLabels,
                 wiring: displayOptions.wireAppearance,
-                wireWidth: displayOptions.wireThickness
+                wireWidth: displayOptions.wireThickness,
+                renderStyle: exportStyle
             )
         }
     }
@@ -1995,14 +2173,15 @@ public final class StudioViewModel: ObservableObject {
     public func exportSVG() {
         export("SVG", type: .svg, fileName: "\(sanitizedFilename(document.title)).svg") {
             Data(CircuitExporter.exportSVG(
-                document: document,
-                snapshot: exportSnapshot,
+                document: drawnDocument(viewMode),
+                snapshot: exportedSnapshot,
                 isDarkMode: exportsDark,
                 showGrid: exportGrid,
                 showVoltageColors: exportVoltageColors,
                 showPinLabels: displayOptions.showPinLabels,
                 wiring: displayOptions.wireAppearance,
-                wireWidth: displayOptions.wireThickness
+                wireWidth: displayOptions.wireThickness,
+                renderStyle: exportStyle
             ).utf8)
         }
     }
@@ -2056,8 +2235,9 @@ public final class StudioViewModel: ObservableObject {
         guard settings.showToasts else { return }
         toastTask?.cancel()
         statusToast = message
+        let seconds = settings.toastDuration
         toastTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             self?.statusToast = nil
         }
@@ -2070,8 +2250,7 @@ public final class StudioViewModel: ObservableObject {
         var callbacks = CanvasInteractionCallbacks(
             onDocumentChange: { [weak self] updated, recordUndo in
                 guard let self else { return }
-                let mode = mode?() ?? circuitViewMode
-                applyDocumentChange(document.mergingViewEdit(updated, from: mode), recordUndo: recordUndo)
+                commitViewEdit(updated, from: mode?() ?? circuitViewMode, recordUndo: recordUndo)
             },
             onSelectionChange: { [weak self] newSelection in
                 self?.selection = newSelection
@@ -2080,10 +2259,20 @@ public final class StudioViewModel: ObservableObject {
                 self?.probedNetID = nil
             },
             onDropComponent: { [weak self] typeID, position in
-                self?.addComponent(typeID: typeID, at: position)
+                guard let self else { return }
+                if (mode?() ?? circuitViewMode) == .schematic {
+                    addToSchematic(typeID: typeID, at: position, rotation: .deg0)
+                } else {
+                    addComponent(typeID: typeID, at: position)
+                }
             },
             onDropBreadboard: { [weak self] kind, position in
-                self?.addBreadboard(kind: kind, at: position)
+                guard let self else { return }
+                if (mode?() ?? circuitViewMode) == .schematic {
+                    showToast("Add breadboards in Breadboard view")
+                } else {
+                    addBreadboard(kind: kind, at: position)
+                }
             },
             onToggleComponent: { [weak self] componentID, propertyKey in
                 self?.handleInteractiveToggle(componentID: componentID, pinID: propertyKey)
@@ -2094,17 +2283,25 @@ public final class StudioViewModel: ObservableObject {
                 }
             },
             onBeginUndoGroup: { [weak self] in
-                self?.beginUndoGroup()
+                guard let self else { return }
+                isDraggingOnCanvas = true
+                if (mode?() ?? circuitViewMode) == .schematic { beginSchematicGesture() }
+                beginUndoGroup()
             },
             onToolChange: { [weak self] newTool in
                 self?.tool = newTool
             }
         )
+        callbacks.onEndUndoGroup = { [weak self] in
+            self?.endSchematicGesture()
+        }
         callbacks.onCancelUndoGroup = { [weak self] in
             self?.cancelUndoGroup()
         }
         callbacks.onProbe = { [weak self] quantity in
-            self?.addProbeChannel(quantity)
+            guard let self else { return }
+            let isSchematic = (mode?() ?? circuitViewMode) == .schematic
+            addProbeChannel(isSchematic ? schematicSheet.storedQuantity(quantity) : quantity)
         }
         callbacks.onToggleCheatSheet = { [weak self] in
             self?.showCheatSheet.toggle()
@@ -2113,13 +2310,30 @@ public final class StudioViewModel: ObservableObject {
             self?.repeatLastPlacement()
         }
         callbacks.onProbePlaced = { [weak self] isRed, endpoint in
-            self?.placeProbe(isRed: isRed, at: endpoint)
+            guard let self else { return }
+            let isSchematic = (mode?() ?? circuitViewMode) == .schematic
+            placeProbe(isRed: isRed, at: isSchematic ? schematicSheet.storedEndpoint(endpoint) ?? endpoint : endpoint)
         }
         callbacks.onPlaceComponent = { [weak self] typeID, position, rotation in
-            self?.addComponent(typeID: typeID, at: position, rotation: rotation)
+            guard let self else { return }
+            if (mode?() ?? circuitViewMode) == .schematic {
+                addToSchematic(typeID: typeID, at: position, rotation: rotation)
+            } else {
+                addComponent(typeID: typeID, at: position, rotation: rotation)
+            }
         }
         callbacks.onPlacePart = { [weak self] part, position, rotation in
-            self?.addSavedPart(part, at: position, rotation: rotation)
+            guard let self else { return }
+            guard (mode?() ?? circuitViewMode) == .schematic else {
+                addSavedPart(part, at: position, rotation: rotation)
+                return
+            }
+            let installed = part.installingDefinitions(in: document)
+            guard let descriptor = installed.descriptor(for: part.typeID) else { return }
+            placeOnSchematic(part.instance(
+                label: installed.nextLabel(forPrefix: descriptor.shortPrefix), position: position, rotation: rotation
+            ), from: installed)
+            noteLastPlacement(part.instance(label: descriptor.shortPrefix, position: position, rotation: rotation))
         }
         callbacks.onSaveComponent = { [weak self] id in
             self?.savePart(componentID: id)
@@ -2178,7 +2392,7 @@ public final class StudioViewModel: ObservableObject {
               selection.labelIDs.isEmpty,
               selection.netLabelIDs.isEmpty,
               let id = selection.wireIDs.first else { return nil }
-        return document.wires.first { $0.id == id }
+        return document.wires.first { $0.id == id } ?? drawnDocument(partViewMode).wires.first { $0.id == id }
     }
 
     public var singleSelectedLabel: CanvasLabel? {
@@ -2198,7 +2412,7 @@ public final class StudioViewModel: ObservableObject {
               selection.wireIDs.isEmpty,
               selection.labelIDs.isEmpty,
               let id = selection.netLabelIDs.first else { return nil }
-        return document.netLabel(id: id)
+        return document.netLabel(id: id) ?? drawnDocument(partViewMode).netLabel(id: id)
     }
 
     public var selectedComponentsList: [ComponentInstance] {

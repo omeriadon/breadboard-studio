@@ -615,7 +615,10 @@ public enum ComponentRenderer {
         applyTransform(origin: origin, rotation: component.rotation, to: ctx)
         applyMirror(mirror, to: ctx)
         // Text drawn inside the artwork undoes the mirroring so it stays readable.
-        $textMirror.withValue(TextMirror(horizontal: mirror.horizontal, vertical: mirror.vertical)) {
+        $textMirror.withValue(TextMirror(
+            horizontal: mirror.horizontal, vertical: mirror.vertical,
+            turn: renderStyle == .schematic ? component.rotation.radians : 0
+        )) {
         if renderStyle == .schematic {
             drawSchematicSymbol(
                 component: component,
@@ -669,7 +672,20 @@ public enum ComponentRenderer {
             )
 
             // Draw pin labels (boards draw their own compact silkscreen labels inside)
-            if showPinLabels && !printsOwnPinLabels(descriptor.symbolKind, renderStyle: renderStyle) {
+            if renderStyle == .schematic, let number = packagePinNumber(pin, descriptor: descriptor) {
+                let side: CGFloat = pinLabelOffset(for: pin, component: component, descriptor: descriptor).x < 0 ? -1 : 1
+                drawText(
+                    String(number),
+                    at: CGPoint(x: p.x - side * 6, y: p.y - 6),
+                    font: cachedMonospacedFont(size: 6.5, weight: .medium),
+                    color: theme.textSecondary,
+                    in: ctx
+                )
+            }
+            if showPinLabels && !printsOwnPinLabels(descriptor.symbolKind, renderStyle: renderStyle)
+                && !(renderStyle == .schematic && drawsSymbolWithoutPinNames(descriptor))
+                // Under a three-pin part the ground symbol already says which pin this is.
+                && !(component.isSchematicSymbol && descriptor.pins.count == 3 && pin.role == .ground) {
                 let offset = pinLabelOffset(for: pin, component: component, descriptor: descriptor)
                 let lblFont = cachedMonospacedFont(size: 8.5, weight: .semibold)
                 drawText(
@@ -890,6 +906,16 @@ public enum ComponentRenderer {
 
     // MARK: - Component & Canvas Labels
 
+    /// What a part's name keeps clear of. A schematic symbol lying flat fills only a band about
+    /// its pins, so its name can sit closer.
+    private static func labelBounds(component: ComponentInstance, descriptor: ComponentDescriptor) -> CGRect {
+        let bounds = componentWorldBounds(component: component, descriptor: descriptor)
+        let slim: Set<SymbolKind> = [.resistor, .capacitorCeramic, .capacitorElectrolytic, .inductor, .fuse,
+                                     .diode, .zenerDiode, .led, .switchSPST, .pushbutton]
+        guard component.isSchematicSymbol, slim.contains(descriptor.symbolKind), bounds.width > bounds.height else { return bounds }
+        return bounds.insetBy(dx: 0, dy: bounds.height / 4)
+    }
+
     /// World-space placement of a component's reference / value text.
     public struct ComponentLabelLayout {
         public let title: (text: String, center: CGPoint)?
@@ -907,6 +933,8 @@ public enum ComponentRenderer {
         component: ComponentInstance, descriptor: ComponentDescriptor, telemetry: ComponentTelemetry?,
         isSimulating: Bool, showReferenceDesignators: Bool, showComponentValues: Bool
     ) -> (title: String?, subtitle: String?, size: CGSize)? {
+        // A ground symbol in the schematic needs no name.
+        if component.isSchematicSymbol && descriptor.symbolKind == .ground { return nil }
         var title = showReferenceDesignators ? component.label : nil
         var subtitle = showComponentValues
             ? componentValueSubtitle(component: component, descriptor: descriptor, telemetry: isSimulating ? telemetry : nil, isSimulating: isSimulating)
@@ -923,8 +951,10 @@ public enum ComponentRenderer {
 
     /// The side every automatically placed part label should take. Labels the user has dragged
     /// stay where they were put and are treated as obstacles.
+    /// `avoidingWires` also keeps names off wires, which matters where wires run among the parts.
     public static func componentLabelSides(
         in document: CircuitDocument,
+        avoidingWires: Bool = false,
         telemetry: [UUID: ComponentTelemetry] = [:],
         isSimulating: Bool = false,
         showReferenceDesignators: Bool = true,
@@ -939,9 +969,21 @@ public enum ComponentRenderer {
             guard let endpoint, let point = document.worldPosition(for: endpoint)?.toCanvasPoint() else { continue }
             obstacles.append(probeTagRect(isRed: isRed).offsetBy(dx: point.x, dy: point.y))
         }
+        if avoidingWires {
+            for wire in document.wires {
+                guard let start = document.worldPosition(for: wire.start),
+                      let end = document.worldPosition(for: wire.end) else { continue }
+                let points = WireRouter.route(from: start, to: end, style: wire.routingStyle, waypoints: wire.waypoints)
+                    .map { $0.toCanvasPoint() }
+                for (a, b) in zip(points, points.dropFirst()) {
+                    obstacles.append(CGRect(x: min(a.x, b.x) - 1, y: min(a.y, b.y) - 1,
+                                            width: abs(a.x - b.x) + 2, height: abs(a.y - b.y) + 2))
+                }
+            }
+        }
         for component in document.components {
             guard let descriptor = document.descriptor(for: component.typeID) else { continue }
-            let bounds = componentWorldBounds(component: component, descriptor: descriptor)
+            let bounds = labelBounds(component: component, descriptor: descriptor)
             let texts = labelTexts(
                 component: component, descriptor: descriptor, telemetry: telemetry[component.id],
                 isSimulating: isSimulating, showReferenceDesignators: showReferenceDesignators,
@@ -978,7 +1020,7 @@ public enum ComponentRenderer {
             showReferenceDesignators: showReferenceDesignators, showComponentValues: showComponentValues
         ) else { return nil }
 
-        let worldBounds = componentWorldBounds(component: component, descriptor: descriptor)
+        let worldBounds = labelBounds(component: component, descriptor: descriptor)
         let offset = component.labelOffset ?? .zero
         let shift = offset.toCanvasPoint()
         // A dragged label is positioned relative to the default spot above the part.
@@ -1070,6 +1112,8 @@ public enum ComponentRenderer {
     private struct TextMirror: Sendable {
         var horizontal = false
         var vertical = false
+        /// The turn of a schematic symbol, which its lettering undoes to stay upright.
+        var turn: Double = 0
     }
 
     @TaskLocal private static var textMirror = TextMirror()
@@ -1120,6 +1164,7 @@ public enum ComponentRenderer {
     private static var netLabelFont: NSFont { cachedMonospacedFont(size: 9.5, weight: .bold) }
 
     private static func netLabelShape(_ label: NetLabel) -> NetLabelShape {
+        if label.drawsAsFlag { return .flag }
         if label.isGround { return .ground }
         guard label.isPowerPort else { return .flag }
         let name = label.normalizedName.uppercased()
@@ -1138,7 +1183,8 @@ public enum ComponentRenderer {
         let height: CGFloat = 16
         let dot = label.position.toCanvasPoint()
         switch netLabelShape(label) {
-        case .flag: return CGRect(x: dot.x + 6, y: dot.y - height / 2, width: width + 6, height: height)
+        case .flag:
+            return CGRect(x: label.pointsLeft ? dot.x - 12 - width : dot.x + 6, y: dot.y - height / 2, width: width + 6, height: height)
         case .power, .arrow: return CGRect(x: dot.x - width / 2, y: dot.y - 12 - height, width: width, height: height)
         case .negative: return CGRect(x: dot.x - width / 2, y: dot.y + 13, width: width, height: height)
         case .ground: return CGRect(x: dot.x - width / 2, y: dot.y + 18, width: width, height: height)
@@ -1185,14 +1231,18 @@ public enum ComponentRenderer {
         let body = CGMutablePath()
         switch shape {
         case .flag:
+            // The pointed end faces the connection.
+            let tip = label.pointsLeft ? badge.maxX : badge.minX
+            let inward: CGFloat = label.pointsLeft ? -6 : 6
+            let end = label.pointsLeft ? badge.minX : badge.maxX
             ctx.move(to: dot)
-            ctx.addLine(to: CGPoint(x: badge.minX, y: dot.y))
+            ctx.addLine(to: CGPoint(x: tip, y: dot.y))
             body.addLines(between: [
-                CGPoint(x: badge.minX, y: badge.midY),
-                CGPoint(x: badge.minX + 6, y: badge.minY),
-                CGPoint(x: badge.maxX, y: badge.minY),
-                CGPoint(x: badge.maxX, y: badge.maxY),
-                CGPoint(x: badge.minX + 6, y: badge.maxY)
+                CGPoint(x: tip, y: badge.midY),
+                CGPoint(x: tip + inward, y: badge.minY),
+                CGPoint(x: end, y: badge.minY),
+                CGPoint(x: end, y: badge.maxY),
+                CGPoint(x: tip + inward, y: badge.maxY)
             ])
             body.closeSubpath()
         case .power:
@@ -1226,17 +1276,22 @@ public enum ComponentRenderer {
         }
         ctx.strokePath()
 
-        ctx.addPath(body)
-        ctx.setFillColor(theme.canvasBackground)
-        ctx.fillPath()
-        ctx.addPath(body)
-        ctx.strokePath()
+        // The schematic's own supply and ground symbols carry no box.
+        let plain = label.drawsAsSymbol && shape != .flag
+        if !plain {
+            ctx.addPath(body)
+            ctx.setFillColor(theme.canvasBackground)
+            ctx.fillPath()
+            ctx.addPath(body)
+            ctx.strokePath()
+        }
 
         ctx.setFillColor(tint)
         ctx.fillEllipse(in: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6))
         ctx.restoreGState()
 
-        let textCenter = CGPoint(x: shape == .flag ? badge.midX + 3 : badge.midX, y: badge.midY)
+        let textCenter = CGPoint(x: shape == .flag ? badge.midX + (label.pointsLeft ? -3 : 3) : badge.midX, y: badge.midY)
+        if plain && shape == .ground && label.isGround { return }
         drawText(netLabelText(label), at: textCenter, font: netLabelFont, color: theme.textPrimary, in: ctx)
     }
 
@@ -1326,6 +1381,32 @@ public enum ComponentRenderer {
         }
     }
 
+    /// Schematic symbols whose shape already says which pin is which.
+    private static func drawsSymbolWithoutPinNames(_ descriptor: ComponentDescriptor) -> Bool {
+        switch descriptor.symbolKind {
+        case .resistor, .potentiometer, .capacitorCeramic, .capacitorElectrolytic, .inductor, .fuse,
+             .diode, .zenerDiode, .led, .ground, .voltageSource, .battery9V, .batteryPackAA, .coinCell,
+             .usbPower, .functionGenerator, .switchSPST, .pushbutton, .npnTransistor, .pnpTransistor, .nMosfet, .pMosfet:
+            return true
+        default:
+            return descriptor.pins.count == 1
+        }
+    }
+
+    /// The package pin number of a part with two rows of pins: down the left, then up the right.
+    public static func packagePinNumber(_ pin: PinDefinition, descriptor: ComponentDescriptor) -> Int? {
+        // Numbers follow the package, whatever order the schematic draws the pins in.
+        let base = SchematicSymbols.baseTypeID(descriptor.typeID)
+        let descriptor = base == descriptor.typeID ? descriptor : ComponentCatalog.shared.descriptor(for: base) ?? descriptor
+        guard let pin = descriptor.pins.first(where: { $0.id == pin.id }),
+              descriptor.category == .semiconductors, descriptor.pins.count >= 6,
+              descriptor.pins.allSatisfy({ $0.offset.x == 0 || $0.offset.x == descriptor.bodySize.width }) else { return nil }
+        let left = descriptor.pins.filter { $0.offset.x == 0 }.sorted { $0.offset.y < $1.offset.y }
+        if let index = left.firstIndex(where: { $0.id == pin.id }) { return index + 1 }
+        let right = descriptor.pins.filter { $0.offset.x != 0 }.sorted { $0.offset.y > $1.offset.y }
+        return right.firstIndex { $0.id == pin.id }.map { left.count + $0 + 1 }
+    }
+
     private static func pinLabelOffset(for pin: PinDefinition, component: ComponentInstance, descriptor: ComponentDescriptor) -> CGPoint {
         let localCenter = CGPoint(x: Double(descriptor.bodySize.width) / 2.0, y: Double(descriptor.bodySize.height) / 2.0)
         let rot = component.localOffset(for: pin).rotated(by: component.rotation)
@@ -1358,7 +1439,9 @@ public enum ComponentRenderer {
         case .inductor:
             return EngineeringFormatter.format(component.doubleProperty("inductance", default: 0.01), unit: "H")
         case .voltageSource, .battery9V, .batteryPackAA, .coinCell, .usbPower:
-            return EngineeringFormatter.format(component.doubleProperty("voltage", default: 5.0), unit: "V")
+            // A battery left at its own voltage has no property stored.
+            let standard = descriptor.properties.first { $0.key == "voltage" }?.defaultValue.doubleValue ?? 5
+            return EngineeringFormatter.format(component.doubleProperty("voltage", default: standard), unit: "V")
         case .functionGenerator:
             let freq = EngineeringFormatter.format(component.doubleProperty("frequency", default: 1.0), unit: "Hz", precision: 1)
             return "\(component.stringProperty("waveform", default: "Sine")) • \(freq)"
@@ -1557,6 +1640,11 @@ public enum ComponentRenderer {
 
         if let artwork = descriptor.artwork {
             CustomPartRenderer.draw(artwork, component: component, in: ctx, theme: theme)
+            return
+        }
+        if component.isSchematicSymbol && descriptor.category == .boards
+            && SchematicSymbols.baseTypeID(component.typeID) != component.typeID {
+            drawSchematicBoard(component, descriptor: descriptor, title: "", subtitle: "", telemetry: telemetry, in: ctx, theme: theme, animationPhase: animationPhase, isSimulating: isSimulating)
             return
         }
 
@@ -2935,12 +3023,23 @@ public enum ComponentRenderer {
         ctx.setFillColor(CGColor(red: 0.24, green: 0.26, blue: 0.30, alpha: 1))
         ctx.fillPath()
 
-        // The names sit between the two columns of pin labels.
+        // The names sit between the two columns of pin labels. Where that gap is too narrow they
+        // run along the chip instead, as they are printed on a real one.
         let room = max(30, body.width - 46)
-        let name = fitted(title, size: 9.5, minimumSize: 6.5, weight: .bold, width: room)
-        drawText(name.text, at: CGPoint(x: body.midX, y: body.midY - 6), font: name.font, color: CGColor(red: 0.90, green: 0.92, blue: 0.96, alpha: 1), in: ctx)
-        let detail = fitted(subtitle, size: 6.5, minimumSize: 5, weight: .semibold, width: room)
-        drawText(detail.text, at: CGPoint(x: body.midX, y: body.midY + 6), font: detail.font, color: CGColor(red: 0.56, green: 0.62, blue: 0.72, alpha: 1), in: ctx)
+        let widest = max(
+            textSize(title, font: cachedMonospacedFont(size: 9.5, weight: .bold)).width,
+            textSize(subtitle, font: cachedMonospacedFont(size: 6.5, weight: .semibold)).width
+        )
+        let runsAlong = widest > room && body.height > body.width
+        ctx.saveGState()
+        ctx.translateBy(x: body.midX, y: body.midY)
+        if runsAlong { ctx.rotate(by: -.pi / 2) }
+        let length = runsAlong ? body.height - 24 : room
+        let name = fitted(title, size: 9.5, minimumSize: 6.5, weight: .bold, width: length)
+        drawText(name.text, at: CGPoint(x: 0, y: runsAlong ? -4.5 : -6), font: name.font, color: CGColor(red: 0.90, green: 0.92, blue: 0.96, alpha: 1), in: ctx)
+        let detail = fitted(subtitle, size: 6.5, minimumSize: 5, weight: .semibold, width: length)
+        drawText(detail.text, at: CGPoint(x: 0, y: runsAlong ? 4.5 : 6), font: detail.font, color: CGColor(red: 0.56, green: 0.62, blue: 0.72, alpha: 1), in: ctx)
+        ctx.restoreGState()
 
         let pinFont = cachedMonospacedFont(size: 6.8, weight: .semibold)
         for pin in descriptor.pins {
@@ -3375,15 +3474,16 @@ public enum ComponentRenderer {
         color: CGColor,
         in ctx: CGContext
     ) {
-        let string = attributedLabel(text, font: font, color: color)
+        let string = attributedLabel(LabelMarkup.withRailSubscripts(text), font: font, color: color)
         let size = string.size()
         let drawRect = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width + 2, height: size.height + 1)
 
         ctx.saveGState()
         defer { ctx.restoreGState() }
-        if textMirror.horizontal || textMirror.vertical {
+        if textMirror.horizontal || textMirror.vertical || textMirror.turn != 0 {
             ctx.translateBy(x: center.x, y: center.y)
             ctx.scaleBy(x: textMirror.horizontal ? -1 : 1, y: textMirror.vertical ? -1 : 1)
+            ctx.rotate(by: -CGFloat(textMirror.turn))
             ctx.translateBy(x: -center.x, y: -center.y)
         }
 

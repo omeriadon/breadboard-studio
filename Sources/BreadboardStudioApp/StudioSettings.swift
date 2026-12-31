@@ -5,6 +5,8 @@ import Foundation
 #endif
 import CircuitCanvas
 import CircuitCore
+import CircuitEngine
+import CircuitSync
 import Combine
 
 // MARK: - Setting Choices
@@ -47,6 +49,17 @@ public enum ThemeChoice: String, SettingChoice, Sendable {
     }
 }
 
+extension IntegrationMethod: SettingChoice {
+    public var id: String { rawValue }
+    public var title: String { self == .trapezoidal ? "Accurate" : "Damped" }
+}
+extension LaunchBehavior: SettingChoice { public var id: String { rawValue } }
+extension NewDocumentKind: SettingChoice { public var id: String { rawValue } }
+extension BoxSelectionRule: SettingChoice { public var id: String { rawValue } }
+extension SimulationAccuracy: SettingChoice { public var id: String { rawValue } }
+extension ProblemLevel: SettingChoice { public var id: String { rawValue } }
+extension ExportAppearance: SettingChoice { public var id: String { rawValue } }
+
 public enum BOMFormat: String, SettingChoice, Sendable {
     case markdown, csv
 
@@ -67,6 +80,10 @@ public enum SyncedSetting: String, CaseIterable, Sendable {
     case simulationSpeed, showCurrentFlow, currentFlowSpeed, showVoltageColors
     case themePreset, theme, breadboardFinish, renderStyle
     case exportScale, exportGrid, exportSimulation, bomFormat
+    case launchBehavior, newDocumentKind, newBoardKind, autosave, autosaveInterval, undoDepth, toastDuration
+    case mouseWheelZooms, boxSelection, hapticFeedback, wireToolStaysActive
+    case simulationAccuracy, integrationMethod, ambientTemperature, pauseInBackground, problemLevel, scopeSamples
+    case pcbTrackWidth, pcbClearance, pcbViaDiameter, pcbViaDrill, exportAppearance, revealExports
     case favoriteComponentIDs
 
     /// The persisted keys behind this setting.
@@ -97,7 +114,7 @@ public final class StudioSettings: ObservableObject {
     }
 
     private static let prefix = "studio."
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     public let syncedStore: SyncedSettingsStore
     private var isResetting = false
     private var remoteSyncObserver: NSObjectProtocol?
@@ -172,14 +189,110 @@ public final class StudioSettings: ObservableObject {
     @Published public var theme: ThemeChoice { didSet { save(theme.rawValue, "theme") } }
     @Published public var breadboardFinish: String { didSet { save(breadboardFinish, "breadboardFinish") } }
     @Published public var renderStyle: ComponentRenderStyle { didSet { save(renderStyle.rawValue, "renderStyle") } }
-    @Published public var leftSidebarWidth: Double { didSet { save(leftSidebarWidth, "leftWidth") } }
-    @Published public var rightSidebarWidth: Double { didSet { save(rightSidebarWidth, "rightWidth") } }
+    @Published public var leftSidebarWidth: Double {
+        didSet {
+            let minimum = Self.leftWidthRange.lowerBound
+            if leftSidebarWidth < minimum {
+                leftSidebarWidth = minimum
+            }
+            save(leftSidebarWidth, "leftWidth")
+        }
+    }
+    @Published public var rightSidebarWidth: Double {
+        didSet {
+            let minimum = Self.rightWidthRange.lowerBound
+            if rightSidebarWidth < minimum {
+                rightSidebarWidth = minimum
+            }
+            save(rightSidebarWidth, "rightWidth")
+        }
+    }
 
     // Export
     @Published public var exportScale: Int { didSet { save(exportScale, "exportScale") } }
     @Published public var exportIncludesGrid: Bool { didSet { save(exportIncludesGrid, "exportGrid") } }
     @Published public var exportIncludesSimulation: Bool { didSet { save(exportIncludesSimulation, "exportSimulation") } }
     @Published public var bomFormat: BOMFormat { didSet { save(bomFormat.rawValue, "bomFormat") } }
+
+    // Startup, saving, input, simulation, board and export preferences
+    @Published public var launchBehavior: LaunchBehavior { didSet { save(launchBehavior.rawValue, "launchBehavior") } }
+    @Published public var newDocumentKind: NewDocumentKind { didSet { save(newDocumentKind.rawValue, "newDocumentKind") } }
+    @Published public var newBreadboardKind: BreadboardKind { didSet { save(newBreadboardKind.rawValue, "newBoardKind") } }
+    @Published public var autosave: Bool { didSet { save(autosave, "autosave") } }
+    @Published public var autosaveInterval: Double { didSet { save(autosaveInterval, "autosaveInterval") } }
+    @Published public var undoDepth: Int { didSet { save(undoDepth, "undoDepth") } }
+    @Published public var toastDuration: Double { didSet { save(toastDuration, "toastDuration") } }
+    @Published public var mouseWheelZooms: Bool { didSet { save(mouseWheelZooms, "mouseWheelZooms") } }
+    @Published public var boxSelection: BoxSelectionRule { didSet { save(boxSelection.rawValue, "boxSelection") } }
+    @Published public var hapticFeedback: Bool { didSet { save(hapticFeedback, "hapticFeedback") } }
+    @Published public var wireToolStaysActive: Bool { didSet { save(wireToolStaysActive, "wireToolStaysActive") } }
+    @Published public var simulationAccuracy: SimulationAccuracy { didSet { save(simulationAccuracy.rawValue, "simulationAccuracy") } }
+    @Published public var integrationMethod: IntegrationMethod { didSet { save(integrationMethod.rawValue, "integrationMethod") } }
+    @Published public var ambientTemperature: Double { didSet { save(ambientTemperature, "ambientTemperature") } }
+    @Published public var pauseInBackground: Bool { didSet { save(pauseInBackground, "pauseInBackground") } }
+    @Published public var problemLevel: ProblemLevel { didSet { save(problemLevel.rawValue, "problemLevel") } }
+    @Published public var scopeSamples: Int { didSet { save(scopeSamples, "scopeSamples") } }
+    @Published public var pcbTrackWidth: Double { didSet { save(pcbTrackWidth, "pcbTrackWidth") } }
+    @Published public var pcbClearance: Double { didSet { save(pcbClearance, "pcbClearance") } }
+    @Published public var pcbViaDiameter: Double { didSet { save(pcbViaDiameter, "pcbViaDiameter") } }
+    @Published public var pcbViaDrill: Double { didSet { save(pcbViaDrill, "pcbViaDrill") } }
+    @Published public var exportAppearance: ExportAppearance { didSet { save(exportAppearance.rawValue, "exportAppearance") } }
+    @Published public var revealExports: Bool { didSet { save(revealExports, "revealExports") } }
+    public var pcbRules: PCBRules {
+        PCBRules(trackWidthMM: pcbTrackWidth, clearanceMM: pcbClearance,
+                 viaDiameterMM: pcbViaDiameter, viaDrillMM: pcbViaDrill)
+    }
+    public var simulationOptions: SimulationOptions {
+        SimulationOptions(
+            integration: integrationMethod,
+            maximumSubsteps: simulationAccuracy.maximumSubsteps,
+            ambientTemperatureC: ambientTemperature
+        )
+    }
+
+    /// The name other devices see in Live Share. Empty means the Mac's own name. Never synced.
+    @Published public var shareDeviceName: String {
+        didSet { if !isResetting { defaults.set(shareDeviceName, forKey: DeviceIdentity.customNameKey) } }
+    }
+
+    /// What a canvas draws with, apart from the per-document simulation state and pointer guides.
+    var canvasOptions: CanvasDisplayOptions {
+        var options = CanvasDisplayOptions()
+        options.showGrid = gridStyle != .hidden
+        options.gridStyle = gridStyle
+        options.gridOpacity = gridOpacity
+        options.majorGridInterval = majorGridInterval
+        options.snapToGrid = snapToGrid
+        options.showCurrentFlow = showCurrentFlow
+        options.showVoltageColors = showVoltageColors
+        options.showPinLabels = showPinLabels
+        options.showReferenceDesignators = showReferenceDesignators
+        options.showComponentValues = showComponentValues
+        options.showHoverTooltips = showHoverTooltips
+        options.highlightConnectedNet = highlightConnectedNet
+        options.zoomSensitivity = zoomSensitivity
+        options.invertScrollZoom = invertScrollZoom
+        options.autoWireOnNodeClick = autoWireOnNodeClick
+        options.wireColor = wireColor
+        options.wireRoutingStyle = wireRoutingStyle
+        options.wireThickness = wireThickness
+        options.routingMode = wireRoutingMode
+        options.wireAppearance = wireAppearance
+        options.currentDirection = currentDirection
+        options.currentDotSpeed = currentFlowSpeed
+        options.appearanceOverride = canvasOverride
+        options.accentHex = accentHex
+        options.themePreset = themePreset
+        options.renderStyle = renderStyle
+        options.showMiniMap = showMiniMap
+        options.allowFreeFormPlacement = allowFreeFormPlacement
+        options.mouseWheelZooms = mouseWheelZooms
+        options.boxSelection = boxSelection
+        options.hapticFeedback = hapticFeedback
+        options.wireToolStaysActive = wireToolStaysActive
+        options.pcbRules = pcbRules
+        return options
+    }
 
     /// Xcode Blue is the one accent, whatever the canvas theme.
     public var accentHex: String { "007AFF" }
@@ -259,13 +372,39 @@ public final class StudioSettings: ObservableObject {
         theme = choice("theme", .system)
         breadboardFinish = value("breadboardFinish", Self.finishes[0])
         renderStyle = choice("renderStyle", .physical)
-        leftSidebarWidth = value("leftWidth", 252.0)
-        rightSidebarWidth = value("rightWidth", 290.0)
+        // A width stored below the minimum would collapse the panel.
+        leftSidebarWidth = max(Self.leftWidthRange.lowerBound, value("leftWidth", 252.0))
+        rightSidebarWidth = max(Self.rightWidthRange.lowerBound, value("rightWidth", 290.0))
 
         exportScale = value("exportScale", 2)
         exportIncludesGrid = value("exportGrid", true)
         exportIncludesSimulation = value("exportSimulation", true)
         bomFormat = choice("bomFormat", .markdown)
+
+        launchBehavior = choice("launchBehavior", .welcome)
+        newDocumentKind = choice("newDocumentKind", .freeForm)
+        newBreadboardKind = choice("newBoardKind", .half400)
+        autosave = value("autosave", true)
+        autosaveInterval = value("autosaveInterval", 30.0)
+        undoDepth = value("undoDepth", 100)
+        toastDuration = value("toastDuration", 2.2)
+        mouseWheelZooms = value("mouseWheelZooms", false)
+        boxSelection = choice("boxSelection", .touching)
+        hapticFeedback = value("hapticFeedback", true)
+        wireToolStaysActive = value("wireToolStaysActive", true)
+        simulationAccuracy = choice("simulationAccuracy", .normal)
+        integrationMethod = choice("integrationMethod", .trapezoidal)
+        ambientTemperature = value("ambientTemperature", 25.0)
+        pauseInBackground = value("pauseInBackground", false)
+        problemLevel = choice("problemLevel", .all)
+        scopeSamples = value("scopeSamples", 600)
+        pcbTrackWidth = value("pcbTrackWidth", 0.4)
+        pcbClearance = value("pcbClearance", 0.2)
+        pcbViaDiameter = value("pcbViaDiameter", 0.8)
+        pcbViaDrill = value("pcbViaDrill", 0.4)
+        exportAppearance = choice("exportAppearance", .match)
+        revealExports = value("revealExports", false)
+        shareDeviceName = defaults.string(forKey: DeviceIdentity.customNameKey) ?? ""
 
         remoteSyncObserver = NotificationCenter.default.addObserver(
             forName: SyncedSettingsStore.didPullRemoteChangesNotification,
@@ -373,5 +512,37 @@ public final class StudioSettings: ObservableObject {
         exportIncludesGrid = fresh.exportIncludesGrid
         exportIncludesSimulation = fresh.exportIncludesSimulation
         bomFormat = fresh.bomFormat
+        launchBehavior = fresh.launchBehavior
+        newDocumentKind = fresh.newDocumentKind
+        newBreadboardKind = fresh.newBreadboardKind
+        autosave = fresh.autosave
+        autosaveInterval = fresh.autosaveInterval
+        undoDepth = fresh.undoDepth
+        toastDuration = fresh.toastDuration
+        mouseWheelZooms = fresh.mouseWheelZooms
+        boxSelection = fresh.boxSelection
+        hapticFeedback = fresh.hapticFeedback
+        wireToolStaysActive = fresh.wireToolStaysActive
+        simulationAccuracy = fresh.simulationAccuracy
+        integrationMethod = fresh.integrationMethod
+        ambientTemperature = fresh.ambientTemperature
+        pauseInBackground = fresh.pauseInBackground
+        problemLevel = fresh.problemLevel
+        scopeSamples = fresh.scopeSamples
+        pcbTrackWidth = fresh.pcbTrackWidth
+        pcbClearance = fresh.pcbClearance
+        pcbViaDiameter = fresh.pcbViaDiameter
+        pcbViaDrill = fresh.pcbViaDrill
+        exportAppearance = fresh.exportAppearance
+        revealExports = fresh.revealExports
+        shareDeviceName = fresh.shareDeviceName
+    }
+
+    /// Puts one page's settings back to how the app shipped, leaving every other one alone.
+    public func reset(_ settings: [SyncedSetting]) {
+        for setting in settings {
+            for key in setting.keys { syncedStore.removeObject(forKey: key) }
+        }
+        reloadFromStore()
     }
 }

@@ -37,7 +37,7 @@ public enum PartUnitKind: String, CaseIterable, Codable, Hashable, Sendable, Ide
         case .resistanceOhm: return ["ohms", "ohm", "Ω", "\u{2126}"]
         case .capacitanceFarad: return ["F"]
         case .inductanceHenry: return ["H"]
-        case .voltageVolt: return ["V"]
+        case .voltageVolt: return ["V", "v"]
         case .currentAmp: return ["A"]
         case .frequencyHz: return ["Hz", "hz"]
         case .powerWatt: return ["W"]
@@ -64,7 +64,16 @@ public enum SIValue {
         if let suffix = suffixes.first(where: { body.hasSuffix($0) }) {
             body.removeLast(suffix.count)
         }
+        // `1,000`: commas only where they group thousands.
+        if body.wholeMatch(of: /[+\-]?\d{1,3}(,\d{3})+(\.\d+)?/) != nil {
+            body.removeAll { $0 == "," }
+        }
         var scale = 1.0
+        // `4k7` and `2R2`, where the prefix or `R` stands for the decimal point.
+        if unit?.usesPrefixes ?? true,
+           let match = body.wholeMatch(of: /([+\-]?\d+)([pnuµμmkKMGR])(\d+)/) {
+            body = "\(match.1).\(match.3)\(match.2 == "R" ? "" : String(match.2))"
+        }
         if unit?.usesPrefixes ?? true {
             let prefixes: [(String, Double)] = [
                 ("p", 1e-12), ("n", 1e-9), ("u", 1e-6), ("µ", 1e-6), ("μ", 1e-6),

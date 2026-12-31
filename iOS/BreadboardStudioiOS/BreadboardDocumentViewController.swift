@@ -31,6 +31,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private var editorModel: EditorModel?
     private var chromeController: WorkspaceChromeController?
     private var workspaceObservers: Set<AnyCancellable> = []
+    /// Popovers hang from these.
+    private weak var syncItem: UIBarButtonItem?
+    private weak var settingsItem: UIBarButtonItem?
     private var settingsObserver: AnyCancellable?
     private var hasPresentedLegacyBrowser = false
     private var hasConfiguredLaunchOptions = false
@@ -38,6 +41,11 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private var pendingJoin: DocumentSyncSession?
     /// Monotonically increasing counter so superseded async opens are discarded cleanly.
     private var openGeneration = 0
+    /// A file handed over from outside, waiting for the screen to be up.
+    private var pendingExternalFile: (url: URL, inPlace: Bool)?
+    private var hasAppeared = false
+    /// Security-scoped access to the open file, when it lives outside the app's folders.
+    private var scopedURL: URL?
 
     override var document: UIDocument? {
         didSet {
@@ -90,6 +98,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        hasAppeared = true
+        // After the launch screen has finished appearing, or it can cover the document again.
+        Task { @MainActor [weak self] in self?.openPendingExternalFile() }
         if #unavailable(iOS 18.0), document == nil, !hasPresentedLegacyBrowser, presentedViewController == nil {
             hasPresentedLegacyBrowser = true
             browser.modalPresentationStyle = .fullScreen
@@ -186,18 +197,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             self.refreshDocumentNavigationItem()
         }
 
-        let workspace = AdaptiveWorkspaceView(
-            model: model,
-            settings: model.settings,
-            chrome: chrome,
-            showsNavigationChrome: false,
-            onClose: { [weak self] in
-                self?.closeCurrentDocument()
-            },
-            onJoined: { [weak self] session in
-                self?.openJoined(session)
-            }
-        )
+        let workspace = AdaptiveWorkspaceView(model: model, settings: model.settings, chrome: chrome)
 
         let host = UIHostingController(rootView: workspace)
         host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -266,6 +266,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         }
         navigationItem.leftBarButtonItems = nil
         navigationItem.rightBarButtonItems = nil
+        syncItem = nil
+        settingsItem = nil
     }
 
     private func observeWorkspaceToolbar(model: EditorModel, chrome: WorkspaceChromeController) {
@@ -297,19 +299,26 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         let activeTint = UIColor(red: 0, green: 0.478, blue: 1.0, alpha: 1.0)
         navigationItem.leftItemsSupplementBackButton = true
 
-        if chrome.mode == .fullEditor {
-            let libraryItem = UIBarButtonItem(
-                image: UIImage(systemName: "sidebar.left"),
-                primaryAction: UIAction(title: "Library") { [weak chrome] _ in
-                    chrome?.onToggleLibrary?()
-                }
+        func item(
+            _ title: String,
+            _ symbol: String,
+            isOn: Bool = false,
+            isEnabled: Bool = true,
+            action: @escaping () -> Void
+        ) -> UIBarButtonItem {
+            let item = UIBarButtonItem(
+                image: UIImage(systemName: symbol),
+                primaryAction: UIAction(title: title) { _ in action() }
             )
-            libraryItem.tintColor = chrome.showsLibrary ? activeTint : nil
-            libraryItem.accessibilityLabel = "Library"
-            libraryItem.accessibilityTraits = chrome.showsLibrary ? [.button, .selected] : [.button]
-            navigationItem.leftBarButtonItems = [libraryItem]
-        } else {
-            navigationItem.leftBarButtonItems = nil
+            item.isEnabled = isEnabled
+            item.tintColor = isOn ? activeTint : nil
+            item.accessibilityLabel = title
+            // Setting traits replaces the ones UIKit derives, so a disabled button has to say so itself.
+            var traits: UIAccessibilityTraits = [.button]
+            if isOn { traits.insert(.selected) }
+            if !isEnabled { traits.insert(.notEnabled) }
+            item.accessibilityTraits = traits
+            return item
         }
 
         let syncSymbol = model.sync.errorMessage != nil
@@ -317,110 +326,96 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             : model.sync.isRunning
                 ? "antenna.radiowaves.left.and.right"
                 : "antenna.radiowaves.left.and.right.slash"
-        let syncItem = UIBarButtonItem(
-            image: UIImage(systemName: syncSymbol),
-            primaryAction: UIAction(title: "Live Share") { [weak chrome] _ in
-                chrome?.onShowSync?()
-            }
-        )
+        let sync = item("Live Share", syncSymbol) { [weak self] in self?.presentLiveShare() }
         if model.sync.errorMessage != nil {
-            syncItem.tintColor = .systemOrange
+            sync.tintColor = .systemOrange
         } else if model.sync.isActive {
-            if #available(iOS 26.0, *) { syncItem.style = .prominent }
-            syncItem.tintColor = activeTint
+            if #available(iOS 26.0, *) { sync.style = .prominent }
+            sync.tintColor = activeTint
         }
-        syncItem.accessibilityLabel = "Live Share"
-        syncItem.isSelected = model.sync.isActive
+        sync.isSelected = model.sync.isActive
+        let settings = item("Settings", "gearshape") { [weak self] in self?.presentSettings() }
+        syncItem = sync
+        settingsItem = settings
 
-        let zoomItem = UIBarButtonItem(
-            image: UIImage(systemName: "arrow.up.left.and.down.right.magnifyingglass"),
-            primaryAction: UIAction(title: "Zoom to Fit") { [weak chrome] _ in
-                chrome?.onZoomToFit?()
-            }
-        )
-        zoomItem.accessibilityLabel = "Zoom to Fit"
-
-        let outlineItem = UIBarButtonItem(
-            image: UIImage(systemName: "list.bullet.rectangle"),
-            primaryAction: UIAction(title: "Outline") { [weak chrome] _ in
-                chrome?.onShowOutline?()
-            }
-        )
-        outlineItem.accessibilityLabel = "Outline"
-
-        let settingsItem = UIBarButtonItem(
-            image: UIImage(systemName: "gearshape"),
-            primaryAction: UIAction(title: "Settings") { [weak chrome] _ in
-                chrome?.onShowSettings?()
-            }
-        )
-        settingsItem.accessibilityLabel = "Settings"
-
-        if chrome.mode == .fullEditor {
-            let undoItem = UIBarButtonItem(
-                image: UIImage(systemName: "arrow.uturn.backward"),
-                primaryAction: UIAction(title: "Undo") { [weak model] _ in
-                    model?.undo()
-                }
-            )
-            undoItem.isEnabled = model.canUndo
-            undoItem.accessibilityLabel = "Undo"
-
-            let redoItem = UIBarButtonItem(
-                image: UIImage(systemName: "arrow.uturn.forward"),
-                primaryAction: UIAction(title: "Redo") { [weak model] _ in
-                    model?.redo()
-                }
-            )
-            redoItem.isEnabled = model.canRedo
-            redoItem.accessibilityLabel = "Redo"
-
-            let inspectorItem = UIBarButtonItem(
-                image: UIImage(systemName: "sidebar.right"),
-                primaryAction: UIAction(title: "Inspector") { [weak chrome] _ in
-                    chrome?.onToggleInspector?()
-                }
-            )
-            inspectorItem.tintColor = chrome.showsInspector ? activeTint : nil
-            inspectorItem.accessibilityLabel = "Inspector"
-            inspectorItem.accessibilityTraits = chrome.showsInspector ? [.button, .selected] : [.button]
-
-            // UIKit lays out rightBarButtonItems right-to-left; fixedSpace splits them into clean Liquid Glass groups.
-            navigationItem.rightBarButtonItems = [
-                inspectorItem,
-                .fixedSpace(12),
-                settingsItem,
-                outlineItem,
-                zoomItem,
-                syncItem,
-                .fixedSpace(12),
-                redoItem,
-                undoItem
+        var leading: [UIBarButtonItem] = []
+        var trailing: [UIBarButtonItem] = []
+        // UIKit lays out right bar button items right to left.
+        if chrome.arrangement == .wide {
+            leading = [item("Library", "sidebar.left", isOn: chrome.showsLibrary) { [weak chrome] in
+                chrome?.showsLibrary.toggle()
+            }]
+            trailing = [
+                item("Inspector", "sidebar.right", isOn: chrome.showsInspector) { [weak chrome] in
+                    chrome?.showsInspector.toggle()
+                },
+                .fixedSpace(12), settings, sync
             ]
         } else {
-            navigationItem.rightBarButtonItems = [
-                settingsItem,
-                outlineItem,
-                zoomItem,
-                syncItem
+            trailing = [
+                settings, sync,
+                item("Panels", "list.bullet.rectangle", isOn: chrome.showsPanel) { [weak chrome] in
+                    chrome?.showsPanel.toggle()
+                }
             ]
+        }
+        if chrome.canEdit {
+            let undo = item("Undo", "arrow.uturn.backward", isEnabled: model.canUndo) { [weak model] in model?.undo() }
+            let redo = item("Redo", "arrow.uturn.forward", isEnabled: model.canRedo) { [weak model] in model?.redo() }
+            trailing += [.fixedSpace(12), redo, undo]
+        }
+        navigationItem.leftBarButtonItems = leading.isEmpty ? nil : leading
+        navigationItem.rightBarButtonItems = trailing
+    }
+
+    // MARK: - Popovers
+
+    /// A popover from the button on a wide window; UIKit makes it a sheet on a narrow one.
+    private func presentAttached(_ host: UIViewController, to item: UIBarButtonItem?, size: CGSize) {
+        host.preferredContentSize = size
+        host.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+        let present = { [weak self] in
+            guard let self else { return }
+            if let item, item.image != nil {
+                host.modalPresentationStyle = .popover
+                host.popoverPresentationController?.sourceItem = item
+            } else {
+                host.modalPresentationStyle = .formSheet
+            }
+            self.present(host, animated: true)
+        }
+        // The panels sheet gives way.
+        chromeController?.showsPanel = false
+        if presentedViewController != nil {
+            dismiss(animated: true, completion: present)
+        } else {
+            present()
         }
     }
 
-    private func closeCurrentDocument() {
-        teardownActiveWorkspace()
-        navigationItem.rightBarButtonItem = joinNetworkItem()
-        if let current = document {
-            current.close { [weak self] _ in
-                Task { @MainActor in
-                    self?.document = nil
-                    if #unavailable(iOS 18.0), let self, self.presentedViewController == nil {
-                        self.browser.modalPresentationStyle = .fullScreen
-                        self.present(self.browser, animated: true)
-                    }
-                }
-            }
+    private func presentLiveShare() {
+        guard let model = editorModel else { return }
+        model.sync.refresh()
+        weak var sheetHost: UIViewController?
+        let sheet = LiveSyncSheet(
+            sync: model.sync,
+            isOn: Binding(get: { [weak model] in model?.isSharing ?? false }, set: { [weak model] in model?.setSharing($0) })
+        ) { [weak self] session in
+            // The circuit is swapped only once the popover is gone.
+            sheetHost?.dismiss(animated: true) { self?.openJoined(session) }
         }
+        let host = UIHostingController(rootView: sheet)
+        sheetHost = host
+        presentAttached(host, to: syncItem, size: CGSize(width: 380, height: 520))
+    }
+
+    private func presentSettings() {
+        guard let model = editorModel else { return }
+        let host = UIHostingController(rootView: LuminareIOSSettingsView(
+            model: model, settings: model.settings,
+            isWide: traitCollection.horizontalSizeClass == .regular && view.bounds.width >= 600
+        ))
+        presentAttached(host, to: settingsItem, size: CGSize(width: 700, height: 680))
     }
 
     // MARK: - Opening Documents
@@ -431,7 +426,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     /// never races its own internal open on `com.apple.uikit.documentviewcontroller` against an
     /// explicit `openDocument(completionHandler:)` call (which triggers an assertion crash in
     /// `-[UIDocument openWithCompletionHandler:]` when the view controller is already visible).
-    func openDocument(at url: URL) {
+    func openDocument(at url: URL, scopedURL newScope: URL? = nil) {
         openGeneration += 1
         let generation = openGeneration
         Task { @MainActor [weak self] in
@@ -441,34 +436,91 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             let success = await doc.open()
             guard let self, self.openGeneration == generation else {
                 if success { _ = await doc.close() }
+                newScope?.stopAccessingSecurityScopedResource()
                 return
             }
             guard success else {
+                newScope?.stopAccessingSecurityScopedResource()
                 self.pendingJoin?.stop()
                 self.pendingJoin = nil
-                self.showError("“\(url.lastPathComponent)” couldn’t be opened.")
+                self.showError(doc.isFromNewerVersion
+                    ? CircuitDocumentError.newerVersion.localizedDescription
+                    : "“\(url.lastPathComponent)” couldn’t be opened.")
                 return
             }
             if self.presentedViewController === self.browser, !self.browser.isBeingDismissed {
                 self.browser.dismiss(animated: true)
             }
+            let previous = self.document
+            let previousScope = self.scopedURL
+            self.scopedURL = newScope
             self.document = doc
             self.mountWorkspaceIfNeeded(for: doc)
+            if let previous, !previous.documentState.contains(.closed) {
+                // Its last changes are saved on closing, so access ends after that.
+                self.close(previous, releasing: previousScope)
+            } else {
+                previousScope?.stopAccessingSecurityScopedResource()
+            }
         }
     }
 
-    /// Handles `.breadboard` URLs delivered from Files, AirDrop, or Mail via `SceneDelegate`.
-    func openExternalDocument(at url: URL) {
-        browser.revealDocument(at: url, importIfNeeded: true) { [weak self] revealedURL, error in
-            Task { @MainActor in
-                guard let self else { return }
-                if let targetURL = revealedURL ?? (error == nil ? url : nil) {
-                    self.openDocument(at: targetURL)
-                } else {
-                    self.showError(error?.localizedDescription ?? "“\(url.lastPathComponent)” couldn’t be opened.")
-                }
+    /// A file's last changes are saved on closing, so access to it ends after that.
+    private func close(_ document: UIDocument, releasing scope: URL?) {
+        document.close { _ in scope?.stopAccessingSecurityScopedResource() }
+    }
+
+    /// Handles `.breadboard` URLs delivered from Files, AirDrop or Mail via `SceneDelegate`.
+    /// At a cold launch they arrive before the screen is up, so they wait for it.
+    func openExternalDocument(at url: URL, inPlace: Bool) {
+        pendingExternalFile = (url, inPlace)
+        openPendingExternalFile()
+    }
+
+    private func openPendingExternalFile() {
+        guard hasAppeared, let file = pendingExternalFile else { return }
+        pendingExternalFile = nil
+        let isScoped = file.url.startAccessingSecurityScopedResource()
+        do {
+            // A file that can be edited where it is never gets copied.
+            let target = try file.inPlace ? file.url : importedCopy(of: file.url)
+            let keepsScope = isScoped && file.inPlace
+            if isScoped, !keepsScope { file.url.stopAccessingSecurityScopedResource() }
+            if let document, !document.documentState.contains(.closed),
+               document.fileURL.resolvingSymlinksInPath() == target.resolvingSymlinksInPath() {
+                if keepsScope { file.url.stopAccessingSecurityScopedResource() }
+                return
             }
+            openDocument(at: target, scopedURL: keepsScope ? file.url : nil)
+        } catch {
+            if isScoped { file.url.stopAccessingSecurityScopedResource() }
+            showError(error.localizedDescription)
         }
+    }
+
+    /// Copies a file the system only lends into Documents, reusing an identical earlier copy
+    /// and never overwriting any other file.
+    private func importedCopy(of source: URL) throws -> URL {
+        let documents = URL.documentsDirectory.resolvingSymlinksInPath()
+        let inbox = documents.appending(path: "Inbox").path + "/"
+        let path = source.resolvingSymlinksInPath().path
+        let isInInbox = path.hasPrefix(inbox)
+        if path.hasPrefix(documents.path + "/"), !isInInbox { return source }
+
+        let data = try Data(contentsOf: source)
+        let base = source.deletingPathExtension().lastPathComponent
+        var target = documents.appending(path: source.lastPathComponent)
+        var number = 2
+        while FileManager.default.fileExists(atPath: target.path), (try? Data(contentsOf: target)) != data {
+            target = documents.appending(path: "\(base) \(number).\(source.pathExtension)")
+            number += 1
+        }
+        if !FileManager.default.fileExists(atPath: target.path) {
+            try data.write(to: target, options: .withoutOverwriting)
+        }
+        // The Inbox copy is the system's handover, not a file anyone keeps.
+        if isInInbox { try? FileManager.default.removeItem(at: source) }
+        return target
     }
 
     // MARK: - Join Network
@@ -477,13 +529,16 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         let item = UIBarButtonItem(
             title: "Join a Circuit",
             image: nil,
-            primaryAction: UIAction(title: "Join a Circuit") { [weak self] _ in self?.presentJoinNetwork() }
+            primaryAction: nil
         )
+        item.primaryAction = UIAction(title: "Join a Circuit") { [weak self, weak item] _ in
+            self?.presentJoinNetwork(from: item)
+        }
         item.accessibilityLabel = "Join a Circuit"
         return item
     }
 
-    private func presentJoinNetwork() {
+    private func presentJoinNetwork(from item: UIBarButtonItem?) {
         weak var sheetHost: UIHostingController<JoinNetworkSheet>?
         let sheet = JoinNetworkSheet(
             onJoined: { [weak self] session in
@@ -512,10 +567,18 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             }
         )
         let host = UIHostingController(rootView: sheet)
-        host.modalPresentationStyle = .formSheet
         sheetHost = host
+        host.preferredContentSize = CGSize(width: 380, height: 480)
         let presenter = topmostViewController(from: self)
         guard !presenter.isBeingDismissed, !presenter.isBeingPresented else { return }
+        host.modalPresentationStyle = .popover
+        // On the launch screen the button's bar belongs to the file browser, and a popover
+        // anchored to it never appears.
+        if let item, document != nil {
+            host.popoverPresentationController?.sourceItem = item
+        } else {
+            host.modalPresentationStyle = .formSheet
+        }
         presenter.present(host, animated: true)
     }
 

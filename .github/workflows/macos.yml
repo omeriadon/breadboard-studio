@@ -38,6 +38,76 @@ jobs:
 
       - name: Test
         run: swift test --skip-build
+        env:
+          # RenderSnapshotTests draw into this folder.
+          RENDER_DIR: ${{ github.workspace }}/renders
+
+      - name: Keep the renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renders
+          path: renders
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Build and bundle the release app
         run: ./scripts/bundle-app.sh
+
+  ios-ui-tests:
+    name: UI tests (${{ matrix.device }})
+    runs-on: xcode-27
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      DEVICE_FAMILY: ${{ matrix.device }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The build number is the commit count.
+          fetch-depth: 0
+
+      - name: Pick a simulator
+        run: |
+          xcrun simctl list runtimes
+          udid=$(xcrun simctl list devices available --json | jq -r --arg family "$DEVICE_FAMILY" '
+            [.devices | to_entries[]
+              | select(.key | contains("SimRuntime.iOS"))
+              | .key as $runtime
+              | .value[]
+              | select(.name | startswith($family))
+              | {udid, name, version: ($runtime | [scan("[0-9]+") | tonumber])}]
+            | sort_by(.version)
+            | last
+            | .udid // empty')
+          if [ -z "$udid" ]; then
+            echo "No available $DEVICE_FAMILY simulator"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcrun simctl list devices available | grep "$udid"
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Boot the simulator
+        run: xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+
+      - name: Run the UI tests
+        run: |
+          xcodebuild test \
+            -project iOS/BreadboardStudioiOS.xcodeproj \
+            -scheme BreadboardStudioiOS \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -parallel-testing-enabled NO \
+            -resultBundlePath TestResults.xcresult
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-results-${{ matrix.device }}
+          path: TestResults.xcresult
+          retention-days: 7

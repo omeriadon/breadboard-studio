@@ -52,6 +52,9 @@ public final class ComponentCatalog: @unchecked Sendable {
     public func descriptor(for typeID: String) -> ComponentDescriptor? {
         lock.lock()
         defer { lock.unlock() }
+        if typeID.hasPrefix(SchematicSymbols.prefix) {
+            return descriptorsByID[SchematicSymbols.baseTypeID(typeID)].map(SchematicSymbols.descriptor)
+        }
         return descriptorsByID[typeID]
     }
 
@@ -224,7 +227,7 @@ public struct BuiltInPassivesPack: ComponentPack {
                 displayName: "Resistor",
                 shortPrefix: "R",
                 category: .passives,
-                summary: "Fixed axial resistor with live 4-band color code.",
+                summary: "Fixed axial resistor.",
                 bodySize: GridSize(width: 4, height: 2),
                 pins: [
                     PinDefinition(id: "a", label: "1", offset: GridPoint(x: 0, y: 1), role: .passive),

@@ -113,6 +113,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let statusGlass: any GlassSurface
     let instrumentsPane: DockablePane
     let meterPane: DockablePane
+    let analyzerPane: DockablePane
+    private var analyzer: CircuitAnalyzerPanelView?
     /// The split view's second pane, minimised to a bar.
     private var isSplitMinimised = false
     private let splitHeader = PaneHeaderView(title: "Split View", symbol: "rectangle.split.2x1")
@@ -167,14 +169,16 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         library = ComponentLibraryPanelView(viewModel: viewModel)
         inspector = InspectorPanelView(viewModel: viewModel)
         statusBar = StatusBarPanelView(viewModel: viewModel)
+        func page(_ tab: SidebarTab, _ view: NSView?) -> (String, String, NSView?) { (tab.symbol, tab.title, view) }
         libraryGlass = SidebarContainerView([
-            ("square.grid.2x2", "Components", library),
-            ("bookmark", "Saved Parts", nil),
-            ("list.bullet.indent", "Outline & Connections", nil),
+            page(.components, library),
+            page(.savedParts, nil),
+            page(.outline, nil),
         ])
         inspectorGlass = SidebarContainerView([
-            ("slider.horizontal.3", "Properties", inspector),
-            ("list.bullet.rectangle", "Bill of Materials", nil),
+            page(.properties, inspector),
+            page(.billOfMaterials, nil),
+            page(.netlist, nil),
             ("sparkles", "AI Assistant", nil),
         ])
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
@@ -196,6 +200,14 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             metrics: .init(size: { CGSize(width: 290, height: meterHeight()) }),
             defaults: paneDefaults, onClose: { closeMeter() }
         )
+        var closeAnalyzer: () -> Void = {}
+        analyzerPane = DockablePane(
+            id: "analyzer", title: "Circuit Analyzer", symbol: "chart.xyaxis.line",
+            initialPosition: PanePosition(x: 0.5, y: 0.5),
+            metrics: .init(size: { CGSize(width: 820, height: 600) }, isResizable: true,
+                           minimumSize: CGSize(width: 460, height: 320)),
+            defaults: paneDefaults, onClose: { closeAnalyzer() }
+        )
         splitBar = StudioTheme.glass(splitHeader)
 
         let toast = UI.stack([toastIcon, toastLabel], spacing: 7, insets: NSEdgeInsets(top: 7, left: 12, bottom: 7, right: 12))
@@ -212,10 +224,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
         closeInstruments = { [weak self] in self?.activeViewModel.showOscilloscopeDrawer = false }
         closeMeter = { [weak self] in self?.activeViewModel.setMultimeterVisible(false) }
+        closeAnalyzer = { [weak self] in self?.activeViewModel.showCircuitAnalyzerPane = false }
         meterHeight = { [weak self] in
             PaneHeaderView.height + 1 + (self?.meter?.fittingSize.height ?? 300)
         }
-        for pane in [instrumentsPane, meterPane] {
+        for pane in [instrumentsPane, meterPane, analyzerPane] {
             pane.mainWindow = { [weak self] in
                 guard let self, !isMainClosed, let window = self.window, window.isVisible else { return nil }
                 return window
@@ -295,7 +308,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         canvasSplit.addArrangedSubview(primaryPane)
 
         for view in [canvasSplit, toolbarHaze, statusGlass, tuningPill, toolRail,
-                     instrumentsPane.surface, meterPane.surface, splitBar, issuePill, toastGlass,
+                     instrumentsPane.surface, meterPane.surface, analyzerPane.surface, splitBar, issuePill, toastGlass,
                      libraryGlass, inspectorGlass, leftHandle!, rightHandle!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = true
             root.addSubview(view)
@@ -371,7 +384,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
 
     private func startLiveSync(for tab: DocumentTab, joined: DocumentSyncSession? = nil) {
         let apply: (CircuitDocument) -> Void = { [weak canvas = tab.canvas, weak viewModel = tab.viewModel] document in
-            canvas?.document = document.projected(for: viewModel?.circuitViewMode ?? .breadboard)
+            guard let viewModel, viewModel.circuitViewMode == .schematic else {
+                canvas?.document = document
+                return
+            }
+            canvas?.document = viewModel.drawnDocument(.schematic)
         }
         if let joined {
             liveSync.attach(tab.viewModel, joined: joined, onRemoteDocument: apply)
@@ -489,6 +506,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     func adoptSidebars(of other: StudioWindowController) {
         instrumentsPane.adopt(other.instrumentsPane)
         meterPane.adopt(other.meterPane)
+        analyzerPane.adopt(other.analyzerPane)
         splitFraction = other.splitFraction
         viewModel.showLeftSidebar = other.viewModel.showLeftSidebar
         viewModel.showRightSidebar = other.viewModel.showRightSidebar
@@ -501,6 +519,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         } ?? false
         instrumentsPane.isSuspended = isMainClosed || isHiddenTab
         meterPane.isSuspended = isMainClosed || isHiddenTab
+        analyzerPane.isSuspended = isMainClosed || isHiddenTab
         if isHiddenTab { liveSyncPopover?.close() }
     }
 
@@ -605,8 +624,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             selectedNet = net
             viewModel.probedNetID = net
             let found = electricalNets().first { $0.id == net }
-            canvas.highlightedNet = found
-            tab.secondaryCanvas?.highlightedNet = found
+            highlight(found, on: canvas)
+            tab.secondaryCanvas.map { highlight(found, on: $0) }
         }
         self.outline = outline
         return outline
@@ -625,6 +644,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// Makes the instruments and meter the first time they are asked for. Call while their panes are
     /// still hidden, so unhiding them reaches them.
     private func makeShownPanels() {
+        if viewModel.showCircuitAnalyzerPane, analyzer == nil {
+            let view = CircuitAnalyzerPanelView(viewModel: viewModel)
+            analyzer = view
+            analyzerPane.setContent(view)
+        }
         if viewModel.showOscilloscopeDrawer, drawer == nil {
             let view = OscilloscopeDrawerPanelView(viewModel: viewModel)
             drawer = view
@@ -708,7 +732,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         var rest = area
         rest.size.height = max(0, rest.height - drawerInset)
         var frames: [CGRect] = []
-        for pane in [instrumentsPane, meterPane] {
+        for pane in [instrumentsPane, meterPane, analyzerPane] {
             pane.resizeWindow()
             guard pane.isShown, !pane.isFloating else { continue }
             var frame = pane.dockedFrame(in: pane.bottomCoverage(in: area) > 0 ? area : rest)
@@ -759,7 +783,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         statusGlass.frame = NSRect(x: minX, y: bottom - 30, width: width, height: 30)
         bottom -= 38
         let visibleTop = root.safeAreaInsets.top
-        let area = CGRect(x: minX, y: top, width: width, height: max(0, bottom - top))
+        // A pane docked at the top goes below the playback pill, never over pause, step and speed.
+        let dockTop = isPlaybackShown
+            ? max(top, visibleTop + playbackGap + SimulationPlaybackPillView.height + 8)
+            : top
+        let area = CGRect(x: minX, y: dockTop, width: width, height: max(0, bottom - dockTop))
         let docked = layoutDockedPanes(in: area)
         bottom -= drawerInset
         if !tuningPill.isHidden {
@@ -782,7 +810,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             } else if covering.maxY + 8 + rail.height <= visibleBottom {
                 railFrame.origin.y = covering.maxY + 8
             } else {
-                for pane in [instrumentsPane.surface, meterPane.surface, splitBar] as [NSView]
+                for pane in [instrumentsPane.surface, meterPane.surface, analyzerPane.surface, splitBar] as [NSView]
                 where !pane.isHidden && pane.frame.intersects(railFrame.insetBy(dx: -8, dy: -8)) {
                     pane.frame.origin.x = railFrame.maxX + 8
                 }
@@ -817,12 +845,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             issuePill.frame = NSRect(x: maxX - pillWidth, y: pillY, width: pillWidth, height: IssuePillView.height)
         }
 
-        let paneSize = primaryPane.frame.size
-        viewModel.canvasSize = paneSize
-        viewModel.unobstructedCanvasSize = CGSize(
-            width: paneSize.width - leftWidth - (viewModel.isSplitView && !isSplitMinimised ? 0 : rightWidth) - inset * 4,
-            height: bounds.height - top - drawerInset - 60
-        )
     }
 
     // MARK: - Model → Views
@@ -835,7 +857,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         }
         syncCanvas()
 
-        window?.title = viewModel.documentDisplayName
+        window?.title = LabelMarkup.plainText(viewModel.documentDisplayName)
         updateTabMarks()
         window?.subtitle = viewModel.currentFileURL?.lastPathComponent ?? ""
         // Drives the native proxy icon and path menu.
@@ -849,6 +871,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         makeShownPanels()
         instrumentsPane.isShown = viewModel.showOscilloscopeDrawer
         meterPane.isShown = viewModel.showMultimeter
+        analyzerPane.isShown = viewModel.showCircuitAnalyzerPane
         if !viewModel.isSplitView { isSplitMinimised = false }
         toastGlass.isHidden = viewModel.statusToast == nil
         toastLabel.stringValue = viewModel.statusToast ?? ""
@@ -882,10 +905,20 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         root.needsLayout = true
     }
 
+    /// The solver's readings, placed on whatever the canvas draws.
+    private func showReadings(on canvas: CircuitCanvasNSView) {
+        canvas.snapshot = viewModel.drawnSnapshot(canvas.displayOptions.renderStyle == .schematic ? .schematic : .breadboard)
+    }
+
+    private func highlight(_ net: ElectricalNet?, on canvas: CircuitCanvasNSView) {
+        let isSchematic = canvas.displayOptions.renderStyle == .schematic
+        canvas.highlightedNet = isSchematic ? net.map(viewModel.schematicSheet.drawn) : net
+    }
+
     /// Solver ticks only touch the views that show readings.
     private func refreshLive() {
-        canvas.snapshot = viewModel.snapshot
-        tab.secondaryCanvas?.snapshot = viewModel.snapshot
+        showReadings(on: canvas)
+        tab.secondaryCanvas.map(showReadings)
         if issuePill.update(viewModel.snapshot.diagnostics) { root.needsLayout = true }
         if isOutlineVisible, viewModel.isSimulating { updateOutlineRows() }
         if isPlaybackShown { playbackPill.update() }
@@ -902,6 +935,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if shown { playbackPill.update() }
         guard shown != isPlaybackShown else { return }
         isPlaybackShown = shown
+        // Docked panes move out of the pill's way.
+        root.needsLayout = true
         if shown {
             playbackPill.isHidden = false
             root.layoutSubtreeIfNeeded()
@@ -1011,8 +1046,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         liveSync.detach(viewModel)
         aiPanel?.cancelRequest()
         viewModel.setSimulating(false, announce: false)
-        viewModel.analyzerController?.close()
-        viewModel.analyzerController = nil
         windows.didClose(self)
         // AppKit is still closing the window this controller owns.
         DispatchQueue.main.async { _ = self }
@@ -1022,6 +1055,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func updateOcclusion() {
         guard !isClosed else { return }
         let occluded = isWindowOccluded && !instrumentsPane.isFloatingVisible && !meterPane.isFloatingVisible
+            && !analyzerPane.isFloatingVisible
         if viewModel.isWindowOccluded != occluded { viewModel.isWindowOccluded = occluded }
     }
 
@@ -1119,6 +1153,7 @@ extension StudioWindowController {
         let top = root.safeAreaInsets.top + 6 + (split && pills ? 40 : 0)
         canvasSplit.frame = root.bounds
 
+        primaryPane.leadingToolInset = ToolRailView.size.width + 14
         primaryPane.setInsets(left: leftInset, right: split ? 0 : rightInset, top: top, bottom: drawerInset)
         secondaryPane.setInsets(left: 0, right: rightInset, top: top, bottom: drawerInset)
         if split {
@@ -1188,7 +1223,8 @@ extension StudioWindowController {
                 openConnections: board.airwires.count,
                 isRouting: viewModel.isAutoRouting
             )
-            pane.showBoardPanel(viewModel.pcbPanel, document: viewModel.document)
+            pane.showBoardPanel(viewModel.pcbPanel, document: viewModel.document,
+                                clearanceMM: viewModel.settings.pcbRules.clearanceMM)
         } else {
             let circuit = tab.circuitCanvas(secondary: pane.isSecondary)
             content = circuit
@@ -1198,20 +1234,26 @@ extension StudioWindowController {
             options.isSimulating = viewModel.isSimulating
             options.renderStyle = mode == .schematic ? .schematic : .physical
             if circuit.displayOptions != options { circuit.displayOptions = options }
-            // Connectivity comes from the stored layout, not the schematic's own positions.
-            let links = mode == .schematic ? viewModel.document.breadboardLinks() : []
-            if circuit.breadboardLinks != links { circuit.breadboardLinks = links }
             if circuit.isSimulating != viewModel.isSimulating { circuit.isSimulating = viewModel.isSimulating }
             circuit.isSimulationPaused = viewModel.isPaused
-            let probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
+            var probes = viewModel.showMultimeter ? viewModel.multimeterProbes : MultimeterProbes()
+            if mode == .schematic {
+                let sheet = viewModel.schematicSheet
+                probes.redEndpoint = probes.redEndpoint.flatMap(sheet.viewEndpoint)
+                probes.blackEndpoint = probes.blackEndpoint.flatMap(sheet.viewEndpoint)
+            }
             if tab.lastProbes[ObjectIdentifier(circuit)] != probes {
                 tab.lastProbes[ObjectIdentifier(circuit)] = probes
                 circuit.multimeterProbes = probes
             }
-            let document = viewModel.document.projected(for: mode)
-            if circuit.document != document { circuit.document = document }
+            // While something is being dragged on the schematic, the canvas's own copy leads.
+            if mode != .schematic || !viewModel.holdsSchematicStill {
+                let document = viewModel.drawnDocument(mode)
+                if circuit.document != document { circuit.document = document }
+            }
             if circuit.selection != viewModel.selection { circuit.selection = viewModel.selection }
-            circuit.crossProbe = highlight
+            circuit.crossProbe = mode == .schematic ? highlight.map(viewModel.schematicSheet.drawn) : highlight
+            showReadings(on: circuit)
         }
         pane.setMode(mode)
         // Swapping a pane's view takes the keyboard with it.

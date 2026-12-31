@@ -111,8 +111,9 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
 
     private func header(_ title: @escaping () -> String, _ subtitle: @escaping () -> String) {
         form.onUpdate { [titleLabel, subtitleLabel] in
-            titleLabel.stringValue = title()
-            titleLabel.toolTip = titleLabel.stringValue
+            let name = title()
+            UI.setMarkup(name, on: titleLabel)
+            titleLabel.toolTip = LabelMarkup.plainText(name)
             subtitleLabel.stringValue = subtitle()
         }
     }
@@ -209,8 +210,6 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                 if initial.typeID == "buzzer" {
                     form.value("Buzzer") { telemetry().isActive ? "Active" : "Silent" }
                 }
-            } else {
-                form.note("Press Play in Simulate mode for live readings.", size: 11)
             }
 
             let status = UI.label("", weight: .semibold, color: .systemRed)
@@ -391,23 +390,18 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             grid.rowAlignment = .firstBaseline
             for pin in pins {
                 let key = "mode_\(pin.id)"
-                let control = NSSegmentedControl()
-                control.segmentCount = modes.count
-                control.trackingMode = .selectOne
-                control.controlSize = .mini
-                control.font = .systemFont(ofSize: 9)
-                for (segment, mode) in modes.enumerated() {
-                    control.setLabel(mode.1, forSegment: segment)
+                let control = GlassSegmentedControl(
+                    modes.map { .init($0.1, toolTip: "\(pin.label): \($0.2)") },
+                    controlSize: .mini, fillsEqually: false
+                )
+                for segment in modes.indices {
                     control.setWidth(22, forSegment: segment)
-                    control.setToolTip("\(pin.label): \(mode.2)", forSegment: segment)
                 }
                 control.setAccessibilityLabel("\(pin.label) mode")
                 control.setContentHuggingPriority(.required, for: .horizontal)
-                let target = SegmentTarget { segment in
+                control.onSelect = { segment in
                     viewModel.updateComponentProperty(componentID: componentID, key: key, value: .string(modes[segment].0))
                 }
-                control.target = target
-                control.action = #selector(SegmentTarget.fire(_:))
 
                 let name = UI.label(pin.label, mono: true)
                 name.toolTip = pin.label
@@ -420,8 +414,6 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                 views[views.count - 1].trailingAnchor.constraint(equalTo: grid.trailingAnchor).isActive = true
 
                 form.onUpdate {
-                    // The control holds its target weakly; this closure keeps it alive.
-                    _ = target
                     let component = viewModel.document.component(id: componentID)
                     let fallback = descriptor.defaultPropertyMap[key]?.stringValue ?? "LOW"
                     let mode = component?.stringProperty(key, default: fallback) ?? fallback
@@ -491,12 +483,10 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             form.onUpdate { field.refresh(current().label) }
         }
 
-        form.section(viewModel.isSimulating ? "Telemetry" : "Electrical") {
-            if viewModel.isSimulating {
+        if viewModel.isSimulating {
+            form.section("Telemetry") {
                 form.value("Voltage") { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.voltage ?? 0, unit: "V") }
                 form.value("Current") { EngineeringFormatter.format(viewModel.snapshot.wireTelemetry[id]?.current ?? 0, unit: "A") }
-            } else {
-                form.note("Press Play in Simulate mode for live readings.", size: 11)
             }
         }
 
@@ -652,7 +642,6 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             form.onUpdate { style.select(current().style) }
 
             form.value("Position") { "X \(current().position.x), Y \(current().position.y)" }
-            form.note("Labels with the same name are connected. GND and 0 are always ground.")
         }
     }
 
@@ -679,21 +668,15 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             form.section("Align & Distribute") {
                 let all = ComponentAlignment.allCases
                 for (title, alignments) in [("Horizontal", Array(all.prefix(3))), ("Vertical", Array(all.suffix(3)))] {
-                    let control = NSSegmentedControl()
-                    control.segmentCount = alignments.count
+                    let control = GlassSegmentedControl(
+                        alignments.map { .init(symbol: $0.systemImage, toolTip: $0.title) },
+                        controlSize: .small
+                    )
                     control.trackingMode = .momentary
-                    control.segmentDistribution = .fillEqually
-                    control.controlSize = .small
-                    for (segment, alignment) in alignments.enumerated() {
-                        control.setImage(StudioTheme.symbol(alignment.systemImage, size: 11, description: alignment.title), forSegment: segment)
-                        control.setToolTip(alignment.title, forSegment: segment)
-                    }
+                    control.selectedSegment = -1
                     control.setAccessibilityLabel("Align \(title)")
-                    let target = SegmentTarget { viewModel.alignSelected(alignments[$0]) }
-                    control.target = target
-                    control.action = #selector(SegmentTarget.fire(_:))
+                    control.onSelect = { viewModel.alignSelected(alignments[$0]) }
                     form.row(title, control, alignment: .center)
-                    form.onUpdate { _ = target }
                 }
                 let buttons = [
                     form.button("Horizontal", symbol: "distribute.horizontal") { viewModel.distributeSelected(horizontally: true) },
@@ -913,17 +896,6 @@ private final class InspectorGridForm {
     private func prepare(_ view: NSView) {
         view.translatesAutoresizingMaskIntoConstraints = false
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    }
-}
-
-@MainActor
-private final class SegmentTarget: NSObject {
-    private let handler: (Int) -> Void
-
-    init(_ handler: @escaping (Int) -> Void) { self.handler = handler }
-
-    @objc func fire(_ sender: NSSegmentedControl) {
-        if sender.selectedSegment >= 0 { handler(sender.selectedSegment) }
     }
 }
 

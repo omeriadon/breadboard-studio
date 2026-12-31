@@ -29,7 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var shortcutsController: KeyboardShortcutsWindowController?
     private var aboutController: AboutWindowController?
     private let recentMenu = NSMenu(title: "Open Recent")
-    private var pendingURL: URL?
+    /// Files handed over before the app finished launching.
+    private var pendingURLs: [URL] = []
+    private var hasFinishedLaunching = false
+    private var hasOpenedFile = false
     private var bridge: MCPBridgeServer?
 
     /// Read directly, so launch and menu state need no document.
@@ -40,17 +43,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = settings.appearance
         NSApp.mainMenu = makeMainMenu()
-        if let pendingURL {
-            self.pendingURL = nil
-            open(pendingURL)
-        } else {
-            showWelcome()
+        hasFinishedLaunching = true
+        pendingURLs.forEach(open)
+        pendingURLs = []
+        // A file opened from Finder can also arrive just after this, so the Welcome window waits
+        // a turn of the run loop before it decides there is nothing to show.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if !hasOpenedFile { start() }
+            RecoveryPrompt.offer { [weak self] record in self?.restore(record) ?? false }
         }
         // Launch Services activates a bundled app itself, except when asked not to (`open -g`).
         if Bundle.main.bundleIdentifier == nil {
             NSApp.activate()
         }
         startBridge()
+    }
+
+    private func start() {
+        switch settings.launchBehavior {
+        case .welcome:
+            showWelcome()
+        case .newCircuit:
+            showStudio()
+        case .reopenLast:
+            if let last = RecentDocumentsStore.shared.urls.first {
+                open(last)
+            } else {
+                showWelcome()
+            }
+        }
+    }
+
+    /// Opens a recovery copy as an unsaved circuit, never over the file it came from.
+    private func restore(_ record: RecoveryRecord) -> Bool {
+        guard let document = try? CircuitDocument.decodeJSON(record.document) else { return false }
+        let controller = showStudio()
+        if !controller.activeViewModel.isUntouched { controller.newTab() }
+        viewModel.replaceDocument(document, url: nil, isSaved: false)
+        viewModel.scheduleZoomToFit()
+        return viewModel.autosaver.run() == .recovered
     }
 
     /// Lets the MCP server drive this instance over localhost.
@@ -74,8 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if NSApp.mainMenu == nil {
-            pendingURL = urls.first
+        hasOpenedFile = hasOpenedFile || !urls.isEmpty
+        if !hasFinishedLaunching {
+            pendingURLs += urls
         } else {
             urls.forEach(open)
         }
@@ -416,6 +449,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Revert to Saved", when: { [unowned self] in viewModel.canRevert }) { [unowned self] in
                 viewModel.revertToSaved()
             },
+            studio("Revert to Version Opened", when: { [unowned self] in viewModel.canRevertToOpened }) { [unowned self] in
+                viewModel.revertToOpened()
+            },
             studio("Show in Finder", when: { [unowned self] in viewModel.currentFileURL != nil }) { [unowned self] in
                 if let url = viewModel.syncFileLocation() {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -564,6 +600,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Update Board from Circuit") { [unowned self] in viewModel.updateBoardFromCircuit() },
             studio("Auto-Route Board") { [unowned self] in viewModel.toggleAutoRoute() },
             studio("Arrange Board Parts") { [unowned self] in viewModel.arrangeBoardParts() },
+            studio("Arrange Schematic") { [unowned self] in viewModel.arrangeSchematic() },
             studio("Check Board") { [unowned self] in viewModel.checkBoard() },
             submenu("PCB Routing Layer", layerItems),
         ])

@@ -34,8 +34,11 @@ extension StudioViewModel {
             }
             let url = try DocumentFileOperations.rename(old, to: newName)
             guard url != old else { return true }
+            // Rewriting the title changes the file, which must not then look like an outside change.
+            let wasCurrent = diskData.map { DocumentAutosave.isUnchanged(url, from: $0) } ?? false
             // Best effort: the rename stands, and the next save writes the title anyway.
             try? DocumentFileOperations.storeTitle(url.deletingPathExtension().lastPathComponent, at: url)
+            if wasCurrent { diskData = try? Data(contentsOf: url) }
             adopt(url, replacing: old)
             return true
         } catch {

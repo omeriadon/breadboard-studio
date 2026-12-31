@@ -50,7 +50,7 @@ extension StudioViewModel {
     private func selectedFootprints() -> [Footprint] {
         // The board has its own footprints; aligning there would move parts in another view.
         guard partViewMode != .pcb else { return [] }
-        let view = document.projected(for: partViewMode)
+        let view = drawnDocument(partViewMode)
         return view.components.indices.compactMap { index in
             let component = view.components[index]
             guard selection.componentIDs.contains(component.id),
@@ -74,7 +74,7 @@ extension StudioViewModel {
               let minX = items.map(\.minX).min(), let maxX = items.map(\.maxX).max(),
               let minY = items.map(\.minY).min(), let maxY = items.map(\.maxY).max() else { return }
 
-        var updated = document.projected(for: partViewMode)
+        var updated = drawnDocument(partViewMode)
         for item in items {
             var dx = 0, dy = 0
             switch alignment {
@@ -87,7 +87,7 @@ extension StudioViewModel {
             }
             updated.components[item.index].position = updated.components[item.index].position + GridPoint(x: dx, y: dy)
         }
-        applyDocumentChange(document.mergingViewEdit(updated, from: partViewMode), recordUndo: true)
+        commitViewEdit(updated, from: partViewMode)
     }
 
     /// Equalizes the gaps between neighbours, keeping the two outermost parts in place.
@@ -101,7 +101,7 @@ extension StudioViewModel {
         let occupied = inner.reduce(0) { $0 + high($1) - low($1) }
         let gap = Double(low(last) - high(first) - occupied) / Double(items.count - 1)
 
-        var updated = document.projected(for: partViewMode)
+        var updated = drawnDocument(partViewMode)
         var cursor = Double(high(first)) + gap
         for item in inner {
             let delta = gridRound(cursor) - low(item)
@@ -109,7 +109,7 @@ extension StudioViewModel {
             updated.components[item.index].position = updated.components[item.index].position + offset
             cursor += Double(high(item) - low(item)) + gap
         }
-        applyDocumentChange(document.mergingViewEdit(updated, from: partViewMode), recordUndo: true)
+        commitViewEdit(updated, from: partViewMode)
     }
 
     private func gridRound(_ value: Double) -> Int {
@@ -194,10 +194,7 @@ extension StudioViewModel {
     }
 
     func showCircuitAnalyzer() {
-        let controller = analyzerController ?? CircuitAnalyzerWindowController(viewModel: self)
-        analyzerController = controller
-        controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
+        showCircuitAnalyzerPane = true
     }
 
     public func showBillOfMaterials() {

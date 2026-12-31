@@ -127,9 +127,13 @@ public struct StampContext {
     ///
     /// The current from `rail` into `pin` is `g * (volts + Σ gain * (v(plus) - v(minus)) - v(pin))`.
     /// An unconnected or missing `rail`, and any `nil` term pin, mean the ground reference.
+    ///
+    /// Given `sinksInto`, current the stage sinks leaves through that pin instead of flowing back
+    /// into `rail`, where it would lift the supply above what feeds it.
     mutating func outputStage(
         _ pin: String,
         rail: String?,
+        sinksInto returnPin: String? = nil,
         volts: Double = 0,
         terms: [(plus: String, minus: String?, gain: Double)] = [],
         ohms: Double
@@ -137,7 +141,15 @@ public struct StampContext {
         guard let out = nodes[pin] else {
             return
         }
-        let supplyPin = rail.flatMap { isConnected($0) ? $0 : nil }
+        var path = rail
+        if let returnPin {
+            var target = volts * sourceScale
+            for term in terms {
+                target += term.gain * (voltage(term.plus) - (term.minus.map { voltage($0) } ?? 0))
+            }
+            if isSinking(pin, current: target - voltage(pin)) { path = returnPin }
+        }
+        let supplyPin = path.flatMap { isConnected($0) ? $0 : nil }
         let supply: Int? = supplyPin.flatMap { nodes[$0] ?? nil }
         let g = 1 / max(ohms, 1e-4)
         add(.transconductance(a: supply, b: out, cp: out, cn: nil, gm: -g), supplyPin, pin)
@@ -149,6 +161,18 @@ public struct StampContext {
             add(.transconductance(a: supply, b: out, cp: plus, cn: minus, gm: g * term.gain), supplyPin, pin)
         }
         add(.current(a: supply, b: out, amps: g * volts * sourceScale), supplyPin, pin)
+    }
+
+    /// Which way `pin` is carrying current, remembered so a near-zero reading does not flip it.
+    mutating func isSinking(_ pin: String, current: Double) -> Bool {
+        let key = "sink:\(pin)"
+        let was = state[key] == 1
+        let isSinking = current < -1e-6 ? true : current > 1e-6 ? false : was
+        if isSinking != was {
+            state[key] = isSinking ? 1 : 0
+            requireIteration()
+        }
+        return isSinking
     }
 
     mutating func add(_ stamp: Stamp, _ from: String?, _ to: String?) {

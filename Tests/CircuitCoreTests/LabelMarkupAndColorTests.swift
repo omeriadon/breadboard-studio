@@ -27,6 +27,15 @@ import CircuitCore
     }
 }
 
+@Suite struct RailSubscriptTests {
+    @Test func chipRailPinsReadAsSubscripts() {
+        #expect(LabelMarkup.withRailSubscripts("VCC") == "V_{CC}")
+        #expect(LabelMarkup.withRailSubscripts("VOUT") == "V_{OUT}")
+        #expect(LabelMarkup.withRailSubscripts("GND") == "GND")
+        #expect(LabelMarkup.withRailSubscripts("VCC 5V") == "VCC 5V")
+    }
+}
+
 @Suite struct VoltageColorScaleTests {
     private func luminance(_ c: VoltageColorScale.RGB) -> Double {
         func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
@@ -41,6 +50,12 @@ import CircuitCore
         let negative = VoltageColorScale.color(for: -5, onDarkBackground: dark)
         #expect(positive.red > positive.blue)
         #expect(negative.blue > negative.red)
+    }
+
+    @Test func logicLevelsAreTellableApartInTheDark() {
+        let low = VoltageColorScale.color(for: 2, onDarkBackground: true)
+        let high = VoltageColorScale.color(for: 5, onDarkBackground: true)
+        #expect(luminance(high) > luminance(low) * 1.6)
     }
 
     @Test(arguments: [(true, 1.0), (true, -1.0), (false, 1.0), (false, -1.0)])

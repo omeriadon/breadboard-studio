@@ -1,0 +1,127 @@
+# Keyboard shortcuts
+
+Taken from the code: the menu bar in `AppDelegate`, the key handlers in `CircuitCanvasNSView` and `PCBCanvasNSView`, and the iOS views. Single-letter keys do nothing while you are typing in a text field.
+
+## Mac: menus
+
+| Keys | Action |
+|---|---|
+| ⌘, | Settings |
+| ⌘H / ⌥⌘H / ⌘Q | Hide / Hide Others / Quit |
+| ⌘N | New circuit |
+| ⌘T | New tab |
+| ⇧⌘N | New breadboard circuit |
+| ⌥⌘N | New from template |
+| ⌘O | Open |
+| ⌘W / ⇧⌘W | Close tab or window / Close window |
+| ⌘S / ⇧⌘S | Save / Save As |
+| ⇧⌘E | Export PNG |
+| ⌘Z / ⇧⌘Z | Undo / Redo |
+| ⌘X / ⌘C / ⌘V | Cut / Copy / Paste |
+| ⌘A / ⇧⌘A | Select all / Deselect all |
+| ⌘D | Duplicate |
+| ⇧D | Repeat last placement |
+| M / G | Move (detach wires) / Drag (stretch wires) |
+| ⌘⌫ (⌫ on the canvas) | Delete |
+| V / W / H / P | Select / Wire / Pan / Probe tool |
+| A | Quick add component |
+| T / L | Add label / Add net label |
+| ⇧P | Add power port |
+| E | Quick edit value |
+| R / ⇧R | Rotate clockwise / counter-clockwise |
+| X / Y | Flip horizontal / vertical |
+| ⌘B | Bundle or unbundle wire bus |
+| ⌘P | Simulate mode |
+| ⌥⌘P / ⌥⇧⌘P | Play or pause / Step once |
+| ⇧⌘K | Reset simulation |
+| ⌘3 | Oscilloscope |
+| ⌥⌘A | Circuit analyzer |
+| ⇧⌘M | Multimeter |
+| ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Breadboard / Schematic / PCB view |
+| ⌥⌘S | Split view |
+| ⇧⌘P | Command palette |
+| ⌘1 / ⌘2 / ⌘4 | Library sidebar / Inspector sidebar / Mini-map |
+| ⌥⌘B | Bill of materials |
+| ⌘+ / ⌘− | Zoom in / out |
+| ⌘0 / ⌘9 | Actual size / Zoom to fit |
+| ⌘M | Minimise |
+| ⌃⇥ / ⌃⇧⇥ | Next / previous tab |
+| ⇧⌘1 | Welcome window |
+| ⌘/ | Keyboard shortcuts window |
+| ? | Cheat sheet |
+
+## Mac: breadboard and schematic canvas
+
+| Keys | Action |
+|---|---|
+| Return | Finish the wire at its last bend. With no bends, cancel it. Commits a move or drag. |
+| Esc | Cancel the current gesture, probe, placement or wire, then leave the tool, then clear the selection |
+| ⌫ or ⌦ | Remove the last bend while wiring, otherwise delete the selection |
+| Tab or F | Flip the elbow while wiring |
+| R / ⇧R | Rotate the part being placed, or the selection |
+| Space + drag, middle drag | Pan |
+| Scroll | Pan (or zoom, if the mouse wheel is set to zoom) |
+| ⌥ or ⌘ + scroll, pinch | Zoom |
+| Click / ⇧ click | Select / add to or remove from the selection |
+| Double-click a wire | Add a bend |
+| Double-click a label | Edit it |
+| ⌥ click a bend | Remove it |
+| Right-click a bend | Remove it |
+| Right-click | Cancel the current gesture, or open the menu |
+| ⌥ drag a wire end | Move every wire end at that point together |
+| Click (probe tool) | Probe voltage on a wire or pin, current through a part |
+| Drag (probe tool) | Voltage between two points |
+| ⌥ click a part (simulating) | Probe its power |
+
+## Mac: PCB canvas
+
+| Keys | Action |
+|---|---|
+| V / W / H | Select / Route / Pan |
+| / | Switch between front and back copper |
+| R / ⇧R | Rotate the selected footprints |
+| Return, or double-click | Finish the route |
+| Esc | Cancel the route, then leave the tool, then clear the selection |
+| ⌫ or ⌦ | Delete the selected traces and vias |
+| Space + drag | Pan |
+| ⇧ click | Add to the selection |
+
+## Mac: panels
+
+| Where | Keys | Action |
+|---|---|---|
+| Power port picker | ↑ ↓, 1–9, Return or Space, Esc | Choose, pick by number, insert, cancel |
+| Cheat sheet | ? or Esc | Close |
+| Sheets | Esc / Return | Cancel / default button |
+| Outline list | ↑ ↓ | Move and reveal on the canvas |
+| Part designer canvas | ⌫ or ⌦ | Delete the selection |
+
+## iPad (hardware keyboard)
+
+| Keys | Action |
+|---|---|
+| ⌘Z / ⇧⌘Z | Undo / Redo |
+| R | Rotate the selected parts |
+| ⌫ | Delete the selection |
+| Space | Play or pause |
+| ⌘+ / ⌘− / ⌘0 | Zoom in / out / reset |
+| Esc | Close settings |
+
+These come from the code. None has been tried on a physical iPad.
+
+## Review
+
+No two commands share a key combination.
+
+Clashes with macOS conventions, left for the owner to decide:
+
+- ⌘P usually prints. Here it toggles simulation.
+- ⇧⌘P opens the command palette, which sits next to ⌘P.
+- ⌘1, ⌘2 and ⌘4 toggle panels while ⌃⌘1–⌃⌘3 switch views. Most apps give views the plain ⌘ digits.
+
+Missing or hard to find:
+
+- The iPad has no shortcuts for duplicate, save, copy, paste, select all, tools or view switching.
+- Canvas-only keys (Tab, F, Return, /, Space-drag) do not appear in the menu bar, so the Keyboard Shortcuts window does not list them.
+
+Suggested changes: move simulation to ⌘R, keep ⌘P free for printing, and add the iPad shortcuts above.

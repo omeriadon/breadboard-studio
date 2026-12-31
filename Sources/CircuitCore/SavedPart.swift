@@ -20,6 +20,9 @@ public struct SavedPart: Hashable, Codable, Sendable, Identifiable {
         template.labelOffset = nil
         template.schematicPosition = nil
         template.schematicRotation = nil
+        template.schematicFlippedHorizontal = nil
+        template.schematicFlippedVertical = nil
+        template.schematicLabelOffset = nil
         // A part saved while blown comes back whole.
         template.properties["blown"] = nil
         self.template = template
@@ -43,6 +46,15 @@ public struct SavedPart: Hashable, Codable, Sendable, Identifiable {
     }
 
     public var typeID: String { template.typeID }
+
+    /// What the part is, for a list row, e.g. "Resistor · 10 kΩ".
+    public func summary(in document: CircuitDocument) -> String {
+        guard let descriptor = installingDefinitions(in: document).descriptor(for: typeID) else {
+            return "Unknown part"
+        }
+        let value = descriptor.valueText(for: template)
+        return value.isEmpty ? descriptor.displayName : "\(descriptor.displayName) · \(value)"
+    }
 
     /// `document` with any definitions this part needs and it lacks.
     public func installingDefinitions(in document: CircuitDocument) -> CircuitDocument {

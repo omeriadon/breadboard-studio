@@ -3,6 +3,7 @@ import AppKit
 #else
 import UIKit
 #endif
+import CircuitCanvas
 import CircuitCore
 import CircuitEngine
 import SwiftUI
@@ -122,7 +123,9 @@ struct WiringPreviewModel {
     }
 
     /// Current leaving the + end, running round and returning to the − end.
-    static func current(direction: CurrentDirection, speed: Double, look: WiringPreviewLook) -> WiringPreviewModel {
+    static func current(
+        direction: CurrentDirection, speed: Double, look: WiringPreviewLook, showsDots: Bool = true
+    ) -> WiringPreviewModel {
         var model = WiringPreviewModel(
             wires: [wire(point(1, 0), point(1, 2), look.wireColor,
                          through: [point(9, 0), point(9, 2)], id: 1)],
@@ -135,7 +138,7 @@ struct WiringPreviewModel {
             )
         }
         model.options.isSimulating = true
-        model.options.showCurrentFlow = true
+        model.options.showCurrentFlow = showsDots
         model.options.currentDirection = direction
         model.options.currentDotSpeed = speed
         model.snapshot = SimulationSnapshot(
@@ -312,15 +315,21 @@ private struct WiringPreviewRepresentable: UIViewRepresentable {
 
 // MARK: - SwiftUI previews
 
+extension EnvironmentValues {
+    /// Set by a screen that gives its wiring previews a box of its own height.
+    @Entry public var wiringPreviewHeight: CGFloat?
+}
+
 private struct WiringPreviewFrame: View {
     let model: WiringPreviewModel
     var height: CGFloat = 92
+    @Environment(\.wiringPreviewHeight) private var givenHeight
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: model.look.cornerRadius, style: .continuous)
         WiringPreviewRepresentable(model: model)
             .frame(maxWidth: .infinity)
-            .frame(height: height)
+            .frame(height: givenHeight ?? height)
             .clipShape(shape)
             .overlay(shape.strokeBorder(.quaternary, lineWidth: 1))
             .accessibilityHidden(true)
@@ -370,10 +379,14 @@ public struct CurrentSpeedPreview: View {
     private let speed: Double
     private let direction: CurrentDirection
     private let look: WiringPreviewLook
-    public init(speed: Double, direction: CurrentDirection = .conventional, look: WiringPreviewLook) {
+    private let showsDots: Bool
+    public init(speed: Double, direction: CurrentDirection = .conventional, showsDots: Bool = true, look: WiringPreviewLook) {
+        self.showsDots = showsDots
         self.speed = speed
         self.direction = direction
         self.look = look
     }
-    public var body: some View { WiringPreviewFrame(model: .current(direction: direction, speed: speed, look: look)) }
+    public var body: some View {
+        WiringPreviewFrame(model: .current(direction: direction, speed: speed, look: look, showsDots: showsDots))
+    }
 }

@@ -86,6 +86,7 @@ public final class CircuitCanvasNSView: NSView {
         labelSidesStale = false
         labelSides = ComponentRenderer.componentLabelSides(
             in: document,
+            avoidingWires: displayOptions.renderStyle == .schematic,
             telemetry: snapshot.componentTelemetry,
             isSimulating: isSimulationActive,
             showReferenceDesignators: displayOptions.showReferenceDesignators,
@@ -154,12 +155,6 @@ public final class CircuitCanvasNSView: NSView {
     public var onZoomChange: ((CGFloat) -> Void)?
 
     /// A net picked outside the canvas (the Outline & Nets list), kept lit until cleared.
-    /// Connections made inside breadboard strips. The schematic draws them as lines and pares the
-    /// boards back to a faint outline; empty leaves the boards drawn in full.
-    public var breadboardLinks: [BreadboardLink] = [] {
-        didSet { if breadboardLinks != oldValue { needsDisplay = true } }
-    }
-
     public var highlightedNet: ElectricalNet? {
         didSet { if highlightedNet != oldValue { needsDisplay = true } }
     }
@@ -179,6 +174,10 @@ public final class CircuitCanvasNSView: NSView {
 
     public var leftSidebarInset: CGFloat = 0
     public var rightSidebarInset: CGFloat = 0
+    /// The toolbar, and whatever floats along the left edge beside the sidebar such as the tool
+    /// rail. Only fitting uses these.
+    public var topPanelInset: CGFloat = 0
+    public var leadingToolInset: CGFloat = 0
     /// Height covered by bottom panels (the oscilloscope drawer); the mini-map sits above it.
     public var bottomPanelInset: CGFloat = 0 {
         didSet { if bottomPanelInset != oldValue { needsDisplay = true } }
@@ -583,6 +582,16 @@ public final class CircuitCanvasNSView: NSView {
         )
     }
 
+    /// Frames `area` and draws as if the pointer rested at `hover`, for a still preview.
+    func showStill(of area: CGRect, hover: CGPoint?) {
+        zoom = max(minZoom, min(maxZoom, min(bounds.width / area.width, bounds.height / area.height)))
+        panOffset = CGPoint(x: bounds.midX - area.midX * zoom, y: bounds.midY - area.midY * zoom)
+        guard let hover else { return }
+        hoverWorldPoint = hover
+        hoverViewPoint = worldToView(hover)
+        updateHoverState(at: hover)
+    }
+
     public func resetZoom() {
         let anchor = CGPoint(x: bounds.midX, y: bounds.midY)
         let worldBefore = viewToWorld(anchor)
@@ -633,11 +642,12 @@ public final class CircuitCanvasNSView: NSView {
 
     /// Fits the circuit into the part of the view the floating panels leave clear.
     public func zoomToFitVisibleArea() {
+        let leading = leftSidebarInset + leadingToolInset
         let area = CGRect(
-            x: leftSidebarInset,
-            y: 0,
-            width: bounds.width - leftSidebarInset - rightSidebarInset,
-            height: bounds.height - bottomPanelInset
+            x: leading,
+            y: topPanelInset,
+            width: bounds.width - leading - rightSidebarInset,
+            height: bounds.height - topPanelInset - bottomPanelInset
         )
         let content = CircuitExporter.contentBounds(for: document).insetBy(dx: -56, dy: -56)
         guard area.width > 40, area.height > 40, content.width > 0, content.height > 0 else { return }
@@ -790,7 +800,8 @@ public final class CircuitCanvasNSView: NSView {
                 height: abs(currW.y - startW.y)
             )
             if rect.width > 2 || rect.height > 2 {
-                effectiveSelection = computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel)
+                effectiveSelection = computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel,
+                                                           leftward: currW.x < startW.x)
             } else {
                 effectiveSelection = baseSel
             }
@@ -815,10 +826,6 @@ public final class CircuitCanvasNSView: NSView {
                     ctx.setAlpha(0.55)
                 }
             }
-            if renderStyle == .schematic, !breadboardLinks.isEmpty {
-                ctx.saveGState()
-                ctx.setAlpha(effectiveSelection.breadboardIDs.contains(bb.id) ? 0.6 : 0.16)
-            }
             ComponentRenderer.drawBreadboard(
                 bb,
                 in: ctx,
@@ -832,9 +839,6 @@ public final class CircuitCanvasNSView: NSView {
                 isSimulating: simActive,
                 renderStyle: renderStyle
             )
-            if renderStyle == .schematic, !breadboardLinks.isEmpty {
-                ctx.restoreGState()
-            }
             if bbOffset != .zero || dimForCancel {
                 ctx.restoreGState()
             }
@@ -881,12 +885,7 @@ public final class CircuitCanvasNSView: NSView {
             return (wire, canvasPts)
         }
         let geometry = routes.map { WireGeometry.Input(id: $0.wire.id, points: $0.points, style: $0.wire.routingStyle) }
-            + linkGeometryInputs(in: document)
         let wirePaths = WireGeometryCache.shared.paths(for: geometry, appearance: appearance, wireWidth: wireWidth)
-
-        if renderStyle == .schematic, !breadboardLinks.isEmpty {
-            drawBreadboardLinks(in: ctx, theme: theme, paths: wirePaths)
-        }
 
         for (wire, canvasPts) in routes {
             let wTel = simActive ? effectiveSnapshot.wireTelemetry[wire.id] : nil
@@ -1252,39 +1251,10 @@ public final class CircuitCanvasNSView: NSView {
         ctx.restoreGState()
     }
 
-    /// Strip connections drawn as lines in the schematic, shaped and hopped like wires.
-    private func linkGeometryInputs(in document: CircuitDocument) -> [WireGeometry.Input] {
-        guard displayOptions.renderStyle == .schematic else { return [] }
-        return breadboardLinks.enumerated().compactMap { index, link in
-            guard let start = document.worldPosition(for: link.from),
-                  let end = document.worldPosition(for: link.to) else { return nil }
-            let points = WireRouter.route(from: start, to: end, style: .orthogonal, waypoints: []).map { $0.toCanvasPoint() }
-            return WireGeometry.Input(id: Self.linkID(index), points: points, style: .orthogonal)
-        }
-    }
-
-    private static func linkID(_ index: Int) -> UUID {
-        UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(truncatingIfNeeded: index >> 24),
-                    UInt8(truncatingIfNeeded: index >> 16), UInt8(truncatingIfNeeded: index >> 8),
-                    UInt8(truncatingIfNeeded: index)))
-    }
-
-    private func drawBreadboardLinks(in ctx: CGContext, theme: CanvasTheme, paths: [UUID: WirePath]) {
-        ctx.saveGState()
-        ctx.setStrokeColor(theme.textPrimary.copy(alpha: 0.75) ?? theme.textPrimary)
-        ctx.setLineWidth(1.6)
-        ctx.setLineJoin(.round)
-        for index in breadboardLinks.indices {
-            if let path = paths[Self.linkID(index)] { ctx.addPath(path.cgPath) }
-        }
-        ctx.strokePath()
-        ctx.restoreGState()
-    }
-
     /// The paths the wires are drawn along, for hit testing.
     private func drawnWirePaths() -> [UUID: WirePath] {
         WireGeometryCache.shared.paths(
-            for: document.wireGeometryInputs() + linkGeometryInputs(in: document),
+            for: document.wireGeometryInputs(),
             appearance: displayOptions.wireAppearance,
             wireWidth: CGFloat(max(0.8, min(10.0, displayOptions.wireThickness)))
         )
@@ -2039,6 +2009,7 @@ public final class CircuitCanvasNSView: NSView {
         grab = nil
         simplifyModifiedOrthogonalWires(wireIDs: Set(state.move.originalWireWaypoints.keys))
         callbacks.onDocumentChange(document, false)
+        callbacks.onEndUndoGroup?()
         didRecordUndoForDrag = false
         triggerHaptic()
         needsDisplay = true
@@ -2053,6 +2024,7 @@ public final class CircuitCanvasNSView: NSView {
             callbacks.onDocumentChange(state.original, false)
             callbacks.onCancelUndoGroup?()
         }
+        callbacks.onEndUndoGroup?()
         needsDisplay = true
     }
 
@@ -2367,6 +2339,7 @@ public final class CircuitCanvasNSView: NSView {
         hoveredWaypointHandle = nil
         document = updated
         callbacks.onDocumentChange(updated, false)
+        callbacks.onEndUndoGroup?()
     }
 
     // MARK: - Detachable Wire Endpoints
@@ -3034,11 +3007,14 @@ public final class CircuitCanvasNSView: NSView {
         return looseWires.reversed().first { paths[$0.id].map { $0.distance(to: worldPoint) <= tol } ?? false }
     }
 
-    private func computeMarqueeSelection(for rect: CGRect, additive: Bool, baseSelection: CanvasSelection) -> CanvasSelection {
+    private func computeMarqueeSelection(for rect: CGRect, additive: Bool, baseSelection: CanvasSelection,
+                                         leftward: Bool) -> CanvasSelection {
+        let enclose = displayOptions.boxSelection.needsEnclosure(leftward: leftward)
+        func picks(_ item: CGRect) -> Bool { enclose ? rect.contains(item) : rect.intersects(item) }
         var result = additive ? baseSelection : CanvasSelection()
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
-            if rect.intersects(ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)) {
+            if picks(ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)) {
                 result.componentIDs.insert(comp.id)
             }
         }
@@ -3056,17 +3032,23 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
         let paths = drawnWirePaths()
-        for wire in looseWires where paths[wire.id].map({ self.path($0, intersects: rect) }) ?? false {
+        for wire in looseWires where paths[wire.id].map({ wirePath in
+            enclose ? wirePath.runs.allSatisfy { $0.points.allSatisfy(rect.contains) }
+                : self.path(wirePath, intersects: rect)
+        }) ?? false {
             result.wireIDs.insert(wire.id)
         }
-        for bus in document.wireBuses where bus.collapsed && busIntersects(bus, rect) {
+        for bus in document.wireBuses where bus.collapsed && busIntersects(bus, rect)
+            && (!enclose || bus.wireIDs.allSatisfy { id in
+                paths[id]?.runs.allSatisfy { $0.points.allSatisfy(rect.contains) } ?? true
+            }) {
             result.wireIDs.formUnion(bus.wireIDs)
         }
         let equations = equationContext()
-        for label in document.labels where rect.intersects(labelWorldRect(label, equations: equations)) {
+        for label in document.labels where picks(labelWorldRect(label, equations: equations)) {
             result.labelIDs.insert(label.id)
         }
-        for label in document.netLabels where rect.intersects(ComponentRenderer.netLabelWorldRect(label)) {
+        for label in document.netLabels where picks(ComponentRenderer.netLabelWorldRect(label)) {
             result.netLabelIDs.insert(label.id)
         }
         return result
@@ -3129,6 +3111,11 @@ public final class CircuitCanvasNSView: NSView {
     // MARK: - Mouse & Scroll Events
 
     public override func mouseMoved(with event: NSEvent) {
+        // Something being carried or placed keeps following; nothing else reacts under a panel.
+        if grab == nil, interactivePlacement == nil, isCovered(atWindowPoint: event.locationInWindow) {
+            mouseExited(with: event)
+            return
+        }
         let vp = eventViewPoint(event)
         let wp = viewToWorld(vp)
         hoverViewPoint = vp
@@ -4090,6 +4077,7 @@ public final class CircuitCanvasNSView: NSView {
         if grab != nil { return }
 
         defer {
+            callbacks.onEndUndoGroup?()
             if let pending = pendingWireProbe, hypot(vp.x - pending.startView.x, vp.y - pending.startView.y) < 4.0 {
                 callbacks.onProbe?(.voltage(.wire(pending.wireID)))
             }
@@ -4222,7 +4210,8 @@ public final class CircuitCanvasNSView: NSView {
                 height: abs(endW.y - startW.y)
             )
             if rect.width > 4 || rect.height > 4 {
-                setSelection(computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel))
+                setSelection(computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel,
+                                                      leftward: endW.x < startW.x))
             }
 
         case .momentaryPress(let compID, _, _):
@@ -4311,10 +4300,10 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
-        if event.modifierFlags.contains(.option) || event.modifierFlags.contains(.command) {
+        guard !isCovered(atWindowPoint: event.locationInWindow) else { return }
+        if let delta = displayOptions.zoomDelta(for: event) {
             let sensitivity = max(0.1, min(4.0, displayOptions.zoomSensitivity))
-            let deltaY = displayOptions.invertScrollZoom ? event.scrollingDeltaY : -event.scrollingDeltaY
-            let factor = pow(1.0 + 0.008 * sensitivity, deltaY)
+            let factor = pow(1.0 + 0.008 * sensitivity, delta)
             zoomBy(factor: CGFloat(factor), anchorViewPoint: eventViewPoint(event))
         } else {
             panOffset = CGPoint(
@@ -5354,6 +5343,7 @@ public final class CircuitCanvasNSView: NSView {
 
     /// `.generic` is the strongest of AppKit's public trackpad patterns.
     private func triggerHaptic() {
+        guard displayOptions.hapticFeedback else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
     }
 
@@ -5418,6 +5408,7 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onDocumentChange(updated, true)
         triggerHaptic()
         cancelWiring()
+        leaveWireToolIfAsked()
     }
 
     private func branchWireTJunction(targetWire: Wire, from startEP: PinEndpoint, atWorldPoint wp: CGPoint) {
@@ -5485,6 +5476,7 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onDocumentChange(updated, true)
         triggerHaptic()
         cancelWiring()
+        leaveWireToolIfAsked()
     }
 
     private func commitWireAtLastWaypoint() {
@@ -5516,6 +5508,13 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onDocumentChange(updated, false)
         triggerHaptic()
         cancelWiring()
+        leaveWireToolIfAsked()
+    }
+
+    private func leaveWireToolIfAsked() {
+        if !displayOptions.wireToolStaysActive, tool == .wire {
+            callbacks.onToolChange?(.select)
+        }
     }
 
     private func cancelWiring() {
@@ -5817,5 +5816,18 @@ public final class CircuitCanvasNSView: NSView {
     }
     @objc private func ctxZoomToFit() { zoomToFit() }
     @objc private func ctxResetZoom() { resetZoom() }
+}
+
+extension CanvasDisplayOptions {
+    /// How far a scroll zooms, or `nil` when it should pan. Holding ⌘ or ⌥ does the other thing
+    /// for a mouse set to zoom, and zooms otherwise.
+    func zoomDelta(for event: NSEvent) -> CGFloat? {
+        let modified = event.modifierFlags.contains(.option) || event.modifierFlags.contains(.command)
+        let isWheel = !event.hasPreciseScrollingDeltas
+        guard modified != (isWheel && mouseWheelZooms) else { return nil }
+        // A wheel reports lines, about one per notch, where a trackpad reports points.
+        let points = isWheel ? event.scrollingDeltaY * 10 : event.scrollingDeltaY
+        return invertScrollZoom ? points : -points
+    }
 }
 #endif

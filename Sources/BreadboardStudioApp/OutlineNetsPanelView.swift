@@ -10,16 +10,6 @@ struct OutlineNetEntry: Equatable, Sendable {
     var voltage: String? = nil
 }
 
-extension NetLabelStyle {
-    var title: String {
-        switch self {
-        case .local: return "Local"
-        case .globalPower: return "Global Power"
-        case .ground: return "Ground"
-        }
-    }
-}
-
 /// The left sidebar's outline: a searchable list of everything on the canvas, and of the
 /// circuit's connections (its electrical nets).
 @MainActor
@@ -55,11 +45,10 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
     var onSelectLabel: ((UUID) -> Void)?
     var onSelectNet: ((Int) -> Void)?
 
-    private let sectionControl = NSSegmentedControl(
-        labels: ["Parts", "Connections"], trackingMode: .selectOne, target: nil, action: nil
+    private let sectionControl = GlassSegmentedControl(
+        [.init("Parts"), .init("Connections")], controlSize: .large
     )
     /// Says what a connection is, for anyone who has not met the word "net".
-    private let help = UI.wrapping("Joined pins and wires, all at one voltage.")
     private let search = NSSearchField()
     private let table = OutlineTableView()
     private let empty = UI.wrapping("", size: 11.5)
@@ -82,12 +71,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
         super.init(frame: frameRect)
 
         sectionControl.selectedSegment = Section.parts.rawValue
-        sectionControl.segmentDistribution = .fillEqually
-        sectionControl.controlSize = .large
-        if #available(macOS 26.0, *) { sectionControl.borderShape = .capsule }
-        if #available(macOS 27.0, *) { sectionControl.role = .tabs }
-        sectionControl.target = self
-        sectionControl.action = #selector(sectionChanged)
+        sectionControl.onSelect = { [weak self] _ in self?.sectionChanged() }
         sectionControl.setAccessibilityLabel("Outline section")
 
         search.controlSize = .small
@@ -119,7 +103,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
 
         empty.alignment = .center
 
-        let top = UI.column([sectionControl, help, search], spacing: StudioMetrics.spaceMD,
+        let top = UI.column([sectionControl, search], spacing: StudioMetrics.spaceMD,
                             insets: NSEdgeInsets(top: StudioMetrics.panelVertical, left: StudioMetrics.panelHorizontal,
                                                  bottom: StudioMetrics.spaceSM, right: StudioMetrics.panelHorizontal))
         UI.pin(ScrollEdgeBarsView(scroll: scroll, top: top), to: self)
@@ -179,7 +163,6 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
     private func rebuild() {
         let query = search.stringValue.trimmingCharacters(in: .whitespaces)
         search.placeholderString = section == .parts ? "Filter parts and boards" : "Filter connections"
-        help.isHidden = section == .parts
 
         let updated = section == .parts ? partRows(query) : netRows(query)
         let isBlank = section == .parts
@@ -212,50 +195,32 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
     }
 
     private func partRows(_ query: String) -> [Row] {
-        let boards = document.breadboards.map { board in
-            Row(target: .breadboard(board.id), title: board.label, subtitle: board.kind.displayName,
-                symbol: StudioTheme.breadboardSymbol)
+        CircuitOutline.groups(of: document, matching: query).flatMap { group in
+            [Row(target: .header(group.name), title: group.name, trailing: "\(group.entries.count)")]
+                + group.entries.map(row)
         }
-        let components = document.components
-            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
-            .map { component in
-                let descriptor = document.descriptor(for: component.typeID)
-                return Row(
-                    target: .component(component.id),
-                    title: component.label,
-                    subtitle: descriptor?.displayName ?? component.typeID,
-                    trailing: descriptor?.valueText(for: component) ?? "",
-                    symbol: descriptor.map { StudioTheme.symbolName(for: $0.symbolKind) } ?? "questionmark.square.dashed"
-                )
-            }
-        let labels = document.labels.map { label in
-            Row(target: .label(label.id),
-                title: label.text.replacingOccurrences(of: "\n", with: " "),
-                symbol: "textformat")
-        }
+    }
 
-        let netLabels = document.netLabels
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            .map { label in
-                let style: NetLabelStyle = label.isGround ? .ground
-                    : label.isGlobalPower ? .globalPower : label.style
-                let symbol: String
-                switch style {
-                case .local: symbol = "tag"
-                case .globalPower: symbol = "bolt.fill"
-                case .ground: symbol = "arrow.down.to.line"
-                }
-                return Row(target: .netLabel(label.id),
-                           title: label.normalizedName.isEmpty ? "?" : label.normalizedName,
-                           subtitle: style.title, symbol: symbol)
-            }
-
-        let groups = [("Boards", boards), ("Components", components), ("Labels", labels), ("Net Labels", netLabels)]
-        return groups.flatMap { name, group in
-            let matches = group.filter { Self.matches($0, query) }
-            guard !matches.isEmpty else { return [Row]() }
-            return [Row(target: .header(name), title: name, trailing: "\(matches.count)")] + matches
+    private func row(_ entry: CircuitOutline.Entry) -> Row {
+        let target: Target
+        let symbol: String
+        switch entry.target {
+        case .breadboard(let id):
+            target = .breadboard(id)
+            symbol = StudioTheme.breadboardSymbol
+        case .component(let id):
+            target = .component(id)
+            let descriptor = document.component(id: id).flatMap { document.descriptor(for: $0.typeID) }
+            symbol = descriptor.map { StudioTheme.symbolName(for: $0.symbolKind) } ?? "questionmark.square.dashed"
+        case .label(let id):
+            target = .label(id)
+            symbol = "textformat"
+        case .netLabel(let id):
+            target = .netLabel(id)
+            symbol = entry.netLabelStyle?.symbol ?? "tag"
         }
+        return Row(target: target, title: entry.title, subtitle: entry.subtitle,
+                   trailing: entry.trailing, symbol: symbol)
     }
 
     private func netRows(_ query: String) -> [Row] {
@@ -273,7 +238,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
 
     // MARK: - Actions
 
-    @objc private func sectionChanged() {
+    private func sectionChanged() {
         rebuild()
     }
 
@@ -339,7 +304,8 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
         } else {
             let icon = UI.image(item.symbol, size: 12)
             icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
-            let title = UI.label(item.title, size: 12, weight: .medium)
+            let title = UI.label("", size: 12, weight: .medium)
+            UI.setMarkup(item.title, on: title)
             var text: [NSView] = [title]
             if !item.subtitle.isEmpty {
                 text.append(UI.label(item.subtitle, size: 10, color: .secondaryLabelColor))
@@ -350,7 +316,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
             trailing.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
             trailing.setContentHuggingPriority(.required, for: .horizontal)
             content = UI.stack([icon, names, trailing], spacing: 7)
-            cell.toolTip = [item.title, item.subtitle, item.trailing].filter { !$0.isEmpty }.joined(separator: " · ")
+            cell.toolTip = [LabelMarkup.plainText(item.title), item.subtitle, item.trailing].filter { !$0.isEmpty }.joined(separator: " · ")
         }
 
         cell.addSubview(content)

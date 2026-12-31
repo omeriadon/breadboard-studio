@@ -1,4 +1,5 @@
 import AppKit
+import CircuitCore
 import Combine
 
 /// Top-left origin, so manual layout reads top to bottom.
@@ -252,6 +253,32 @@ enum UI {
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.cell?.truncatesLastVisibleLine = true
         return field
+    }
+
+    /// Shows a name with its superscripts and subscripts, as the canvas draws it.
+    static func setMarkup(_ text: String, on field: NSTextField) {
+        let runs = LabelMarkup.runs(text)
+        guard runs.contains(where: { $0.script != .normal }), let font = field.font else {
+            field.stringValue = LabelMarkup.plainText(text)
+            return
+        }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = field.alignment
+        paragraph.lineBreakMode = field.lineBreakMode
+        let result = NSMutableAttributedString()
+        for run in runs {
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: field.textColor ?? .labelColor,
+                .paragraphStyle: paragraph,
+            ]
+            if run.script != .normal {
+                attributes[.font] = NSFont(descriptor: font.fontDescriptor, size: font.pointSize * 0.72) ?? font
+                attributes[.baselineOffset] = font.pointSize * (run.script == .superscript ? 0.36 : -0.18)
+            }
+            result.append(NSAttributedString(string: run.text, attributes: attributes))
+        }
+        field.attributedStringValue = result
     }
 
     static func wrapping(_ text: String, size: CGFloat = 10.5, color: NSColor = .secondaryLabelColor) -> NSTextField {

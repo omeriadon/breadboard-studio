@@ -4,7 +4,7 @@ import Foundation
 // MARK: - Quantities
 
 /// A spot on the circuit whose voltage can be read.
-public enum ProbeNode: Hashable, Sendable {
+public enum ProbeNode: Hashable, Codable, Sendable {
     case endpoint(PinEndpoint)
     case wire(UUID)
 
@@ -51,7 +51,7 @@ public enum ProbeNode: Hashable, Sendable {
 }
 
 /// What a scope channel plots.
-public enum ProbeQuantity: Hashable, Sendable {
+public enum ProbeQuantity: Hashable, Codable, Sendable {
     case voltage(ProbeNode)
     /// `V(plus) - V(minus)`.
     case differential(plus: ProbeNode, minus: ProbeNode)
@@ -166,7 +166,7 @@ public struct ProbeRecorder: Sendable {
 
     public private(set) var channels: [ProbeChannel] = []
     private var ring = SnapshotRing(capacity: 240)
-    public let depth: Int
+    public var depth: Int
 
     public init(depth: Int = 600) {
         self.depth = depth

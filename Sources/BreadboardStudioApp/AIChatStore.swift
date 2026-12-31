@@ -42,8 +42,55 @@ final class AIChatStore {
     func chat(_ id: UUID) -> AIChat? { chats.first { $0.id == id } }
 
     /// Keeps `chat`, or forgets it if nothing has been said.
-    func save(_ chat: AIChat) {
-        guard !chat.messages.isEmpty else { return }
+    ///
+    /// Another window may hold an older copy of the same chat, so what is already stored is merged
+    /// in rather than replaced. Returns the merged chat. Use the `remove` methods to take
+    /// something out.
+    @discardableResult
+    func save(_ incoming: AIChat) -> AIChat {
+        var chat = incoming
+        if let stored = self.chat(incoming.id) {
+            chat.messages = Self.merged(stored.messages, incoming.messages)
+            chat.attachments = Self.merged(stored.attachments, incoming.attachments)
+            if chat.title.isEmpty { chat.title = stored.title }
+        }
+        guard !chat.messages.isEmpty else { return chat }
+        write(chat)
+        return chat
+    }
+
+    /// Takes messages out of a chat, forgetting the chat once nothing is left in it.
+    func remove(messages: Set<UUID>, from id: UUID) {
+        guard var chat = chat(id) else { return }
+        chat.messages.removeAll { messages.contains($0.id) }
+        if chat.messages.isEmpty { delete(id) } else { write(chat) }
+    }
+
+    func remove(attachment: UUID, from id: UUID) {
+        guard var chat = chat(id) else { return }
+        chat.attachments.removeAll { $0.id == attachment }
+        write(chat)
+    }
+
+    /// `base` with `changes` laid over it: items are matched by ID, and new ones go after the
+    /// item they followed.
+    private static func merged<Item: Identifiable>(_ base: [Item], _ changes: [Item]) -> [Item] {
+        var result = base
+        var previous: Item.ID?
+        for item in changes {
+            if let index = result.firstIndex(where: { $0.id == item.id }) {
+                result[index] = item
+            } else if let previous, let index = result.firstIndex(where: { $0.id == previous }) {
+                result.insert(item, at: index + 1)
+            } else {
+                result.append(item)
+            }
+            previous = item.id
+        }
+        return result
+    }
+
+    private func write(_ chat: AIChat) {
         chats.removeAll { $0.id == chat.id }
         let index = chats.firstIndex { $0.updated < chat.updated } ?? chats.endIndex
         chats.insert(chat, at: index)

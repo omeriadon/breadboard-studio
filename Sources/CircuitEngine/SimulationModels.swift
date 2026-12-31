@@ -130,6 +130,8 @@ public struct SimulationSnapshot: Sendable {
     public var isConverged: Bool
     /// Signed current in amps in each wire, positive from `Wire.start` to `Wire.end`.
     public var wireCurrents: [UUID: Double] = [:]
+    /// Current in amps each pin pushes into its net.
+    public var pinCurrents: [UUID: [String: Double]] = [:]
     /// Instantaneous `V × I` in watts absorbed by each component. A source delivering power is negative.
     public var componentPowers: [UUID: Double] = [:]
     /// Temperature in °C of each component whose self-heating is modelled.

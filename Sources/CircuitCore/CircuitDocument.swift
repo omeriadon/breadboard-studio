@@ -38,6 +38,14 @@ public struct CanvasLabel: Identifiable, Hashable, Codable, Equatable, Sendable 
     }
 }
 
+public enum CircuitDocumentError: LocalizedError, Equatable {
+    case newerVersion
+
+    public var errorDescription: String? {
+        "This circuit was made by a newer version of Breadboard Studio. Update the app to open it."
+    }
+}
+
 /// The complete serializable circuit document (.breadboard JSON).
 public struct CircuitDocument: Hashable, Codable, Sendable {
     public static let currentSchemaVersion = 1
@@ -68,6 +76,10 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         get { units ?? .standard }
         set { units = newValue == .standard ? nil : newValue }
     }
+    /// Where the schematic view shows notes and dragged symbols.
+    public var schematicPositions: [String: GridPoint] = [:]
+    /// Wire routes dragged by hand in the schematic view.
+    public var schematicRoutes: [String: [GridPoint]] = [:]
 
     public init(
         schemaVersion: Int = CircuitDocument.currentSchemaVersion,
@@ -108,6 +120,7 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, schemaVersion, title, notes, breadboards, components, wires, subcircuits, labels
         case pcbBoards, pcbTraces, pcbVias, pcbFootprints, netLabels, wireBuses, customParts, units
+        case schematicPositions, schematicRoutes
     }
 
     /// Files saved before labels, net labels or PCB layout existed lack those keys; they decode as empty.
@@ -115,6 +128,9 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decodeIfPresent(UUID.self, forKey: .id)
         schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
+        // Opening it would drop whatever this version does not know about, and saving would
+        // then lose it for good.
+        guard schemaVersion <= Self.currentSchemaVersion else { throw CircuitDocumentError.newerVersion }
         title = try values.decode(String.self, forKey: .title)
         notes = try values.decode(String.self, forKey: .notes)
         breadboards = try values.decode([BreadboardInstance].self, forKey: .breadboards)
@@ -130,6 +146,8 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
         wireBuses = try values.decodeIfPresent([WireBus].self, forKey: .wireBuses) ?? []
         customParts = try values.decodeIfPresent([CustomPartDefinition].self, forKey: .customParts) ?? []
         units = try values.decodeIfPresent(DocumentUnits.self, forKey: .units)
+        schematicPositions = try values.decodeIfPresent([String: GridPoint].self, forKey: .schematicPositions) ?? [:]
+        schematicRoutes = try values.decodeIfPresent([String: [GridPoint]].self, forKey: .schematicRoutes) ?? [:]
     }
 
     public func encodeJSON() throws -> Data {
@@ -266,7 +284,12 @@ public struct CircuitDocument: Hashable, Codable, Sendable {
 public final class CircuitHistory {
     private var undoStack: [CircuitDocument] = []
     private var redoStack: [CircuitDocument] = []
-    public let maxDepth: Int
+    /// Lowering it drops the oldest steps at once.
+    public var maxDepth: Int {
+        didSet {
+            if undoStack.count > maxDepth { undoStack.removeFirst(undoStack.count - max(maxDepth, 0)) }
+        }
+    }
 
     public init(maxDepth: Int = 100) {
         self.maxDepth = maxDepth
@@ -371,6 +394,8 @@ extension CircuitDocument {
         apply(\.labels)
         apply(\.netLabels)
         apply(\.wireBuses)
+        if old.schematicPositions != new.schematicPositions { result.schematicPositions = new.schematicPositions }
+        if old.schematicRoutes != new.schematicRoutes { result.schematicRoutes = new.schematicRoutes }
         return result
     }
 }

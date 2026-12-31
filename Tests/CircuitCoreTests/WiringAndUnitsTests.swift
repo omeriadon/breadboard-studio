@@ -164,18 +164,27 @@ struct AutoRouteTests {
         }
     }
 
-    @Test func staysQuickAmongHundredsOfWires() {
+    /// Work is measured in search steps, so the result does not depend on how fast the machine is.
+    @Test func wiresFarFromARouteAddNoSearchWork() {
         var field = RoutingField()
         for row in 0..<300 {
             field.wires.append([p(0, row * 2), p(60, row * 2)])
             field.obstacles.append(RoutingObstacle(minX: 70, minY: row * 4, maxX: 74, maxY: row * 4 + 1))
         }
-        let start = ContinuousClock.now
-        for x in 0..<20 {
-            _ = WireRouter.autoRoute(from: p(5, 101), to: p(40 + x, 141), in: field)
+        var crowded = field
+        for row in 0..<3_000 {
+            crowded.wires.append([p(500, row), p(560, row)])
         }
-        // Twenty previews, unoptimised build.
-        #expect(ContinuousClock.now - start < .seconds(3))
+        for x in 0..<20 {
+            var steps = 0
+            var crowdedSteps = 0
+            let path = WireRouter.autoRoute(from: p(5, 101), to: p(40 + x, 141), in: field) { steps = $0 }
+            let crowdedPath = WireRouter.autoRoute(from: p(5, 101), to: p(40 + x, 141), in: crowded) { crowdedSteps = $0 }
+            #expect(path == crowdedPath)
+            #expect(steps == crowdedSteps)
+            #expect(steps > 0)
+            #expect(steps < WireRouter.autoRouteNodeBudget)
+        }
     }
 }
 

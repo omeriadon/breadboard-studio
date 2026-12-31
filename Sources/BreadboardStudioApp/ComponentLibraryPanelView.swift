@@ -181,7 +181,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
 
         let ics = custom.filter { matches([$0.displayName, $0.summary, "custom"]) }
         section("custom_ics", "Custom ICs", ics.map { .component($0) },
-                emptyNote: query.isEmpty ? "Select parts and choose “Package as Custom IC…” to build reusable chips." : nil,
+                emptyNote: query.isEmpty ? "No custom ICs" : nil,
                 into: &rows)
 
         if rows.isEmpty {
@@ -622,7 +622,7 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
             title = descriptor.displayName
             subtitle = Self.hint(for: descriptor)
             thumbnail.subject = .component(typeID: descriptor.typeID, kind: descriptor.symbolKind)
-            help = "\(descriptor.displayName) — \(descriptor.summary)"
+            help = descriptor.displayName
         }
         titleLabel.stringValue = title
         subtitleLabel.stringValue = subtitle

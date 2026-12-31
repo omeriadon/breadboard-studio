@@ -26,11 +26,14 @@ final class HotkeyCheatSheetController {
             ("⌘P", "Simulate / edit"), ("⌥⌘P", "Play / pause"), ("⌥⇧⌘P", "Single step"),
             ("Click", "Probe V or I (probe tool)"), ("Drag", "Probe V(A) − V(B)"),
             ("⌥ Click", "Probe a part's power"), ("⇧⌘M", "Multimeter"),
+            ("⇧⌘K", "Reset simulation"),
             ("⌘3", "Oscilloscope"), ("⌥⌘A", "Circuit analyzer"),
         ]),
         Column(title: "Navigation & Tabs", rows: [
             ("Space-drag", "Pan"), ("⌘+ / ⌘−", "Zoom"), ("⌘0 / ⌘9", "Actual size / fit"),
             ("⌘1 / ⌘2 / ⌘4", "Library / inspector / map"), ("⇧⌘P", "Command palette"),
+            ("⌃⌘1 / 2 / 3", "Breadboard / schematic / PCB"),
+            ("⌥⌘S", "Split view"), ("/", "Switch PCB copper layer"),
             ("⌘T / ⌘W", "New / close tab"), ("?", "This sheet"), ("Esc", "Cancel or dismiss"),
         ]),
     ]

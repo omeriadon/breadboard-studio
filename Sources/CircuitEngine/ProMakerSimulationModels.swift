@@ -51,7 +51,7 @@ private func logic(_ c: StampContext, _ pin: String, threshold: Double = 1.5) ->
 
 /// Drives `pin` to `volts` above `gnd`, drawing the current from `rail`.
 private func drive(_ c: inout StampContext, _ pin: String, rail: String, high: Bool, ohms: Double = 25) {
-    c.outputStage(pin, rail: rail, terms: [(high ? rail : "gnd", nil, 1)], ohms: ohms)
+    c.outputStage(pin, rail: rail, sinksInto: "gnd", terms: [(high ? rail : "gnd", nil, 1)], ohms: ohms)
 }
 
 // MARK: - Amplifiers
@@ -81,9 +81,9 @@ struct AudioOpAmpModel: ComponentSimulationModel {
             }
             setState("region\(n)", region, &c)
             if region == 0 {
-                c.outputStage("\(n)out", rail: "vcc", terms: [("\(n)pos", "\(n)neg", gain)], ohms: Self.outputResistance)
+                c.outputStage("\(n)out", rail: "vcc", sinksInto: "vee", terms: [("\(n)pos", "\(n)neg", gain)], ohms: Self.outputResistance)
             } else {
-                c.outputStage("\(n)out", rail: "vcc", volts: region > 0 ? high : low, ohms: Self.outputResistance)
+                c.outputStage("\(n)out", rail: "vcc", sinksInto: "vee", volts: region > 0 ? high : low, ohms: Self.outputResistance)
             }
         }
     }
@@ -109,9 +109,10 @@ struct TransconductanceAmplifierModel: ComponentSimulationModel {
             let current = bias * shape
             let slope = bias * (1 - shape * shape) / (2 * vt)
             // Current flows from the positive rail into the output.
-            c.transconductance(from: "vcc", to: "\(n)out", control: "\(n)pos", "\(n)neg", slope)
-            c.current(from: "vcc", to: "\(n)out", current - slope * difference)
-            c.outputStage("\(n)bufout", rail: "vcc", volts: -1.4, terms: [("\(n)bufin", nil, 1)], ohms: 50)
+            let rail = c.isSinking("\(n)out", current: current) ? "vee" : "vcc"
+            c.transconductance(from: rail, to: "\(n)out", control: "\(n)pos", "\(n)neg", slope)
+            c.current(from: rail, to: "\(n)out", current - slope * difference)
+            c.outputStage("\(n)bufout", rail: "vcc", sinksInto: "vee", volts: -1.4, terms: [("\(n)bufin", nil, 1)], ohms: 50)
         }
     }
 
@@ -145,7 +146,7 @@ struct MCP4725Model: ComponentSimulationModel {
             return
         }
         let code = min(max(c.double("code", 2048).rounded(), 0), 4095)
-        c.outputStage("vout", rail: "vcc", terms: [("vcc", "gnd", code / 4096), ("gnd", nil, 1)], ohms: 1)
+        c.outputStage("vout", rail: "vcc", sinksInto: "gnd", terms: [("vcc", "gnd", code / 4096), ("gnd", nil, 1)], ohms: 1)
     }
 
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
@@ -272,7 +273,7 @@ struct TP4056Model: ComponentSimulationModel {
             return
         }
         // PROG is held at 1 V, and the resistor current sets the charge current.
-        c.outputStage("prog", rail: "in", volts: 1, terms: [("gnd", nil, 1)], ohms: 1)
+        c.outputStage("prog", rail: "in", sinksInto: "gnd", volts: 1, terms: [("gnd", nil, 1)], ohms: 1)
         let limit = c.state["limit"] ?? 0
         let voltage = c.voltage("bat", "gnd")
         var region = c.state["region"] ?? 0
@@ -292,7 +293,7 @@ struct TP4056Model: ComponentSimulationModel {
         case 0:
             c.current(from: "in", to: "bat", limit)
         case 1:
-            c.outputStage("bat", rail: "in", volts: Self.target, terms: [("gnd", nil, 1)], ohms: Self.outputResistance)
+            c.outputStage("bat", rail: "in", sinksInto: "gnd", volts: Self.target, terms: [("gnd", nil, 1)], ohms: Self.outputResistance)
         default:
             break
         }

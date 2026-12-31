@@ -26,7 +26,7 @@ public enum VoltageColorScale {
         let stops: [Stop]
         switch (voltage > 0, dark) {
         case (true, false): stops = [(0.70, 0.13, 80), (0.59, 0.17, 48), (0.47, 0.18, 25)]
-        case (true, true): stops = [(0.64, 0.14, 30), (0.76, 0.16, 58), (0.90, 0.15, 95)]
+        case (true, true): stops = [(0.54, 0.18, 8), (0.78, 0.17, 68), (0.95, 0.13, 108)]
         case (false, false): stops = [(0.68, 0.10, 220), (0.55, 0.15, 255), (0.41, 0.18, 275)]
         case (false, true): stops = [(0.62, 0.14, 275), (0.74, 0.13, 245), (0.88, 0.11, 205)]
         }

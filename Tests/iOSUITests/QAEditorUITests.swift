@@ -1,0 +1,116 @@
+import XCTest
+
+@MainActor
+final class QAEditorUITests: QAAppTestCase {
+    /// The library button on a wide window, the panels button on a narrow one.
+    private var panelsTitle: String { isPad ? "Library" : "Panels" }
+
+    func testNewCircuitShowsTheControlsForThisDevice() {
+        openNewCircuit()
+        for title in [panelsTitle, "Settings", "Simulate"] {
+            require(title)
+        }
+        tap("Simulate")
+        require("Step")
+        require("Reset")
+        // The invisible keyboard shortcut buttons also answer to these names, so only tappable ones count.
+        XCTAssertEqual(offersOnScreen("Undo"), isPad, "editing controls belong to the iPad editor only")
+        XCTAssertEqual(offersOnScreen("Redo"), isPad)
+    }
+
+    private func offersOnScreen(_ title: String) -> Bool {
+        app.buttons.matching(identifier: title).allElementsBoundByIndex.contains { element in
+            element.isHittable
+        }
+    }
+
+    func testEditorDoesNotStartSimulatingByItself() throws {
+        try XCTSkipUnless(isPad, "the iPhone viewer opens running by design")
+        openNewCircuit()
+        require("Simulate")
+        XCTAssertFalse(button("Pause").exists, "the simulation started on its own")
+        XCTAssertFalse(button("Step").exists, "the simulation started on its own")
+    }
+
+    /// The Stop button became the Edit half of the Edit and Simulate switch.
+    func testSimulateThenEdit() throws {
+        try XCTSkipUnless(isPad, "the iPhone viewer has no Edit mode")
+        openNewCircuit()
+        tap("Simulate")
+        tap("Play")
+        require("Pause")
+        tap("Edit")
+        XCTAssertTrue(button("Step").waitForNonExistence(timeout: 10), "still simulating after choosing Edit")
+    }
+
+    func testTemplateOpensAndCanRun() {
+        openTemplate()
+        require("Zoom to Fit", timeout: 60)
+        if !button("Pause").exists {
+            if !button("Play").exists {
+                tap("Simulate")
+            }
+            tap("Play")
+        }
+        require("Pause")
+        tap("Zoom to Fit")
+    }
+
+    func testNothingIsUndoableInAFreshCircuit() throws {
+        try XCTSkipUnless(isPad)
+        openNewCircuit()
+        for title in ["Undo", "Redo"] {
+            let first = require(title)
+            // Every button answering to the name, so a failure says which one was enabled.
+            let states = app.buttons.matching(identifier: title).allElementsBoundByIndex.map {
+                "\($0.frame) enabled=\($0.isEnabled) hittable=\($0.isHittable)"
+            }
+            XCTAssertFalse(first.isEnabled, "\(title): \(states)")
+        }
+    }
+
+    func testSettingsSheetOpensAndCloses() {
+        openNewCircuit()
+        tap("Settings")
+        tap("Close")
+        require("Zoom to Fit")
+    }
+
+    func testPanelsOpenAndClose() {
+        openNewCircuit()
+        tap(panelsTitle)
+        if !isPad {
+            tap("Close")
+        }
+        require("Zoom to Fit")
+    }
+
+    func testEveryToolbarButtonIsHittableInBothOrientations() {
+        openNewCircuit()
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            for title in ["Zoom to Fit", panelsTitle, "Settings"] {
+                XCTAssertTrue(require(title).isHittable, "\(title) is covered or off screen")
+            }
+        }
+    }
+
+    func testToolbarTargetsAreAtLeastFortyPoints() {
+        openNewCircuit()
+        // UIKit sizes these bar items at 36 to 38 points and the app asks for nothing larger.
+        XCTExpectFailure("BUG: editor toolbar targets are under 40 points")
+        for title in ["Zoom to Fit", panelsTitle, "Settings"] {
+            let frame = require(title).frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 40, "\(title) is \(frame.size)")
+        }
+    }
+
+    func testClosingACircuitReturnsToTheLaunchScreen() {
+        openNewCircuit()
+        // The iPhone puts its back button in the side bar rather than the navigation bar.
+        let back = button("Circuits").exists ? button("Circuits") : button("BackButton")
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        require("New Circuit")
+    }
+}

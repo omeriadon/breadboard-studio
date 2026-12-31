@@ -35,7 +35,7 @@ public struct CircuitScene {
     /// A wire being drawn, from an existing endpoint to a finger or Pencil.
     public var wirePreview: (start: PinEndpoint, to: CGPoint)?
     /// Routes the Direct preview around bodies and wires too, as the Mac canvas does.
-    var routesDirectPreview = false
+    public var routesDirectPreview = false
     /// Spots with a scope probe on them.
     public var probePoints: [CGPoint] = []
     /// The scale the caller applied to the context, so outlines and markers keep their screen size.
@@ -243,7 +243,8 @@ public struct CircuitScene {
 
         let connected = Set(document.wires.flatMap { [$0.start, $0.end] })
         let labelSides = ComponentRenderer.componentLabelSides(
-            in: document, telemetry: live.componentTelemetry, isSimulating: simulating,
+            in: document, avoidingWires: options.renderStyle == .schematic,
+            telemetry: live.componentTelemetry, isSimulating: simulating,
             showReferenceDesignators: options.showReferenceDesignators,
             showComponentValues: options.showComponentValues
         )

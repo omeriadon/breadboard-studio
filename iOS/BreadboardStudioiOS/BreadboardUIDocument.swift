@@ -53,13 +53,25 @@ final class BreadboardUIDocument: UIDocument {
         updateChangeCount(.done)
     }
 
+    /// Set once the file turns out to be from a newer version, so this older copy is never
+    /// written over it.
+    private(set) var isFromNewerVersion = false
+
     override func contents(forType typeName: String) throws -> Any {
-        try circuit.encodeJSON()
+        if isFromNewerVersion { throw CircuitDocumentError.newerVersion }
+        return try circuit.encodeJSON()
     }
 
     override func load(fromContents contents: Any, ofType typeName: String?) throws {
         guard let data = contents as? Data else { throw CocoaError(.fileReadCorruptFile) }
-        let loaded = try CircuitDocument.decodeJSON(data)
+        let loaded: CircuitDocument
+        do {
+            loaded = try CircuitDocument.decodeJSON(data)
+        } catch CircuitDocumentError.newerVersion {
+            isFromNewerVersion = true
+            throw CircuitDocumentError.newerVersion
+        }
+        isFromNewerVersion = false
         circuit = loaded
         // `UIDocument` isn't Sendable; this only carries the reference to the main actor.
         nonisolated(unsafe) weak let document = self

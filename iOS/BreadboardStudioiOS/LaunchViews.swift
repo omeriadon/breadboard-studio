@@ -435,8 +435,8 @@ final class LaunchHeroLockupView: UIView {
 
         let taglineFont = UIFont.monospacedSystemFont(ofSize: isRegular ? 12 : 10.5, weight: .semibold)
         let taglineColor = isDark
-            ? UIColor(red: 0.63, green: 0.78, blue: 0.96, alpha: 0.80)
-            : UIColor(red: 0.13, green: 0.27, blue: 0.48, alpha: 0.72)
+            ? UIColor(red: 0.74, green: 0.86, blue: 1.00, alpha: 1)
+            : UIColor(red: 0.08, green: 0.20, blue: 0.40, alpha: 1)
 
         taglineLabel.attributedText = NSAttributedString(
             string: "CIRCUIT LAB · SPICE · PCB",

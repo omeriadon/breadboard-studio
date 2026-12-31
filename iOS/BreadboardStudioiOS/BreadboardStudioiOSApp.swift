@@ -12,6 +12,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     private var adoptedSceneDelegates: [String: SceneDelegate] = [:]
     private var willConnectObserver: NSObjectProtocol?
     private var didDisconnectObserver: NSObjectProtocol?
+    /// A file that came with a connection request, in case the scene has to be adopted.
+    private var pendingFile: UIOpenURLContext?
 
     func application(
         _ application: UIApplication,
@@ -53,6 +55,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         configurationForConnecting connectingSceneSession: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
+        pendingFile = options.urlContexts.first
         let config = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
         config.delegateClass = SceneDelegate.self
         return config
@@ -61,10 +64,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     @MainActor
     private func adoptSceneIfNeeded(_ windowScene: UIWindowScene) {
         guard !(windowScene.delegate is SceneDelegate) else { return }
-        let delegate = SceneDelegate()
-        adoptedSceneDelegates[windowScene.session.persistentIdentifier] = delegate
-        windowScene.delegate = delegate
-        delegate.configureWindow(for: windowScene, externalURL: nil)
+        // UIKit may still be about to make the delegate itself and hand it the file the app was
+        // opened with. Taking its place at once would lose that file, so wait a turn.
+        DispatchQueue.main.async { [weak self, weak windowScene] in
+            guard let self, let windowScene, !(windowScene.delegate is SceneDelegate) else { return }
+            let delegate = SceneDelegate()
+            adoptedSceneDelegates[windowScene.session.persistentIdentifier] = delegate
+            windowScene.delegate = delegate
+            delegate.configureWindow(for: windowScene, opening: pendingFile)
+            pendingFile = nil
+        }
     }
 }
 
@@ -79,11 +88,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         options connectionOptions: UIScene.ConnectionOptions
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        configureWindow(for: windowScene, externalURL: connectionOptions.urlContexts.first?.url)
+        configureWindow(for: windowScene, opening: connectionOptions.urlContexts.first)
     }
 
-    func configureWindow(for windowScene: UIWindowScene, externalURL: URL?) {
-        guard window == nil else { return }
+    func configureWindow(for windowScene: UIWindowScene, opening file: UIOpenURLContext?) {
+        // The window may already be up; the file still has to be opened.
+        guard window == nil else {
+            if let file { open(file) }
+            return
+        }
 
         let rootDocumentVC = BreadboardDocumentViewController(document: nil)
         let navigationController = UINavigationController(rootViewController: rootDocumentVC)
@@ -95,13 +108,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         self.documentViewController = rootDocumentVC
 
-        if let url = externalURL {
-            rootDocumentVC.openExternalDocument(at: url)
-        }
+        if let file { open(file) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        guard let url = URLContexts.first?.url else { return }
-        documentViewController?.openExternalDocument(at: url)
+        if let file = URLContexts.first { open(file) }
+    }
+
+    private func open(_ file: UIOpenURLContext) {
+        documentViewController?.openExternalDocument(at: file.url, inPlace: file.options.openInPlace)
     }
 }

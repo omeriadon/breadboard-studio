@@ -96,7 +96,8 @@ public struct PCBRouteDraft: Equatable, Sendable {
     }
 
     /// Adds the track and its vias to the board. Ends off the grid keep their exact position.
-    public func commit(to document: inout CircuitDocument, widthMM: Double = 0.4) {
+    public func commit(to document: inout CircuitDocument, rules: PCBRules = PCBRules()) {
+        let widthMM = rules.trackWidthMM
         func grid(_ point: PCBPointMM) -> GridPoint {
             GridPoint(
                 x: Int((point.x / PCBGeometry.millimetresPerGridUnit).rounded()),
@@ -125,7 +126,8 @@ public struct PCBRouteDraft: Equatable, Sendable {
             document.pcbTraces.append(trace)
         }
         for via in vias {
-            document.pcbVias.append(PCBVia(position: grid(via)))
+            document.pcbVias.append(PCBVia(
+                position: grid(via), drillMM: rules.viaDrillMM, outerDiameterMM: rules.viaDiameterMM))
         }
     }
 }
