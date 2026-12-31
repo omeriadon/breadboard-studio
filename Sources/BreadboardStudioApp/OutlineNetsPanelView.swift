@@ -1,7 +1,7 @@
 import AppKit
 import CircuitCore
 
-/// One electrical net as listed in the Outline & Nets tab.
+/// One electrical net as listed under Connections in the outline.
 struct OutlineNetEntry: Equatable, Sendable {
     let id: Int
     var name: String
@@ -20,8 +20,8 @@ extension NetLabelStyle {
     }
 }
 
-/// The Left Sidebar's **Outline & Nets** tab: a searchable list of everything on the canvas
-/// and of the circuit's electrical nets.
+/// The left sidebar's outline: a searchable list of everything on the canvas, and of the
+/// circuit's connections (its electrical nets).
 @MainActor
 final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     enum Section: Int {
@@ -56,8 +56,10 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
     var onSelectNet: ((Int) -> Void)?
 
     private let sectionControl = NSSegmentedControl(
-        labels: ["Parts & Boards", "Electrical Nets"], trackingMode: .selectOne, target: nil, action: nil
+        labels: ["Parts", "Connections"], trackingMode: .selectOne, target: nil, action: nil
     )
+    /// Says what a connection is, for anyone who has not met the word "net".
+    private let help = UI.wrapping("Joined pins and wires, all at one voltage.")
     private let search = NSSearchField()
     private let table = OutlineTableView()
     private let empty = UI.wrapping("", size: 11.5)
@@ -81,7 +83,9 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
 
         sectionControl.selectedSegment = Section.parts.rawValue
         sectionControl.segmentDistribution = .fillEqually
-        sectionControl.controlSize = .small
+        sectionControl.controlSize = .large
+        if #available(macOS 26.0, *) { sectionControl.borderShape = .capsule }
+        if #available(macOS 27.0, *) { sectionControl.role = .tabs }
         sectionControl.target = self
         sectionControl.action = #selector(sectionChanged)
         sectionControl.setAccessibilityLabel("Outline section")
@@ -115,7 +119,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
 
         empty.alignment = .center
 
-        let top = UI.column([sectionControl, search], spacing: StudioMetrics.spaceMD,
+        let top = UI.column([sectionControl, help, search], spacing: StudioMetrics.spaceMD,
                             insets: NSEdgeInsets(top: StudioMetrics.panelVertical, left: StudioMetrics.panelHorizontal,
                                                  bottom: StudioMetrics.spaceSM, right: StudioMetrics.panelHorizontal))
         UI.pin(ScrollEdgeBarsView(scroll: scroll, top: top), to: self)
@@ -174,7 +178,8 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
 
     private func rebuild() {
         let query = search.stringValue.trimmingCharacters(in: .whitespaces)
-        search.placeholderString = section == .parts ? "Filter parts and boards" : "Filter nets"
+        search.placeholderString = section == .parts ? "Filter parts and boards" : "Filter connections"
+        help.isHidden = section == .parts
 
         let updated = section == .parts ? partRows(query) : netRows(query)
         let isBlank = section == .parts
@@ -189,7 +194,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
         } else if section == .parts {
             empty.stringValue = "Nothing on the bench yet.\nDrag a breadboard or part onto the canvas."
         } else {
-            empty.stringValue = "No electrical nets yet.\nConnect parts with wires or a breadboard."
+            empty.stringValue = "Nothing is connected yet."
         }
 
         guard updated != rows else { return }
@@ -219,7 +224,7 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
                     target: .component(component.id),
                     title: component.label,
                     subtitle: descriptor?.displayName ?? component.typeID,
-                    trailing: descriptor.map { Self.valueText(component, $0) } ?? "",
+                    trailing: descriptor?.valueText(for: component) ?? "",
                     symbol: descriptor.map { StudioTheme.symbolName(for: $0.symbolKind) } ?? "questionmark.square.dashed"
                 )
             }
@@ -264,28 +269,6 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
 
     private static func matches(_ row: Row, _ query: String) -> Bool {
         query.isEmpty || [row.title, row.subtitle, row.trailing].contains { $0.localizedStandardContains(query) }
-    }
-
-    private static func valueText(_ component: ComponentInstance, _ descriptor: ComponentDescriptor) -> String {
-        func value(_ key: String) -> PropertyValue? {
-            component.properties[key] ?? descriptor.properties.first { $0.key == key }?.defaultValue
-        }
-        func format(_ key: String, _ unit: String) -> String {
-            value(key)?.doubleValue.map { EngineeringFormatter.format($0, unit: unit) } ?? ""
-        }
-
-        switch descriptor.simulationModelID {
-        case "resistor", "potentiometer", "buzzer", "dc_motor", "speaker": return format("resistance", "Ω")
-        case "capacitor": return format("capacitance", "F")
-        case "inductor": return format("inductance", "H")
-        case "voltage_source": return format("voltage", "V")
-        case "zener_diode": return format("zenerVoltage", "V")
-        case "fuse": return format("maxCurrent", "A")
-        case "thermistor": return format("nominalResistance", "Ω")
-        case "lipo_pack": return value("cells")?.stringValue ?? ""
-        case "led", "led_bar_graph": return value("color")?.stringValue ?? ""
-        default: return ""
-        }
     }
 
     // MARK: - Actions

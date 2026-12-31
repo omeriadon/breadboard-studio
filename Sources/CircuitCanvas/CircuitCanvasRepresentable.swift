@@ -79,6 +79,10 @@ public final class CanvasController: ObservableObject {
         canvasView?.reveal(componentID: componentID)
     }
 
+    public func beginInteractivePlacement(part: SavedPart) {
+        canvasView?.beginInteractivePlacement(part: part)
+    }
+
     public func beginInteractivePlacement(typeID: String) {
         onBeginPlacement?()
         canvasView?.beginInteractivePlacement(typeID: typeID)

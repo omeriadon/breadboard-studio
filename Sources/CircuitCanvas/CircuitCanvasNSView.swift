@@ -290,7 +290,8 @@ public final class CircuitCanvasNSView: NSView {
 
     // Drag-and-drop preview from sidebar
     private enum DropPayload {
-        case component(typeID: String, rotation: Rotation)
+        /// `part` carries the settings of a saved part; `nil` places the catalog's defaults.
+        case component(typeID: String, rotation: Rotation, part: SavedPart? = nil)
         case breadboard(kind: BreadboardKind)
     }
     private var activeDropPayload: DropPayload?
@@ -299,7 +300,7 @@ public final class CircuitCanvasNSView: NSView {
 
     // Interactive keyboard-to-cursor placement
     private enum InteractivePlacement {
-        case component(typeID: String, rotation: Rotation)
+        case component(typeID: String, rotation: Rotation, part: SavedPart? = nil)
         case breadboard(kind: BreadboardKind)
     }
     private var interactivePlacement: InteractivePlacement?
@@ -616,6 +617,19 @@ public final class CircuitCanvasNSView: NSView {
         needsDisplay = true
     }
 
+    /// Follows the pointer with a saved part until a click places it.
+    public func beginInteractivePlacement(part: SavedPart) {
+        beginInteractivePlacement(typeID: part.typeID)
+        interactivePlacement = .component(typeID: part.typeID, rotation: part.template.rotation, part: part)
+        updatePlacementPreview(at: hoverWorldPoint)
+        needsDisplay = true
+    }
+
+    /// The document, plus whatever definitions a part being placed brings with it.
+    private func placementDocument(for part: SavedPart?) -> CircuitDocument {
+        part?.installingDefinitions(in: document) ?? document
+    }
+
     public func beginInteractiveBreadboardPlacement(kind: BreadboardKind) {
         cancelWiring()
         multimeterProbes.placementMode = .none
@@ -640,8 +654,8 @@ public final class CircuitCanvasNSView: NSView {
         guard let placement = interactivePlacement else { return }
         let payload: DropPayload
         switch placement {
-        case .component(let typeID, let rotation):
-            payload = .component(typeID: typeID, rotation: rotation)
+        case .component(let typeID, let rotation, let part):
+            payload = .component(typeID: typeID, rotation: rotation, part: part)
         case .breadboard(let kind):
             payload = .breadboard(kind: kind)
         }
@@ -1208,15 +1222,16 @@ public final class CircuitCanvasNSView: NSView {
             ctx.translateBy(x: ghostOffset.x, y: ghostOffset.y)
         }
         switch payload {
-        case .component(let typeID, let rotation):
-            if let desc = document.descriptor(for: typeID) {
-                let ghost = ComponentInstance(
-                    typeID: typeID,
-                    label: desc.shortPrefix,
-                    position: gridPt,
-                    rotation: rotation,
-                    properties: desc.defaultPropertyMap
-                )
+        case .component(let typeID, let rotation, let part):
+            if let desc = placementDocument(for: part).descriptor(for: typeID) {
+                let ghost = part?.instance(label: desc.shortPrefix, position: gridPt, rotation: rotation)
+                    ?? ComponentInstance(
+                        typeID: typeID,
+                        label: desc.shortPrefix,
+                        position: gridPt,
+                        rotation: rotation,
+                        properties: desc.defaultPropertyMap
+                    )
                 let box = ComponentRenderer.componentWorldBounds(component: ghost, descriptor: desc).insetBy(dx: -6, dy: -6)
                 let boxPath = CGPath(roundedRect: box, cornerWidth: isSchematic ? 4 : 8, cornerHeight: isSchematic ? 4 : 8, transform: nil)
                 ctx.addPath(boxPath)
@@ -2044,10 +2059,11 @@ public final class CircuitCanvasNSView: NSView {
                     }
                 }
             }
-        } else if case .component(let typeID, let rotation) = activeDropPayload,
+        } else if case .component(let typeID, let rotation, let part) = activeDropPayload,
                   let gridPt = activeDropGridPoint,
-                  let desc = document.descriptor(for: typeID) {
-            let ghost = ComponentInstance(typeID: typeID, label: "", position: gridPt, rotation: rotation)
+                  let desc = placementDocument(for: part).descriptor(for: typeID) {
+            let ghost = part?.instance(label: "", position: gridPt, rotation: rotation)
+                ?? ComponentInstance(typeID: typeID, label: "", position: gridPt, rotation: rotation)
             for pin in desc.pins {
                 pinWorldPoints.append(ghost.worldPosition(for: pin))
             }
@@ -3481,21 +3497,23 @@ public final class CircuitCanvasNSView: NSView {
                 return
             }
             switch placement {
-            case .component(let typeID, let rotation):
-                let centeredWorld = centeredDropWorldPoint(for: .component(typeID: typeID, rotation: rotation), cursorWorldPoint: wp)
+            case .component(let typeID, let rotation, let part):
+                let centeredWorld = centeredDropWorldPoint(for: .component(typeID: typeID, rotation: rotation, part: part), cursorWorldPoint: wp)
                 let centeredGrid = snappedGridPoint(for: centeredWorld)
                 guard let resolvedGrid = resolveBreadboardConstrainedPosition(
                     typeID: typeID,
                     position: centeredGrid,
                     rotation: rotation,
-                    in: document
+                    in: placementDocument(for: part)
                 ) else {
                     showFreeFormDisabledFeedback()
                     return
                 }
                 cancelInteractivePlacement()
                 triggerHaptic()
-                if let onPlace = callbacks.onPlaceComponent {
+                if let part {
+                    callbacks.onPlacePart?(part, resolvedGrid, rotation)
+                } else if let onPlace = callbacks.onPlaceComponent {
                     onPlace(typeID, resolvedGrid, rotation)
                 } else {
                     callbacks.onDropComponent(typeID, resolvedGrid)
@@ -4416,9 +4434,9 @@ public final class CircuitCanvasNSView: NSView {
                     flipSelectedComponents(horizontal: false)
                     return
                 case "r":
-                    if case .component(let typeID, let rotation) = interactivePlacement {
+                    if case .component(let typeID, let rotation, let part) = interactivePlacement {
                         let next = event.modifierFlags.contains(.shift) ? rotation.nextCounterClockwise : rotation.nextClockwise
-                        interactivePlacement = .component(typeID: typeID, rotation: next)
+                        interactivePlacement = .component(typeID: typeID, rotation: next, part: part)
                         updatePlacementPreview(at: hoverWorldPoint)
                         triggerHaptic()
                         needsDisplay = true
@@ -4462,8 +4480,8 @@ public final class CircuitCanvasNSView: NSView {
     private func centeredDropWorldPoint(for payload: DropPayload, cursorWorldPoint worldPt: CGPoint) -> CGPoint {
         let pitch = CGFloat(CircuitMetrics.gridPitch)
         switch payload {
-        case .component(let typeID, let rotation):
-            guard let desc = document.descriptor(for: typeID) else { return worldPt }
+        case .component(let typeID, let rotation, let part):
+            guard let desc = placementDocument(for: part).descriptor(for: typeID) else { return worldPt }
             let localCenter = CGPoint(
                 x: CGFloat(desc.bodySize.width) * pitch / 2.0,
                 y: CGFloat(desc.bodySize.height) * pitch / 2.0
@@ -4535,18 +4553,22 @@ public final class CircuitCanvasNSView: NSView {
         let centeredWorld = centeredDropWorldPoint(for: payload, cursorWorldPoint: wp)
         let gp = snappedGridPoint(for: centeredWorld)
         switch payload {
-        case .component(let typeID, let rotation):
+        case .component(let typeID, let rotation, let part):
             guard let resolvedGrid = resolveBreadboardConstrainedPosition(
                 typeID: typeID,
                 position: gp,
                 rotation: rotation,
-                in: document
+                in: placementDocument(for: part)
             ) else {
                 showFreeFormDisabledFeedback()
                 return false
             }
             triggerHaptic()
-            callbacks.onDropComponent(typeID, resolvedGrid)
+            if let part {
+                callbacks.onPlacePart?(part, resolvedGrid, rotation)
+            } else {
+                callbacks.onDropComponent(typeID, resolvedGrid)
+            }
             return true
         case .breadboard(let kind):
             triggerHaptic()
@@ -4557,6 +4579,9 @@ public final class CircuitCanvasNSView: NSView {
 
     private func parseDropPayload(_ sender: NSDraggingInfo) -> DropPayload? {
         guard let raw = sender.draggingPasteboard.string(forType: .string) else { return nil }
+        if let part = SavedPart(dragPayload: raw) {
+            return .component(typeID: part.typeID, rotation: part.template.rotation, part: part)
+        }
         if raw.hasPrefix("component:") {
             return .component(typeID: String(raw.dropFirst("component:".count)), rotation: .deg0)
         } else if raw.hasPrefix("breadboard:") {
@@ -5627,6 +5652,9 @@ public final class CircuitCanvasNSView: NSView {
             menu.addItem(withTitle: "Flip Horizontal (X)", action: #selector(ctxFlipHorizontal), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Flip Vertical (Y)", action: #selector(ctxFlipVertical), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Duplicate", action: #selector(ctxDuplicate), keyEquivalent: "").target = self
+            if selection.componentIDs.count == 1, callbacks.onSaveComponent != nil {
+                menu.addItem(withTitle: "Save Part", action: #selector(ctxSavePart), keyEquivalent: "").target = self
+            }
             if document.components.contains(where: { selection.componentIDs.contains($0.id) && $0.labelOffset != nil }) {
                 menu.addItem(withTitle: "Reset Label Position", action: #selector(ctxResetLabelPosition), keyEquivalent: "").target = self
             }
@@ -5692,6 +5720,10 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onEditNetLabel?(id)
     }
     @objc private func ctxDuplicate() { duplicateSelection() }
+    @objc private func ctxSavePart() {
+        guard let id = selection.componentIDs.first else { return }
+        callbacks.onSaveComponent?(id)
+    }
     @objc private func ctxDelete() { deleteSelection() }
     @objc private func ctxResetLabelPosition() { resetLabelOffsets(componentIDs: selection.componentIDs) }
     @objc private func ctxEditLabel() {

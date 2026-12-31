@@ -29,7 +29,7 @@ private extension LibraryItem {
 /// One table row of the library.
 private enum RowItem {
     case spacer(CGFloat)
-    case sectionHeader(id: String, title: String, count: Int, expanded: Bool, divided: Bool)
+    case sectionHeader(id: String, title: String, count: Int, expanded: Bool)
     case item(LibraryItem)
     case customBoardButton
     case note(String)
@@ -48,8 +48,8 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     private let headerIcon = UI.image("cpu", size: 13, color: .labelColor)
     private let table = LibraryTableView()
     private var rows: [RowItem] = []
-    private var templatesButton: ActionButton!
-    private var collapsed: Set<String> = []
+    /// Sections the user has opened; every group starts closed.
+    private var openSections: Set<String> = []
     private var builtKey = ""
 
     private let categories: [ComponentCategory] = [.power, .passives, .diodesLEDs, .switches, .semiconductors, .boards, .outputs]
@@ -67,17 +67,9 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         let title = UI.label("Components", size: StudioMetrics.panelTitleSize, weight: .semibold)
         let header = UI.stack([headerIcon, title, UI.spacer(), countLabel], spacing: StudioMetrics.spaceMD)
 
-        templatesButton = ActionButton("Starter Templates…", symbol: "sparkles.rectangle.stack.fill") { [weak viewModel] in
-            viewModel?.showTemplatesSheet = true
-        }
-        templatesButton.controlSize = .regular
-
         let top = UI.column([header, search], spacing: StudioMetrics.spaceMD,
                             insets: NSEdgeInsets(top: StudioMetrics.panelVertical, left: StudioMetrics.panelHorizontal,
                                                  bottom: StudioMetrics.panelVertical, right: StudioMetrics.panelHorizontal))
-        let footer = UI.column([templatesButton],
-                               insets: NSEdgeInsets(top: StudioMetrics.spaceMD, left: StudioMetrics.panelHorizontal,
-                                                    bottom: StudioMetrics.panelVertical, right: StudioMetrics.panelHorizontal))
         let column = NSTableColumn(identifier: .init("library"))
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
@@ -101,7 +93,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
 
-        UI.pin(ScrollEdgeBarsView(scroll: scroll, top: top, bottom: footer), to: self)
+        UI.pin(ScrollEdgeBarsView(scroll: scroll, top: top), to: self)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -122,7 +114,6 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
 
     func update() {
         let custom = viewModel.document.localDescriptors
-        templatesButton.bezelColor = StudioTheme.accent
         countLabel.stringValue = "\(ComponentCatalog.shared.allDescriptors.count + custom.count)"
 
         let key = contentKey(custom: custom)
@@ -135,7 +126,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     private func contentKey(custom: [ComponentDescriptor]) -> String {
         [
             query,
-            collapsed.sorted().joined(separator: ","),
+            openSections.sorted().joined(separator: ","),
             StudioTheme.accent.description,
             viewModel.favoriteComponentIDs.joined(separator: ","),
             viewModel.recentComponentIDs.joined(separator: ","),
@@ -177,7 +168,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
             $0 != .custom && matches([$0.displayName, $0.shortName, "breadboard", "protoboard"])
         }
         section("breadboards", "Breadboards", boards.map { .breadboard($0) }, into: &rows)
-        if !boards.isEmpty, !query.isEmpty || !collapsed.contains("breadboards") {
+        if !boards.isEmpty, !query.isEmpty || openSections.contains("breadboards") {
             rows.append(.customBoardButton)
         }
 
@@ -212,8 +203,8 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     ) {
         guard !items.isEmpty || emptyNote != nil else { return }
         // Searching always shows the matches.
-        let expanded = !query.isEmpty || !collapsed.contains(id)
-        rows.append(.sectionHeader(id: id, title: title, count: items.count, expanded: expanded, divided: !rows.isEmpty))
+        let expanded = !query.isEmpty || openSections.contains(id)
+        rows.append(.sectionHeader(id: id, title: title, count: items.count, expanded: expanded))
         guard expanded else { return }
         if items.isEmpty, let emptyNote {
             rows.append(.note(emptyNote))
@@ -227,7 +218,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         update()
         // Searching shows every match, so there is nothing to toggle on screen.
         let searching = !query.isEmpty
-        if collapsed.remove(id) == nil { collapsed.insert(id) }
+        if openSections.remove(id) == nil { openSections.insert(id) }
         let custom = viewModel.document.localDescriptors
         builtKey = contentKey(custom: custom)
         let updated = makeRows(custom: custom)
@@ -242,7 +233,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         table.endUpdates()
 
         if let cell = table.view(atColumn: 0, row: new.header, makeIfNecessary: false) as? LibraryCell<SectionHeaderView>,
-           case .sectionHeader(_, let title, let count, let expanded, _) = updated[new.header] {
+           case .sectionHeader(_, let title, let count, let expanded) = updated[new.header] {
             cell.content.setExpanded(expanded, title: title, count: count)
         }
     }
@@ -250,7 +241,7 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     /// A section's header row and the rows belonging to it.
     private static func body(of id: String, in rows: [RowItem]) -> (header: Int, rows: Range<Int>)? {
         guard let header = rows.firstIndex(where: {
-            if case .sectionHeader(let found, _, _, _, _) = $0 { found == id } else { false }
+            if case .sectionHeader(let found, _, _, _) = $0 { found == id } else { false }
         }) else { return nil }
         let end = rows[(header + 1)...].firstIndex {
             switch $0 {
@@ -275,8 +266,8 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         switch rows[row] {
         case .spacer(let space):
             return space
-        case .sectionHeader(_, _, _, _, let divided):
-            height = SectionHeaderView.height(divided: divided)
+        case .sectionHeader:
+            height = SectionHeaderView.height
         case .item:
             height = LibraryRowView.height
         case .customBoardButton:
@@ -291,9 +282,9 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         switch rows[row] {
         case .spacer:
             return nil
-        case .sectionHeader(let id, let title, let count, let expanded, let divided):
+        case .sectionHeader(let id, let title, let count, let expanded):
             let cell = reusedCell("header") { LibraryCell(content: SectionHeaderView()) }
-            cell.content.configure(title: title, count: count, expanded: expanded, divided: divided) { [weak self] in
+            cell.content.configure(title: title, count: count, expanded: expanded) { [weak self] in
                 self?.toggleSection(id)
             }
             return cell
@@ -483,11 +474,9 @@ class HoverRowView: FlippedView {
 }
 
 private final class SectionHeaderView: HoverRowView {
-    private let divider = UI.divider()
     private let chevron = NSImageView()
     private let titleLabel = SectionHeaderView.makeTitle()
     private let countLabel = SectionHeaderView.makeCount()
-    private var isDivided = false
 
     private static let expandedChevron = StudioTheme.symbol("chevron.down", size: 8, weight: .bold)
     private static let collapsedChevron = StudioTheme.symbol("chevron.right", size: 8, weight: .bold)
@@ -502,26 +491,21 @@ private final class SectionHeaderView: HoverRowView {
 
     private static let lineHeight = max(makeTitle().intrinsicContentSize.height, makeCount().intrinsicContentSize.height)
 
-    /// 4pt above the text (or 7 + hairline + 7 when divided) and 5pt below.
-    static func height(divided: Bool) -> CGFloat {
-        (divided ? 15 : 4) + lineHeight + 5
-    }
+    static let height = lineHeight + 14
 
     init() {
         super.init(frame: .zero)
         chevron.contentTintColor = .secondaryLabelColor
-        for view in [divider, chevron, titleLabel, countLabel] as [NSView] {
+        for view in [chevron, titleLabel, countLabel] as [NSView] {
             addSubview(view)
         }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func configure(title: String, count: Int, expanded: Bool, divided: Bool, toggle: @escaping () -> Void) {
+    func configure(title: String, count: Int, expanded: Bool, toggle: @escaping () -> Void) {
         onClick = toggle
         isHovered = false
-        isDivided = divided
-        divider.isHidden = !divided
         titleLabel.stringValue = title
         countLabel.stringValue = "\(count)"
         setExpanded(expanded, title: title, count: count)
@@ -540,9 +524,8 @@ private final class SectionHeaderView: HoverRowView {
 
     override func layout() {
         super.layout()
-        let y: CGFloat = isDivided ? 15 : 4
         let line = Self.lineHeight
-        divider.frame = divider.frame(forAlignmentRect: NSRect(x: 4, y: 7, width: max(0, bounds.width - 10), height: 1))
+        let y = ((bounds.height - line) / 2).rounded()
         let chevronHeight = chevron.intrinsicContentSize.height
         chevron.frame = chevron.frame(forAlignmentRect: NSRect(x: 4, y: y + ((line - chevronHeight) / 2).rounded(), width: 10, height: chevronHeight))
         let countSize = countLabel.intrinsicContentSize
@@ -554,7 +537,7 @@ private final class SectionHeaderView: HoverRowView {
 }
 
 /// The schematic symbol tile, redrawn when the appearance flips.
-private final class SchematicThumbnailView: NSImageView {
+final class SchematicThumbnailImageView: NSImageView {
     var subject: SchematicThumbnailRenderer.Subject? {
         didSet { refresh() }
     }
@@ -588,15 +571,14 @@ private final class SchematicThumbnailView: NSImageView {
 /// draws its own to-scale preview.
 private final class LibraryRowView: HoverRowView, NSDraggingSource {
     /// The thumbnail plus 4pt above and below.
-    static let height = SchematicThumbnailRenderer.size.height + 8
+    static let height = SchematicThumbnailRenderer.displaySize.height + 8
 
     private var item: LibraryItem?
     private weak var viewModel: StudioViewModel?
     private var onFavoritesChanged: (() -> Void)?
-    private let thumbnail = SchematicThumbnailView()
+    private let thumbnail = SchematicThumbnailImageView()
     private let titleLabel = UI.label("", size: 12, weight: .bold)
     private let subtitleLabel = UI.label("", size: 10.5, color: .secondaryLabelColor)
-    private let plus = UI.image("plus.circle.fill", size: 12)
     private let star = ActionButton("", symbol: nil) {}
     private var isFavorite = false
     private var downPoint: NSPoint?
@@ -604,20 +586,17 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
 
     override var isHovered: Bool {
         didSet {
-            plus.alphaValue = isHovered ? 1 : 0
             updateStarAppearance()
         }
     }
 
     init() {
         super.init(frame: .zero)
-        plus.contentTintColor = .secondaryLabelColor
-        plus.alphaValue = 0
         star.isBordered = false
         star.imagePosition = .imageOnly
         star.setButtonType(.momentaryChange)
         star.handler = { [weak self] in self?.toggleFavorite() }
-        for view in [thumbnail, titleLabel, subtitleLabel, star, plus] as [NSView] {
+        for view in [thumbnail, titleLabel, subtitleLabel, star] as [NSView] {
             addSubview(view)
         }
         onClick = { [weak self] in self?.place() }
@@ -655,7 +634,7 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
             isFavorite = false
             star.isHidden = true
         }
-        // Also resets the plus and the star.
+        // Also resets the star.
         isHovered = false
 
         toolTip = "\(help)\nClick or drag onto the canvas."
@@ -670,18 +649,14 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
 
     override func layout() {
         super.layout()
-        let size = SchematicThumbnailRenderer.size
+        let size = SchematicThumbnailRenderer.displaySize
         thumbnail.frame = NSRect(x: 4, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
 
         var trailing = bounds.width - 6
-        let plusSize = plus.intrinsicContentSize
-        trailing -= plusSize.width
-        plus.frame = plus.frame(forAlignmentRect: NSRect(x: trailing, y: ((bounds.height - plusSize.height) / 2).rounded(), width: plusSize.width, height: plusSize.height))
-        trailing -= 6
         if !star.isHidden {
             trailing -= 18
             star.frame = star.frame(forAlignmentRect: NSRect(x: trailing, y: ((bounds.height - 18) / 2).rounded(), width: 18, height: 18))
-            trailing -= 6
+            trailing -= 4
         }
 
         let x = 4 + size.width + 6

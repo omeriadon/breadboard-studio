@@ -62,6 +62,15 @@ final class ScrollEdgeBarsTests: XCTestCase {
 
         // At rest, scroll position must sit at -contentInsets.top so the first row starts below the top bar.
         XCTAssertEqual(scroll.contentView.bounds.minY, -scroll.contentInsets.top, accuracy: 1)
+
+        // The fade starts at the sidebar's top edge and is over at the pinned controls' lower edge.
+        guard let fade = scroll.layer?.mask as? CAGradientLayer, let stops = fade.locations else {
+            return XCTFail("no fade")
+        }
+        XCTAssertEqual(stops.first?.doubleValue, 0)
+        let topBarEdge = topBar.convert(topBar.bounds, to: sidebar)
+        let fromTop = sidebar.bounds.maxY - topBarEdge.minY
+        XCTAssertEqual(stops[2].doubleValue * 500, Double(sidebar.isFlipped ? topBarEdge.maxY : fromTop), accuracy: 1)
     }
 
     func testDynamicBarVisibilityUpdatesSafeAreaInsets() {
