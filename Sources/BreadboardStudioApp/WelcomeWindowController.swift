@@ -74,7 +74,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
         let icon = WelcomeIconView(image: NSApp.applicationIconImage, outset: Self.glowOutset)
         let title = UI.label("Breadboard Studio", size: 28, weight: .bold)
-        let version = UI.label("Version 1.0", size: 12.5, color: .secondaryLabelColor)
+        let version = UI.label("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development")", size: 12.5, color: .secondaryLabelColor)
         for label in [title, version] {
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }

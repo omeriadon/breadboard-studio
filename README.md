@@ -27,7 +27,7 @@
 
 ## Quick start
 
-Building needs Xcode 27.3 or later (Swift 6.4).
+Building needs Xcode 27.3 or later (Swift 6.4). The version is set in `Version.xcconfig`; the build number is the git commit count, so app builds need a full (not shallow) clone.
 
 ```sh
 git clone https://github.com/omeriadon/breadboard-studio.git

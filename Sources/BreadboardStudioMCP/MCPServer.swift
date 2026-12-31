@@ -9,6 +9,8 @@ struct BridgeFailure: LocalizedError {
 /// MCP over JSON-RPC 2.0: one message in, at most one message out.
 struct MCPServer: Sendable {
     static let protocolVersion = "2024-11-05"
+    /// The MCP binary sits in the app's Contents/MacOS, so the main bundle is the app.
+    static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
 
     /// Runs a method in the app and returns its result.
     var bridge: @Sendable (_ method: String, _ params: JSONValue) async throws -> JSONValue = MCPServer.callApp
@@ -31,7 +33,7 @@ struct MCPServer: Sendable {
             return Self.success(id, [
                 "protocolVersion": .string(Self.protocolVersion),
                 "capabilities": ["tools": [:]],
-                "serverInfo": ["name": "breadboard-studio", "version": "1.0.0"]
+                "serverInfo": ["name": "breadboard-studio", "version": .string(Self.appVersion)]
             ])
         case "ping":
             return Self.success(id, [:])

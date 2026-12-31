@@ -11,6 +11,10 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode 27.3 rc.app/Contents/
 ACTOOL="$DEVELOPER_DIR/usr/bin/actool"
 SDK_VER="$(xcrun --sdk macosx --show-sdk-version)"
 
+# Read before building, so a checkout without full history fails at once.
+VERSION="$(scripts/version.sh marketing)"
+BUILD_NUMBER="$(scripts/version.sh build)"
+
 # SwiftPM stamps the deployment target as the SDK version too, which makes macOS run
 # the binary in compatibility mode (no Liquid Glass). Restamp it; do this before signing.
 stamp_sdk() {
@@ -21,6 +25,12 @@ stamp_sdk() {
 add_sdk_keys() {
     plutil -replace DTSDKName -string "macosx$SDK_VER" "$1"
     plutil -replace DTPlatformVersion -string "$SDK_VER" "$1"
+}
+
+# Usage: add_version_keys <Info.plist>
+add_version_keys() {
+    plutil -replace CFBundleShortVersionString -string "$VERSION" "$1"
+    plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$1"
 }
 
 # Absolute: actool may resolve relative paths against another process's directory.
@@ -95,8 +105,6 @@ cat > "$PLIST" <<'PLIST'
     <key>CFBundleDisplayName</key><string>Breadboard Studio</string>
     <key>CFBundleExecutable</key><string>BreadboardStudio</string>
     <key>CFBundleIdentifier</key><string>com.breadboardstudio.app</string>
-    <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -144,6 +152,7 @@ for key in CFBundleIconName CFBundleIconFile; do
         /usr/libexec/PlistBuddy -c "Add :$key string BreadboardStudio" "$PLIST"
 done
 add_sdk_keys "$PLIST"
+add_version_keys "$PLIST"
 plutil -lint "$PLIST"
 
 # Apple signing if possible: see scripts/find-mac-signing.py. To create or renew the profile,
@@ -174,8 +183,6 @@ make_appex() {
     <key>CFBundleDisplayName</key><string>$4</string>
     <key>CFBundleExecutable</key><string>$name</string>
     <key>CFBundleIdentifier</key><string>com.breadboardstudio.app.$5</string>
-    <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
@@ -195,6 +202,7 @@ make_appex() {
 </plist>
 APPEX
     add_sdk_keys "$appex/Contents/Info.plist"
+    add_version_keys "$appex/Contents/Info.plist"
     plutil -lint -s "$appex/Contents/Info.plist"
     codesign --force --sign "$IDENTITY" --entitlements "$ROOT/QuickLookExtension/QuickLook.entitlements" "$appex"
 }
@@ -225,4 +233,4 @@ done
 # The thumbnail agent caches its extension list; without a restart it keeps using the plain-text fallback.
 launchctl kickstart -k "gui/$(id -u)/com.apple.quicklook.ThumbnailsAgent" >/dev/null 2>&1 || true
 
-echo "Built $APP"
+echo "Built $APP ($VERSION, build $BUILD_NUMBER)"

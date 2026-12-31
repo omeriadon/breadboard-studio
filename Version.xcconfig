@@ -1,0 +1,3 @@
+// The app's marketing version, for Mac (scripts/bundle-app.sh) and iOS (Xcode).
+// The build number is the git commit count; see scripts/version.sh.
+MARKETING_VERSION = 0.0.1
