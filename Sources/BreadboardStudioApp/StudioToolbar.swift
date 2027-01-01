@@ -104,8 +104,11 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+        // The customise sheet shows one tile per entry, so each spacer is listed once.
+        var seen: Set<NSToolbarItem.Identifier> = []
+        let everything = toolbarDefaultItemIdentifiers(toolbar)
             + [.multimeter, .newTab, .save, .export, .updateBoard, .checkBoard]
+        return everything.filter { seen.insert($0).inserted }
     }
 
     func toolbar(
@@ -134,6 +137,9 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
                 action: #selector(pickViewMode)
             )
             group.label = "View"
+            // Collapsed, the customise sheet draws the group as an empty pop-up.
+            group.controlRepresentation = .expanded
+            group.selectedIndex = Self.viewSymbols.firstIndex { $0.mode == viewModel.viewMode } ?? 0
             for (subitem, entry) in zip(group.subitems, Self.viewSymbols) {
                 subitem.toolTip = "\(entry.mode.displayName) View"
             }
@@ -175,6 +181,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
                 action: #selector(undoOrRedo)
             )
             group.label = "Undo and Redo"
+            group.controlRepresentation = .expanded
             group.subitems.first?.toolTip = "Undo (⌘Z)"
             group.subitems.last?.toolTip = "Redo (⇧⌘Z)"
             group.subitems.forEach { $0.autovalidates = false }
@@ -189,6 +196,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
                 action: #selector(arrangeSelection)
             )
             group.label = "Arrange"
+            group.controlRepresentation = .expanded
             for (subitem, entry) in zip(group.subitems, Self.arrangeSymbols) {
                 subitem.toolTip = "\(entry.title) (\(entry.keys))"
                 subitem.autovalidates = false
