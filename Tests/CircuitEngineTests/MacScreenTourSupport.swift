@@ -1,6 +1,7 @@
 import AppKit
 import CircuitCanvas
 import CircuitCore
+import Darwin
 import Foundation
 import SwiftUI
 @testable import BreadboardStudioApp
@@ -512,14 +513,12 @@ enum WindowCamera {
     static func pictureNow(ofWindow number: Int) -> Shot? {
         let file = temporaryFile()
         defer { try? FileManager.default.removeItem(at: file) }
-        guard let process = start(["-o", "-l\(number)"], to: file) else { return nil }
+        guard let pid = start(["-o", "-l\(number)"], to: file) else { return nil }
         let end = Date().addingTimeInterval(timeLimit)
-        while process.isRunning, Date() < end {
+        while isRunning(pid), Date() < end {
             usleep(20_000)
         }
-        if process.isRunning {
-            process.terminate()
-        }
+        stop(pid)
         guard let image = loadImage(at: file), let data = png(image) else { return nil }
         return Shot(data: data, source: "menu window")
     }
@@ -530,17 +529,15 @@ enum WindowCamera {
         guard failures < failureLimit else { return nil }
         let file = temporaryFile()
         defer { try? FileManager.default.removeItem(at: file) }
-        guard let process = start(arguments, to: file) else {
+        guard let pid = start(arguments, to: file) else {
             failures += 1
             return nil
         }
         let end = Date().addingTimeInterval(timeLimit)
-        while process.isRunning, Date() < end {
+        while isRunning(pid), Date() < end {
             try? await Task.sleep(for: .milliseconds(20))
         }
-        if process.isRunning {
-            process.terminate()
-        }
+        stop(pid)
         guard let image = loadImage(at: file) else {
             failures += 1
             if failures == failureLimit {
@@ -552,18 +549,41 @@ enum WindowCamera {
         return image
     }
 
-    private static func start(_ arguments: [String], to file: URL) -> Process? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = ["-x", "-t", "png"] + arguments + [file.path]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-            return process
-        } catch {
-            return nil
+    // Spawned by hand: Foundation's `Process` stops the run loop it was started from when the
+    // child ends, and here that is the loop the whole test run is waiting in.
+    private static var reaped: Set<pid_t> = []
+
+    private static func start(_ arguments: [String], to file: URL) -> pid_t? {
+        let command = [tool, "-x", "-t", "png"] + arguments + [file.path]
+        var pointers: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) }
+        pointers.append(nil)
+        defer {
+            for pointer in pointers {
+                free(pointer)
+            }
         }
+        var pid = pid_t()
+        guard posix_spawn(&pid, tool, nil, nil, pointers, nil) == 0 else { return nil }
+        reaped.remove(pid)
+        return pid
+    }
+
+    private static func isRunning(_ pid: pid_t) -> Bool {
+        guard !reaped.contains(pid) else { return false }
+        var status: Int32 = 0
+        if waitpid(pid, &status, WNOHANG) == 0 {
+            return true
+        }
+        reaped.insert(pid)
+        return false
+    }
+
+    private static func stop(_ pid: pid_t) {
+        guard isRunning(pid) else { return }
+        kill(pid, SIGKILL)
+        var status: Int32 = 0
+        waitpid(pid, &status, 0)
+        reaped.insert(pid)
     }
 
     private static func temporaryFile() -> URL {
