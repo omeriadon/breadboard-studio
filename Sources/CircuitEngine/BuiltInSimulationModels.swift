@@ -377,13 +377,20 @@ struct OpAmpModel: ComponentSimulationModel {
         let ideal = gain * c.voltage("inPos", "inNeg")
         let previous = c.state["region"] ?? 0
         var region = previous
-        // Saturation is always left through the linear region to avoid rail-to-rail oscillation.
-        if previous == 0 {
+        let changes = c.state["regionChanges"] ?? 0
+        // Saturation is left through the linear region to avoid rail-to-rail oscillation. With positive
+        // feedback that never settles, so after a few tries the output goes straight to the rail asked for.
+        if changes >= 4 {
+            region = ideal > high + 1e-9 ? 1 : (ideal < low - 1e-9 ? -1 : 0)
+        } else if previous == 0 {
             if ideal > high + 1e-9 { region = 1 } else if ideal < low - 1e-9 { region = -1 }
         } else if (previous > 0 && ideal < high) || (previous < 0 && ideal > low) {
             region = 0
         }
-        if region != previous { c.requireIteration() }
+        if region != previous {
+            c.requireIteration()
+            c.state["regionChanges"] = changes + 1
+        }
         c.state["region"] = region
 
         // The output current comes from V+ when sourcing and returns into V- when sinking.
@@ -402,6 +409,7 @@ struct OpAmpModel: ComponentSimulationModel {
     }
 
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
+        c.state["regionChanges"] = 0
         let v = c.voltage("out")
         let i = -c.pinCurrent("out")
         return ComponentTelemetry(voltageDrop: v, current: i, power: abs(v * i), isActive: abs(v) > 0.05)
