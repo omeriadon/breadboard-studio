@@ -134,6 +134,22 @@ struct PotentiometerModel: ComponentSimulationModel {
     }
 }
 
+/// The trapezoidal rule answers a jump it cannot resolve by flipping a value's sign every step, without
+/// it ever dying away. Two flips in a row is that, and a backward Euler step settles it.
+private func isRinging(_ c: StampContext, _ key: String) -> Bool {
+    let now = c.state[key] ?? 0
+    let before = c.state["\(key)1"] ?? 0
+    let earlier = c.state["\(key)2"] ?? 0
+    return now * before < 0 && before * earlier < 0
+}
+
+/// Stores the newest value of `key`, keeping the two before it.
+private func record(_ c: inout StampContext, _ key: String, _ value: Double) {
+    c.state["\(key)2"] = c.state["\(key)1"] ?? 0
+    c.state["\(key)1"] = c.state[key] ?? 0
+    c.state[key] = value
+}
+
 struct CapacitorModel: ComponentSimulationModel {
     let modelID = "capacitor"
     private func pins(_ c: StampContext) -> (String, String) {
@@ -143,8 +159,9 @@ struct CapacitorModel: ComponentSimulationModel {
     func stamp(_ c: inout StampContext) {
         guard !c.isDC else { return }
         let (a, b) = pins(c)
-        let g = (c.isTrapezoidal ? 2 : 1) * c.double("capacitance", 1e-4) / c.dt
-        let history = g * (c.state["v"] ?? 0) + (c.isTrapezoidal ? c.state["i"] ?? 0 : 0)
+        let trapezoidal = c.isTrapezoidal && !isRinging(c, "i")
+        let g = (trapezoidal ? 2 : 1) * c.double("capacitance", 1e-4) / c.dt
+        let history = g * (c.state["v"] ?? 0) + (trapezoidal ? c.state["i"] ?? 0 : 0)
         c.conductance(a, b, g)
         c.current(from: b, to: a, history)
     }
@@ -152,7 +169,7 @@ struct CapacitorModel: ComponentSimulationModel {
         let (a, b) = pins(c)
         let t = twoTerminal(c, a, b)
         c.state["v"] = t.voltageDrop
-        c.state["i"] = t.current
+        record(&c, "i", t.current)
         return t
     }
 }
@@ -166,11 +183,12 @@ struct InductorModel: ComponentSimulationModel {
             c.conductance("a", "b", 1 / r)
             return
         }
-        let reactance = (c.isTrapezoidal ? 2 : 1) * c.double("inductance", 0.01) / c.dt
+        let trapezoidal = c.isTrapezoidal && !isRinging(c, "v")
+        let reactance = (trapezoidal ? 2 : 1) * c.double("inductance", 0.01) / c.dt
         let g = 1 / (r + reactance)
         let previous = c.state["i"] ?? 0
         var history = reactance * previous
-        if c.isTrapezoidal {
+        if trapezoidal {
             history += (c.state["v"] ?? 0) - r * previous
         }
         c.conductance("a", "b", g)
@@ -179,7 +197,7 @@ struct InductorModel: ComponentSimulationModel {
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
         let t = twoTerminal(c, "a", "b")
         c.state["i"] = t.current
-        c.state["v"] = t.voltageDrop
+        record(&c, "v", t.voltageDrop)
         return t
     }
 }
