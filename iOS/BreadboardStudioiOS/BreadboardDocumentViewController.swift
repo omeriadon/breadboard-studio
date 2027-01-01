@@ -532,6 +532,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             primaryAction: nil
         )
         item.primaryAction = UIAction(title: "Join a Circuit") { [weak self, weak item] _ in
+            NSLog("BBDEBUG join action fired self=\(String(describing: self))")
             self?.presentJoinNetwork(from: item)
         }
         item.accessibilityLabel = "Join a Circuit"
@@ -579,7 +580,16 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         } else {
             host.modalPresentationStyle = .formSheet
         }
-        presenter.present(host, animated: true)
+        var chain: [String] = []
+        var walk: UIViewController? = view.window?.rootViewController
+        while let next = walk {
+            chain.append("\(type(of: next)) children=\(next.children.map { String(describing: type(of: $0)) })")
+            walk = next.presentedViewController
+        }
+        NSLog("BBDEBUG window=\(view.window != nil) presenter=\(type(of: presenter)) presenterWindow=\(presenter.view.window != nil) own=\(String(describing: presentedViewController)) chain=\(chain)")
+        presenter.present(host, animated: true) {
+            NSLog("BBDEBUG presented host window=\(host.view.window != nil) frame=\(host.view.frame)")
+        }
     }
 
     /// The host's circuit opens as a file of its own, so it stays after the session ends.
