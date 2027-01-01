@@ -1846,8 +1846,10 @@ public enum ComponentRenderer {
             ctx.stroke(body)
             for col in 0..<4 {
                 let px = CGFloat(col) * pitch
+                // The first pin sits left of the box, so its lead turns in to meet the edge.
+                let entry = min(max(px, body.minX + 6), body.maxX - 6)
                 ctx.move(to: CGPoint(x: px, y: rect.height))
-                ctx.addLine(to: CGPoint(x: px, y: body.maxY))
+                ctx.addLine(to: CGPoint(x: entry, y: body.maxY))
             }
             ctx.strokePath()
             // Lit fills are saturated or white-hot, so dark ink keeps the lettering legible.
@@ -2686,13 +2688,15 @@ public enum ComponentRenderer {
         let cx = rect.midX - pitch * 0.5
         let cy = pitch * 1.35
 
-        // Legs to pins (0,3), (1,3), (2,3), (3,3)
+        // Legs to pins (0,3), (1,3), (2,3), (3,3). The outer pins sit wider than the dome, so their legs bend in.
         ctx.setStrokeColor(theme.pinMetal)
         ctx.setLineWidth(2.2)
         for col in 0..<4 {
             let px = CGFloat(col) * pitch
+            let entry = min(max(px, cx - 16), cx + 16)
             ctx.move(to: CGPoint(x: px, y: rect.height))
-            ctx.addLine(to: CGPoint(x: px, y: cy + 12))
+            ctx.addLine(to: CGPoint(x: px, y: cy + 24))
+            ctx.addLine(to: CGPoint(x: entry, y: cy + 14))
         }
         ctx.strokePath()
 
