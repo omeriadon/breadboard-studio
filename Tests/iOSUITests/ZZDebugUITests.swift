@@ -14,24 +14,50 @@ final class ZZDebugUITests: QAAppTestCase {
         print("BBSHOT \(name) \(small.jpegData(compressionQuality: 0.6)!.base64EncodedString())")
     }
 
-    func testDebugJoin() {
-        require("New Circuit")
-        Thread.sleep(forTimeInterval: 10)
-        dump("launch")
-        print("BBTREE \(app.debugDescription)")
-        app.buttons.matching(NSPredicate(format: "label == %@", "Join a Circuit")).firstMatch.tap()
-        Thread.sleep(forTimeInterval: 8)
-        dump("after-join")
-        print("BBTREE2 \(app.debugDescription)")
+    private func buttons() {
+        for element in app.buttons.allElementsBoundByIndex.prefix(40) where element.exists {
+            print("BBBUTTON \(element.label) \(element.frame) hittable=\(element.isHittable)")
+        }
     }
 
-    func testDebugNewCircuit() {
+    func testDebugJoin() {
         require("New Circuit")
-        tap("New Circuit")
-        Thread.sleep(forTimeInterval: 2)
-        dump("new-2s")
+        Thread.sleep(forTimeInterval: 25)
+        dump("launch")
+        buttons()
+        let more = app.buttons.matching(NSPredicate(format: "label IN %@", ["More", "Overflow"])).firstMatch
+        let visible = app.buttons.matching(NSPredicate(format: "label == %@", "Join a Circuit"))
+            .allElementsBoundByIndex.last(where: { $0.isHittable })
+        if let visible, visible.frame.minY > 200 {
+            visible.tap()
+        } else if more.exists {
+            more.tap()
+            Thread.sleep(forTimeInterval: 5)
+            dump("more")
+            buttons()
+            button("Join a Circuit").tap()
+        }
         Thread.sleep(forTimeInterval: 10)
-        dump("new-12s")
-        print("BBTREE3 \(app.debugDescription)")
+        dump("after-join")
+        buttons()
+    }
+
+    func testDebugAudit() throws {
+        require("New Circuit")
+        Thread.sleep(forTimeInterval: 20)
+        try app.performAccessibilityAudit(for: .contrast) { issue in
+            print("BBAUDIT \(issue.compactDescription) | \(issue.detailedDescription) | \(issue.element?.label ?? "-") \(issue.element?.frame ?? .zero)")
+            return true
+        }
+    }
+
+    func testDebugEditor() {
+        require("New Circuit")
+        Thread.sleep(forTimeInterval: 20)
+        tap("New Circuit")
+        _ = button("Zoom to Fit").waitForExistence(timeout: 90)
+        Thread.sleep(forTimeInterval: 5)
+        dump("editor")
+        buttons()
     }
 }

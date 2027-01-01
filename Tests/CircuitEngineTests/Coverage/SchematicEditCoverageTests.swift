@@ -100,6 +100,7 @@ struct SchematicEditCoverageTests {
             let merged = sheet.merging(view).document
 
             #expect(merged.component(id: part.id) == nil, "\(part.label)")
+            #expect(danglingWires(merged) == [], "deleting \(part.label)")
             #expect(
                 connections(merged, without: part.id) == connections(document, without: part.id),
                 "deleting \(part.label)"
@@ -117,9 +118,7 @@ struct SchematicEditCoverageTests {
         view.removeComponents(ids: [part.id])
         let merged = sheet.merging(view).document
 
-        withKnownIssue("BUG: the stored document keeps wires that point at the deleted part") {
-            #expect(danglingWires(merged).isEmpty)
-        }
+        #expect(danglingWires(merged) == [])
     }
 
     @Test("Swapping one part for another in a single edit removes the old one and adds the new")
@@ -135,6 +134,7 @@ struct SchematicEditCoverageTests {
 
         #expect(merged.component(id: old.id) == nil)
         #expect(merged.component(id: new.id) != nil)
+        #expect(danglingWires(merged) == [])
     }
 
     @Test("Recoloring a wire on the schematic reaches the stored wire")

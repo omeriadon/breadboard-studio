@@ -58,6 +58,7 @@ extension SchematicSheet {
         result.schematicRoutes = stored.schematicRoutes
 
         let partsMoved = mergeComponents(edited, stored: stored, into: &result)
+        removeWires(toPartsMissingFrom: &result)
         mergeNotes(edited, into: &result)
         let restored = mergeNames(edited, into: &result)
         mergeWireDetails(edited, partsMoved: partsMoved, into: &result)
@@ -125,6 +126,18 @@ extension SchematicSheet {
             return component
         }
         return moved || result.components.count != stored.components.count
+    }
+
+    /// A deleted part takes the stored wires on its pins with it. Connections that ran through
+    /// it are made again between the remaining pins.
+    private func removeWires(toPartsMissingFrom document: inout CircuitDocument) {
+        let parts = Set(document.components.map(\.id))
+        document.wires.removeAll { wire in
+            [wire.start, wire.end].contains { endpoint in
+                endpoint.componentID.map { !parts.contains($0) } ?? false
+            }
+        }
+        document.pruneWireBuses()
     }
 
     /// Empty room under everything on the board.

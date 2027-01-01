@@ -80,6 +80,9 @@ final class CanvasPaneView: FlippedView {
 
     var onMinimise: (() -> Void)?
 
+    /// The split view's top bar; `nil` for the main pane.
+    private(set) var paneHeader: PaneHeaderView?
+
     private let modePicker = GlassSegmentedControl(
         CanvasViewMode.allCases.map { .init($0.displayName, symbol: $0.symbolName, toolTip: $0.explanation) },
         controlSize: .small, fillsEqually: false
@@ -114,6 +117,7 @@ final class CanvasPaneView: FlippedView {
             paneHeader.onClose = { [weak self] in self?.onClose?() }
             let glass = StudioTheme.glass(paneHeader)
             header = glass
+            self.paneHeader = paneHeader
             addSubview(glass)
         }
         bar.isHidden = true

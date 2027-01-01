@@ -192,9 +192,7 @@ struct QAMCPProtocolTests {
 
     @Test(arguments: ["export_gerber", "undo", "run_analysis", "get_pcb_state"])
     func agentCanReachTheWholeApp(name: String) {
-        withKnownIssue("GAP: there is no MCP tool for \(name)") {
-            #expect(MCPTool.all.contains { $0.name == name })
-        }
+        #expect(MCPTool.all.contains { $0.name == name })
     }
 }
 
@@ -231,6 +229,38 @@ struct QAMCPWorkflowTests {
         _ = try await session.succeed("set_simulate_mode", ["enabled": false])
         _ = try await session.succeed("set_simulate_mode", ["enabled": true])
         #expect(abs(try await session.voltageDrop("R2") - row.1) < 0.05)
+    }
+
+    @Test func undoStepsBackOneChangeAndSaysWhenThereIsNone() async throws {
+        let session = QAMCPSession()
+        #expect(try await session.fails("undo", [:]))
+        _ = try await session.add("resistor", x: 2, y: 2)
+        _ = try await session.succeed("undo")
+        #expect(session.viewModel.document.components.isEmpty)
+    }
+
+    @Test func dcAndTransientAnalysisReadTheDividerWithoutChangingIt() async throws {
+        let session = try await divider()
+        let before = session.viewModel.document
+        let direct = try await session.succeed("run_analysis", ["kind": "dc"])
+        #expect(direct["telemetry"] != nil)
+        let timed = try await session.succeed("run_analysis", ["kind": "transient", "probe": "R2", "duration": 0.01])
+        let last = try #require(timed["samples"]?.arrayValue?.last)
+        #expect(abs((last["voltage"]?.doubleValue ?? 0) - 6) < 0.05)
+        #expect(session.viewModel.document == before)
+    }
+
+    @Test(arguments: ["", "sweep"])
+    func anUnknownAnalysisIsRefused(kind: String) async throws {
+        let session = try await divider()
+        #expect(try await session.fails("run_analysis", ["kind": .string(kind)]))
+    }
+
+    @Test func gerbersNeedABoardAndThePCBCanBeRead() async throws {
+        let session = QAMCPSession()
+        #expect(try await session.fails("export_gerber", [:]))
+        let state = try await session.succeed("get_pcb_state")
+        #expect(state["boards"]?.arrayValue?.isEmpty == true)
     }
 
     @Test func rulesCheckIsCleanForAGoodCircuit() async throws {

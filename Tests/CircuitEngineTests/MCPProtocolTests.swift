@@ -27,7 +27,7 @@ import Testing
         #expect(tools.compactMap { $0["name"]?.stringValue } == [
             "get_circuit_state", "get_circuit_screenshot", "list_catalog", "add_breadboard", "add_component",
             "update_component", "remove_items", "connect_wire", "set_simulate_mode", "run_erc_lint",
-            "load_template", "import_spice"
+            "undo", "run_analysis", "get_pcb_state", "export_gerber", "load_template", "import_spice"
         ])
         #expect(tools.allSatisfy { $0["inputSchema"]?["type"] == "object" })
     }

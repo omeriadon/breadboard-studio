@@ -640,7 +640,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func undo() {
-        editedByUserDuringAIRequest = true
+        if !isApplyingBridgeEdit { editedByUserDuringAIRequest = true }
         commitUndoGroup()
         guard let previous = history.undo(current: document) else { return }
         document = previous

@@ -248,7 +248,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private var isStudioFrontmost: Bool {
-        guard NSApp.modalWindow == nil, let controller = windows.controller(for: NSApp.keyWindow) else { return false }
+        guard NSApp.modalWindow == nil,
+              let controller = windows.controller(for: NSApp.keyWindow)
+                ?? windows.owner(ofSplitWindow: NSApp.keyWindow) else { return false }
         return controller.window?.attachedSheet == nil
     }
 
