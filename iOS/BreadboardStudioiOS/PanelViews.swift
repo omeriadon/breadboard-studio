@@ -11,6 +11,7 @@ struct ComponentLibraryView: View {
     @State private var query = ""
     /// Groups start closed, as on the Mac.
     @State private var openSections: Set<String> = []
+    @FocusState private var isSearching: Bool
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -104,6 +105,12 @@ struct ComponentLibraryView: View {
 
     private var libraryHeader: some View {
         SearchField(prompt: "Search parts, MCUs…", query: $query)
+            .focused($isSearching)
+            .onChange(of: model.wantsComponentSearch, initial: true) { _, wanted in
+                guard wanted else { return }
+                isSearching = true
+                model.wantsComponentSearch = false
+            }
             .padding(.horizontal, 10)
             .padding(.bottom, 6)
     }

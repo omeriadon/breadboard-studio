@@ -45,6 +45,7 @@ struct AdaptiveWorkspaceView: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var handle = CanvasHandle()
     @State private var libraryTab = SidebarTab.components
     @State private var inspectorTab = SidebarTab.properties
@@ -74,25 +75,25 @@ struct AdaptiveWorkspaceView: View {
                 HStack(spacing: inset) {
                     if arrangement == .wide, chrome.showsLibrary {
                         sidebar(libraryTabs, selection: $libraryTab)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .transition(.move(edge: .leading))
                     }
                     centre(arrangement: arrangement, isSplit: isSplit)
                     if arrangement == .wide, chrome.showsInspector {
                         sidebar(SidebarTab.inspector, selection: $inspectorTab)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .transition(.move(edge: .trailing))
                     }
                     if arrangement == .short, chrome.showsPanel {
                         sidebar(panelTabs, selection: $panelTab) { chrome.showsPanel = false }
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .transition(.move(edge: .trailing))
                     }
                 }
                 .padding(.horizontal, inset)
                 .padding(.bottom, inset)
                 // A sheet at its smaller heights must not cover the controls.
                 .padding(.bottom, arrangement == .narrow && chrome.showsPanel ? sheetClearance(proxy) : 0)
-                .animation(.snappy(duration: 0.25), value: chrome.showsLibrary)
-                .animation(.snappy(duration: 0.25), value: chrome.showsInspector)
-                .animation(.snappy(duration: 0.25), value: chrome.showsPanel)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: chrome.showsLibrary)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: chrome.showsInspector)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: chrome.showsPanel)
             }
             .onChange(of: Arrangement(arrangement: arrangement, mode: mode), initial: true) { _, new in
                 adopt(new, fitsBoth: fitsBoth)
@@ -124,6 +125,28 @@ struct AdaptiveWorkspaceView: View {
                 Button("Redo") { model.redo() }
                     .keyboardShortcut("z", modifiers: [.command, .shift])
                     .disabled(!model.canRedo)
+                ForEach(Nudge.all) { nudge in
+                    Button(nudge.title) { model.nudgeSelection(dx: nudge.dx, dy: nudge.dy) }
+                        .keyboardShortcut(nudge.key, modifiers: nudge.modifiers)
+                }
+                .disabled(model.selection.isEmpty)
+                Button("Cancel Placement") { model.placement = nil }
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .disabled(model.placement == nil)
+                Button("3D Preview") { model.show(.board3D) }
+                    .keyboardShortcut("4", modifiers: [.command, .control])
+                Button("Find Component") {
+                    if chrome.arrangement == .wide {
+                        libraryTab = .components
+                        chrome.showsLibrary = true
+                    } else {
+                        panelTab = .components
+                        chrome.showsPanel = true
+                    }
+                    model.wantsComponentSearch = true
+                }
+                .keyboardShortcut("f", modifiers: [.command])
+                .disabled(!model.canEdit)
             }
             .opacity(0)
             .allowsHitTesting(false)
@@ -358,6 +381,34 @@ struct ViewContent: View {
             Board3DView(model: model)
         }
     }
+}
+
+/// One arrow key, alone or with Shift, and how far it moves the selection.
+private struct Nudge: Identifiable {
+    let id: Int
+    let title: String
+    let key: KeyEquivalent
+    let modifiers: EventModifiers
+    let dx: Int
+    let dy: Int
+
+    static let all: [Nudge] = {
+        let arrows: [(String, KeyEquivalent, Int, Int)] = [
+            ("Left", .leftArrow, -1, 0),
+            ("Right", .rightArrow, 1, 0),
+            ("Up", .upArrow, 0, -1),
+            ("Down", .downArrow, 0, 1),
+        ]
+        return arrows.enumerated().flatMap { index, arrow in
+            [
+                Nudge(id: index, title: "Move \(arrow.0)", key: arrow.1, modifiers: [], dx: arrow.2, dy: arrow.3),
+                Nudge(
+                    id: index + arrows.count, title: "Move \(arrow.0) Further", key: arrow.1, modifiers: .shift,
+                    dx: arrow.2 * 5, dy: arrow.3 * 5
+                ),
+            ]
+        }
+    }()
 }
 
 private struct ToolRail: View {

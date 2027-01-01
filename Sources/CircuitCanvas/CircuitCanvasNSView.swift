@@ -316,6 +316,9 @@ public final class CircuitCanvasNSView: NSView {
     private var hoverQuantity: ProbeQuantity?
     private var dragMode: DragMode = .none
     private var didRecordUndoForDrag = false
+    /// Where the current move has got to, so each new square and alignment is felt once.
+    private var feltMoveDelta = GridPoint.zero
+    private var feltAlignments: Set<PartAlignment.Line> = []
     private var isDragOverSidebar = false
     private var isSpaceHeld = false
 
@@ -575,6 +578,7 @@ public final class CircuitCanvasNSView: NSView {
         let anchor = anchorViewPoint ?? CGPoint(x: bounds.midX, y: bounds.midY)
         let worldBefore = viewToWorld(anchor)
         let newZoom = max(minZoom, min(maxZoom, zoom * factor))
+        if newZoom != zoom, newZoom == minZoom || newZoom == maxZoom { haptic(.limit) }
         zoom = newZoom
         panOffset = CGPoint(
             x: anchor.x - worldBefore.x * newZoom,
@@ -2011,7 +2015,7 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onDocumentChange(document, false)
         callbacks.onEndUndoGroup?()
         didRecordUndoForDrag = false
-        triggerHaptic()
+        haptic(.place)
         needsDisplay = true
     }
 
@@ -2066,7 +2070,6 @@ public final class CircuitCanvasNSView: NSView {
         callbacks.onDocumentChange(document, false)
         callbacks.onEndUndoGroup?()
         didRecordUndoForDrag = false
-        triggerHaptic()
         needsDisplay = true
     }
 
@@ -3546,7 +3549,7 @@ public final class CircuitCanvasNSView: NSView {
                     return
                 }
                 cancelInteractivePlacement()
-                triggerHaptic()
+                haptic(.place)
                 if let part {
                     callbacks.onPlacePart?(part, resolvedGrid, rotation)
                 } else if let onPlace = callbacks.onPlaceComponent {
@@ -3558,7 +3561,7 @@ public final class CircuitCanvasNSView: NSView {
                 let centeredWorld = centeredDropWorldPoint(for: .breadboard(kind: kind), cursorWorldPoint: wp)
                 let centeredGrid = snappedGridPoint(for: centeredWorld)
                 cancelInteractivePlacement()
-                triggerHaptic()
+                haptic(.place)
                 callbacks.onDropBreadboard(kind, centeredGrid)
             }
             return
@@ -3591,7 +3594,7 @@ public final class CircuitCanvasNSView: NSView {
             if !option, hitTestPin(worldPoint: wp) == nil, let comp = hitTestComponent(worldPoint: wp), isOperable(comp) {
                 if comp.typeID == "pushbutton" {
                     mutateComponentProperty(id: comp.id, key: "closed", value: .bool(true), recordUndo: false)
-                    triggerHaptic()
+                    haptic(.tap)
                     dragMode = .momentaryPress(componentID: comp.id, startView: vp, startWorld: wp)
                 } else {
                     handleInteractiveClick(on: comp, worldPoint: wp)
@@ -3631,7 +3634,7 @@ public final class CircuitCanvasNSView: NSView {
                 commitWireAtLastWaypoint()
             } else {
                 wiringWaypoints.append(clickedGrid)
-                triggerHaptic()
+                haptic(.tap)
                 needsDisplay = true
             }
             return
@@ -3723,7 +3726,7 @@ public final class CircuitCanvasNSView: NSView {
             if comp.typeID == "pushbutton" {
                 setSelection(CanvasSelection(componentIDs: [comp.id]))
                 mutateComponentProperty(id: comp.id, key: "closed", value: .bool(true), recordUndo: false)
-                if isSimulationActive { triggerHaptic() }
+                if isSimulationActive { haptic(.tap) }
                 dragMode = .momentaryPress(componentID: comp.id, startView: vp, startWorld: wp)
                 return
             }
@@ -4012,6 +4015,7 @@ public final class CircuitCanvasNSView: NSView {
                 }
                 var updated = document
                 updated.wires[wireIdx].waypoints[wpIndex] = gp
+                haptic(.gridStep)
                 document = updated
                 callbacks.onDocumentChange(updated, false)
                 dragMode = .draggingWaypoint(wireID: wireID, waypointIndex: wpIndex, didMove: true)
@@ -4027,6 +4031,7 @@ public final class CircuitCanvasNSView: NSView {
                 if document.wires[wireIdx].waypoints[activeIdx] != gp {
                     var updated = document
                     updated.wires[wireIdx].waypoints[activeIdx] = gp
+                    haptic(.gridStep)
                     document = updated
                     callbacks.onDocumentChange(updated, false)
                 }
@@ -4222,7 +4227,7 @@ public final class CircuitCanvasNSView: NSView {
                             }
                             simplifyModifiedOrthogonalWires(wireIDs: Set(state.originalWireWaypoints.keys))
                             callbacks.onDocumentChange(document, false)
-                            triggerHaptic()
+                            haptic(.place)
                         } else {
                             let restored = restoreOriginalPositions(state: state)
                             if restored != document {
@@ -4237,7 +4242,7 @@ public final class CircuitCanvasNSView: NSView {
                     } else {
                         simplifyModifiedOrthogonalWires(wireIDs: Set(state.originalWireWaypoints.keys))
                         callbacks.onDocumentChange(document, false)
-                        triggerHaptic()
+                        haptic(.place)
                     }
                 } else if hitTestCanvasLabel(worldPoint: wp) == nil, hitTestNetLabel(worldPoint: wp) == nil, let comp = hitTestComponent(worldPoint: wp) {
                     handleInteractiveClick(on: comp, worldPoint: wp)
@@ -4497,7 +4502,7 @@ public final class CircuitCanvasNSView: NSView {
                         let next = event.modifierFlags.contains(.shift) ? rotation.nextCounterClockwise : rotation.nextClockwise
                         interactivePlacement = .component(typeID: typeID, rotation: next, part: part)
                         updatePlacementPreview(at: hoverWorldPoint)
-                        triggerHaptic()
+                        haptic(.rotate)
                         needsDisplay = true
                         return
                     } else if !selection.componentIDs.isEmpty {
@@ -4622,7 +4627,7 @@ public final class CircuitCanvasNSView: NSView {
                 showFreeFormDisabledFeedback()
                 return false
             }
-            triggerHaptic()
+            haptic(.place)
             if let part {
                 callbacks.onPlacePart?(part, resolvedGrid, rotation)
             } else {
@@ -4630,7 +4635,7 @@ public final class CircuitCanvasNSView: NSView {
             }
             return true
         case .breadboard(let kind):
-            triggerHaptic()
+            haptic(.place)
             callbacks.onDropBreadboard(kind, gp)
             return true
         }
@@ -5046,6 +5051,8 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
 
+        feltMoveDelta = .zero
+        feltAlignments = PartAlignment.lines(moving: Set(origComps.keys), in: document)
         return MoveDragState(
             startWorld: startWorld,
             startGrid: startGrid,
@@ -5225,6 +5232,16 @@ public final class CircuitCanvasNSView: NSView {
         }
         document = updated
         callbacks.onDocumentChange(updated, false)
+        feelMove(to: GridPoint(x: dx, y: dy), parts: Set(state.originalComponents.keys))
+    }
+
+    /// A tick for each grid square, and a firmer one where pins come level with another part's.
+    private func feelMove(to delta: GridPoint, parts: Set<UUID>) {
+        guard delta != feltMoveDelta else { return }
+        feltMoveDelta = delta
+        let alignments = PartAlignment.lines(moving: parts, in: document)
+        haptic(alignments.subtracting(feltAlignments).isEmpty ? .gridStep : .align)
+        feltAlignments = alignments
     }
 
     private func isEndpoint(
@@ -5391,21 +5408,20 @@ public final class CircuitCanvasNSView: NSView {
 
     // MARK: - Haptics
 
-    /// `.generic` is the strongest of AppKit's public trackpad patterns.
-    private func triggerHaptic() {
+    private func haptic(_ event: HapticEvent) {
         guard displayOptions.hapticFeedback else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        Haptics.play(event)
     }
 
     /// For edits made outside the canvas, such as rotating from the menu.
     public func performPlacementFeedback() {
-        triggerHaptic()
+        haptic(.place)
     }
 
-    private func noteSnap(_ key: String?) {
+    private func noteSnap(_ key: String?, _ event: HapticEvent = .snapPin) {
         guard key != lastSnapKey else { return }
         lastSnapKey = key
-        if key != nil { triggerHaptic() }
+        if key != nil { haptic(event) }
     }
 
     private func snapKey(_ endpoint: PinEndpoint?) -> String? {
@@ -5419,7 +5435,7 @@ public final class CircuitCanvasNSView: NSView {
             noteSnap(nil)
             return
         }
-        noteSnap("\(grid.x),\(grid.y)")
+        noteSnap("\(grid.x),\(grid.y)", .gridStep)
     }
 
     // MARK: - Interactive Controls & Mutations
@@ -5456,7 +5472,7 @@ public final class CircuitCanvasNSView: NSView {
         updated.cleanUpWires(scope: [wire.id])
         document = updated
         callbacks.onDocumentChange(updated, true)
-        triggerHaptic()
+        haptic(.connect)
         cancelWiring()
         leaveWireToolIfAsked()
     }
@@ -5524,7 +5540,7 @@ public final class CircuitCanvasNSView: NSView {
         updated.applyWireReplacements([targetWire.id: [wireA.id, wireB.id]])
         document = updated
         callbacks.onDocumentChange(updated, true)
-        triggerHaptic()
+        haptic(.connect)
         cancelWiring()
         leaveWireToolIfAsked()
     }
@@ -5556,7 +5572,7 @@ public final class CircuitCanvasNSView: NSView {
         document = updated
         setSelection(CanvasSelection(wireIDs: Set(cleanup.replacements[wire.id] ?? [wire.id])))
         callbacks.onDocumentChange(updated, false)
-        triggerHaptic()
+        haptic(.connect)
         cancelWiring()
         leaveWireToolIfAsked()
     }
@@ -5637,7 +5653,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func triggerToggle(compID: UUID, propertyKey: String, fallbackValue: PropertyValue) {
-        if isSimulationActive { triggerHaptic() }
+        if isSimulationActive { haptic(.tap) }
         if let onToggle = callbacks.onToggleComponent {
             onToggle(compID, propertyKey)
         } else {
@@ -5669,6 +5685,7 @@ public final class CircuitCanvasNSView: NSView {
         document = updated
         setSelection(CanvasSelection())
         callbacks.onDocumentChange(updated, true)
+        haptic(.delete)
     }
 
     private func rotateSelectedComponents(clockwise: Bool) {
@@ -5680,7 +5697,7 @@ public final class CircuitCanvasNSView: NSView {
         }
         document = updated
         callbacks.onDocumentChange(updated, true)
-        triggerHaptic()
+        haptic(.rotate)
     }
 
     private func flipSelectedComponents(horizontal: Bool) {
@@ -5693,7 +5710,7 @@ public final class CircuitCanvasNSView: NSView {
         guard updated != document else { return }
         document = updated
         callbacks.onDocumentChange(updated, true)
-        triggerHaptic()
+        haptic(.rotate)
     }
 
     private func duplicateSelection() {

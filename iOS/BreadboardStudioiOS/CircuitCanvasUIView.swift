@@ -432,43 +432,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         return .move(start: world(start), original: shown)
     }
 
-    /// Applies the drag to the current document, so edits arriving from another device survive it.
     private func move(from original: CircuitDocument, by translation: CGPoint) {
-        let delta = GridPoint.fromCanvasPoint(translation)
-        let selection = model.selection
-        model.edit(in: mode, recordUndo: false) { updated in
-        var componentIDs = selection.componentIDs
-        // Parts plugged into a moving board ride along.
-        for board in original.breadboards where selection.breadboardIDs.contains(board.id) {
-            for component in original.components {
-                guard let descriptor = original.descriptor(for: component.typeID) else { continue }
-                let isPlugged = descriptor.pins.contains {
-                    board.hole(atWorldPoint: component.worldPosition(for: $0)) != nil
-                }
-                if isPlugged { componentIDs.insert(component.id) }
-            }
-        }
-        for item in original.breadboards where selection.breadboardIDs.contains(item.id) {
-            if let index = updated.breadboards.firstIndex(where: { $0.id == item.id }) {
-                updated.breadboards[index].position = item.position + delta
-            }
-        }
-        for item in original.components where componentIDs.contains(item.id) {
-            if let index = updated.components.firstIndex(where: { $0.id == item.id }) {
-                updated.components[index].position = item.position + delta
-            }
-        }
-        for item in original.labels where selection.labelIDs.contains(item.id) {
-            if let index = updated.labels.firstIndex(where: { $0.id == item.id }) {
-                updated.labels[index].position = item.position + delta
-            }
-        }
-        for item in original.netLabels where selection.netLabelIDs.contains(item.id) {
-            if let index = updated.netLabels.firstIndex(where: { $0.id == item.id }) {
-                updated.netLabels[index].position = item.position + delta
-            }
-        }
-        }
+        model.moveSelection(from: original, by: GridPoint.fromCanvasPoint(translation), in: mode)
     }
 
     private func endDrag() {
