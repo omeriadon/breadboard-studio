@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: screens-${{ github.ref }}
+  group: screens-debug-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -29,6 +29,18 @@ jobs:
 
       - name: Build
         run: swift build --build-tests
+
+      - name: Find what stops the run loop
+        timeout-minutes: 10
+        run: |
+          swift=$(xcrun --find swift)
+          helper="$(dirname "$swift")/../libexec/swift/pm/swiftpm-testing-helper"
+          bundle=$(find .build -name 'BreadboardStudioPackageTests' -type f -path '*.xctest/Contents/MacOS/*' | head -n 1)
+          echo "$helper $bundle"
+          SCREEN_DIR="$PWD/debug-screens" lldb --batch \
+            -o 'breakpoint set -n CFRunLoopStop -C "bt 40" -G true' \
+            -o run \
+            -- "$helper" --test-bundle-path "$bundle" --filter MacScreenTour "$bundle" --testing-library swift-testing 2>&1 | head -n 600
 
       - name: Take the pictures
         timeout-minutes: 30
@@ -68,6 +80,7 @@ jobs:
           retention-days: 7
 
   ios:
+    if: false
     name: ${{ matrix.device }} screens
     runs-on: xcode-27
     timeout-minutes: 110
@@ -159,7 +172,7 @@ jobs:
   publish:
     name: Publish to tmp/screens
     needs: [mac, ios]
-    if: ${{ !cancelled() }}
+    if: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
