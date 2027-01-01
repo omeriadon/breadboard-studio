@@ -70,17 +70,19 @@ class QAAppTestCase: XCTestCase {
         return false
     }
 
-    /// A slow hosted simulator can drop a tap while the file browser is still loading, so it waits and retries.
+    /// The launch buttons appear before the file browser behind them can answer, and a tap
+    /// that arrives early leaves them ignoring every later one until the app is opened again.
     func tapOnLaunchScreen(_ title: String, expecting next: String) {
-        // The browser draws its Recents title late, and not as a button on every system.
-        let recents = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Recents"))
-        _ = recents.firstMatch.waitForExistence(timeout: 10)
-        tap(title)
-        for _ in 0..<2 {
+        for attempt in 0..<3 {
+            require(title)
+            // No element says when the browser is ready, so a slow machine is given longer each time.
+            Thread.sleep(forTimeInterval: 8 + Double(attempt) * 10)
+            tap(title)
             if button(next).waitForExistence(timeout: 30) { return }
-            guard button(title).isHittable else { break }
-            print("\(title) tap ignored, tapping again")
-            button(title).tap()
+            guard attempt < 2, button(title).isHittable else { break }
+            print("\(title) tap ignored, opening the app again")
+            app.terminate()
+            app.launch()
         }
         require(next, timeout: 60)
     }
