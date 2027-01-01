@@ -259,8 +259,7 @@ struct AdaptiveWorkspaceView: View {
                 PanelButton(title: "Split View", symbol: "rectangle.split.2x1", isOn: model.splitView != nil) {
                     model.toggleSplit()
                 }
-                .padding(.horizontal, 2)
-                .glassSurface(Capsule())
+                .glassChrome(Capsule(), trimming: .vertical)
             }
         }
         .frame(maxWidth: 520)
@@ -427,8 +426,8 @@ private struct ToolRail: View {
             buttons
             ScrollView { buttons }.scrollIndicators(.hidden)
         }
-        .padding(3)
-        .glassPanel()
+        .clipShape(.rect(cornerRadius: StudioUI.panelRadius, style: .continuous))
+        .glassChrome(Capsule(), trimming: .horizontal)
         .fixedSize(horizontal: true, vertical: false)
     }
 

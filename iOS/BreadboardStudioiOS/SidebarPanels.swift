@@ -94,7 +94,11 @@ struct SearchField: View {
         .font(.subheadline)
         .padding(.horizontal, 12)
         .frame(minHeight: StudioUI.touch)
-        .background(Color.primary.opacity(0.07), in: .capsule)
+        .background {
+            Capsule()
+                .fill(Color.primary.opacity(0.07))
+                .padding(.vertical, StudioUI.trim)
+        }
     }
 }
 
