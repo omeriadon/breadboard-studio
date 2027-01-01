@@ -206,6 +206,11 @@ struct DarlingtonModel: ComponentSimulationModel {
         let be = junction("emitter", key: "vbe", scale: 2 * vt, saturation: Self.emitterSaturation)
         let bc = junction("collector", key: "vbc", scale: vt, saturation: Self.collectorSaturation)
 
+        let rated = DatasheetLimits.Bipolar.tip120
+        c.avalanche(from: "collector", to: "emitter", rating: c.double("vceo", rated.collectorEmitter), key: "vceo")
+        c.avalanche(from: "emitter", to: "base", rating: c.double("vebo", rated.emitterBase), key: "vebo")
+        c.avalanche(from: "collector", to: "base", rating: c.double("vcbo", rated.collectorBase), key: "vcbo")
+
         for (other, part, gain) in [("emitter", be, beta), ("collector", bc, Self.reverseBeta)] {
             let g = part.g / gain
             c.conductance("base", other, g)

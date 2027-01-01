@@ -100,7 +100,7 @@ struct Junction {
     /// The breakdown current flowing with `reverse` volts across the part, whose own breakdown is `voltage`.
     ///
     /// The series resistance carries it too, as it does in SPICE.
-    private func breakdownBranch(_ reverse: Double, at voltage: Double) -> (i: Double, g: Double) {
+    func breakdownBranch(_ reverse: Double, at voltage: Double) -> (i: Double, g: Double) {
         let scale = 2 * SemiconductorPhysics.thermalVoltage
         var vd = reverse
         if onResistance > 0, reverse > voltage {
@@ -192,6 +192,14 @@ struct BJTModel: ComponentSimulationModel {
 
         let be = junction("emitter", key: "vbe")
         let bc = junction("collector", key: "vbc")
+
+        let rated = isPNP ? DatasheetLimits.Bipolar.pnp2N3906 : .npn2N2222
+        let (collector, emitter) = isPNP ? ("emitter", "collector") : ("collector", "emitter")
+        c.avalanche(from: collector, to: emitter, rating: c.double("vceo", rated.collectorEmitter), key: "vceo")
+        for (other, rating, key) in [("emitter", c.double("vebo", rated.emitterBase), "vebo"), ("collector", c.double("vcbo", rated.collectorBase), "vcbo")] {
+            // The reverse direction of each base junction.
+            c.avalanche(from: isPNP ? "base" : other, to: isPNP ? other : "base", rating: rating, key: key)
+        }
 
         // Base diodes carry the recombination current of each junction.
         for (other, part, beta) in [("emitter", be, forwardBeta), ("collector", bc, reverseBeta)] {
@@ -289,9 +297,16 @@ struct MOSFETModel: ComponentSimulationModel {
 
         // Body diode from source to drain (drain to source for P-channel). Past its rating it avalanches,
         // which is where the energy of an unclamped inductive load goes.
-        let rating = max(c.double("breakdownVoltage", 60), 1)
+        let typical = isPChannel ? DatasheetLimits.MOSFET.pChannelBreakdown : DatasheetLimits.MOSFET.nChannelBreakdown
+        let rating = max(c.double("breakdownVoltage", typical), 1)
         let body = Junction(forward: 0.8, onResistance: 0.05, breakdown: rating, saturation: 1e-12)
         body.stamp(&c, isPChannel ? "drain" : "source", isPChannel ? "source" : "drain", key: "vbody")
+    }
+
+    func problems(_ c: StampContext) -> [String] {
+        abs(c.voltage("gate", "source")) > DatasheetLimits.MOSFET.gateRating
+            ? ["the gate is more than 20 V from the source, past its rating"]
+            : []
     }
 
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
