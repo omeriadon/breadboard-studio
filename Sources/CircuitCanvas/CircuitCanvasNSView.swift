@@ -945,6 +945,7 @@ public final class CircuitCanvasNSView: NSView {
         drawCollapsedBuses(in: ctx, theme: theme, document: wireDocument, selection: effectiveSelection, wireWidth: wireWidth)
 
         // 3. Components
+        let ink = CanvasInk(boards: document.breadboards, theme: theme, renderStyle: renderStyle)
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             let hPin = (hoveredPin?.componentID == comp.id) ? hoveredPin?.pinID : nil
@@ -978,7 +979,8 @@ public final class CircuitCanvasNSView: NSView {
                 isSimulating: simActive,
                 renderStyle: renderStyle,
                 overload: simActive ? overload(of: comp, descriptor: desc) : nil,
-                labelSide: currentLabelSides()[comp.id] ?? .above
+                labelSide: currentLabelSides()[comp.id] ?? .above,
+                ink: ink
             )
             }
             if compOffset != .zero {
@@ -1022,7 +1024,7 @@ public final class CircuitCanvasNSView: NSView {
                 ComponentRenderer.drawCanvasLabel(
                     label,
                     isSelected: effectiveSelection.labelIDs.contains(label.id),
-                    theme: theme,
+                    theme: ink.theme(at: label.position.toCanvasPoint()),
                     in: ctx
                 )
             }
@@ -1051,7 +1053,7 @@ public final class CircuitCanvasNSView: NSView {
             ComponentRenderer.drawNetLabel(
                 label,
                 isSelected: effectiveSelection.netLabelIDs.contains(label.id),
-                theme: theme,
+                theme: ink.theme(at: label.position.toCanvasPoint()),
                 in: ctx
             )
             ctx.restoreGState()
@@ -1310,7 +1312,8 @@ public final class CircuitCanvasNSView: NSView {
                     showComponentValues: displayOptions.showComponentValues,
                     ghostAlpha: 0.85,
                     isSimulating: false,
-                    renderStyle: renderStyle
+                    renderStyle: renderStyle,
+                    ink: CanvasInk(boards: document.breadboards, theme: theme, renderStyle: renderStyle)
                 )
 
                 ctx.addPath(boxPath)
@@ -2620,6 +2623,9 @@ public final class CircuitCanvasNSView: NSView {
             || !document.pcbBoards.isEmpty || !document.labels.isEmpty || !document.netLabels.isEmpty)
     }
 
+    /// Keeps the mini-map where it would cover the circuit, for the picture in Settings.
+    var alwaysShowsMiniMap = false
+
     private func miniMapRect() -> CGRect? {
         guard shouldShowMiniMap() else { return nil }
         let width: CGFloat = 160
@@ -2627,7 +2633,42 @@ public final class CircuitCanvasNSView: NSView {
         let x = bounds.maxX - rightSidebarInset - 14 - width
         let y = bounds.maxY - 50 - bottomPanelInset - height
         guard x >= leftSidebarInset + 8, y >= bounds.minY + 8 else { return nil }
-        return CGRect(x: x, y: y, width: width, height: height)
+        let rect = CGRect(x: x, y: y, width: width, height: height)
+        // Never taken away while it is being dragged in.
+        if case .miniMap = dragMode { return rect }
+        return alwaysShowsMiniMap || !isMiniMapInTheWay(rect) ? rect : nil
+    }
+
+    /// The map steps aside rather than cover part of the circuit when it is of little use, as the
+    /// circuit is all in view, or when docked panes or the split leave too little room for both.
+    private func isMiniMapInTheWay(_ rect: CGRect) -> Bool {
+        let topLeft = viewToWorld(CGPoint(x: rect.minX, y: rect.minY))
+        let covered = CGRect(x: topLeft.x, y: topLeft.y, width: rect.width / zoom, height: rect.height / zoom)
+        let coversBoard = document.breadboards.contains { board in
+            let size = board.spec.gridSize
+            return covered.intersects(CGRect(
+                origin: board.position.toCanvasPoint(),
+                size: CGSize(width: CGFloat(size.width) * ComponentRenderer.pitch,
+                             height: CGFloat(size.height) * ComponentRenderer.pitch)
+            ))
+        }
+        let coversCircuit = coversBoard || document.components.contains { component in
+            guard let descriptor = document.descriptor(for: component.typeID) else { return false }
+            return covered.intersects(ComponentRenderer.componentWorldBounds(component: component, descriptor: descriptor))
+        }
+        guard coversCircuit else { return false }
+
+        let visible = CGRect(
+            x: leftSidebarInset, y: topPanelInset,
+            width: max(0, bounds.width - leftSidebarInset - rightSidebarInset),
+            height: max(0, bounds.height - topPanelInset - bottomPanelInset)
+        )
+        if visible.width < rect.width * 3 || visible.height < rect.height * 4 { return true }
+        let content = CircuitExporter.contentBounds(for: document)
+        let contentOrigin = worldToView(content.origin)
+        return visible.contains(CGRect(
+            x: contentOrigin.x, y: contentOrigin.y, width: content.width * zoom, height: content.height * zoom
+        ))
     }
 
     private func miniMapTransform() -> MiniMapTransform? {

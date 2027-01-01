@@ -26,7 +26,7 @@ final class TestbenchSheetController: StudioSheetController, NSTableViewDataSour
 
     private let viewModel: StudioViewModel
     private let table = NSTableView()
-    private let summary = UI.label("", size: 11.5, color: .secondaryLabelColor)
+    private let summary = UI.label("", size: 11.5, color: .studioSecondary)
     private let detail = UI.wrapping("Select a check to see what it measured.", size: 11)
     private var report: TestbenchReport?
 

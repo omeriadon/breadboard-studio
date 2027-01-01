@@ -24,7 +24,10 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         browser.allowsDocumentCreation = true
         browser.allowsPickingMultipleItems = false
         browser.delegate = self
-        browser.additionalTrailingNavigationBarButtonItems = [joinNetworkItem()]
+        // From iOS 18 the launch screen around the browser has its own Join button.
+        if #unavailable(iOS 18.0) {
+            browser.additionalTrailingNavigationBarButtonItems = [joinNetworkItem()]
+        }
         return browser
     }()
     private var workspaceHost: UIHostingController<AdaptiveWorkspaceView>?
@@ -51,8 +54,19 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         didSet {
             if oldValue !== document {
                 teardownActiveWorkspace()
+                let container: UIViewController = navigationController ?? self
+                container.setNeedsUpdateOfSupportedInterfaceOrientations()
             }
         }
+    }
+
+    /// On its side a phone is too short for the launch screen, and the system shows a bare file
+    /// browser without the app's own buttons. An open circuit turns freely, and so does a phone
+    /// that unfolds to a larger screen.
+    var allowedOrientations: UIInterfaceOrientationMask {
+        guard UIDevice.current.userInterfaceIdiom == .phone, document == nil else { return .all }
+        let screen = viewIfLoaded?.window?.windowScene?.screen.bounds.size ?? UIScreen.main.bounds.size
+        return min(screen.width, screen.height) < 500 ? .portrait : .all
     }
 
     override init(document: UIDocument? = nil) {
@@ -138,7 +152,6 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         backgroundConfig.customView = LaunchBlueprintBackgroundView()
         options.background = backgroundConfig
 
-        // The launch screen covers the browser's bar, so joining needs a button of its own.
         let hero = LaunchHeroLockupView()
         hero.onJoin = { [weak self] in self?.presentJoinNetwork(from: nil) }
         options.foregroundAccessoryView = hero

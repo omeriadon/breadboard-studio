@@ -61,6 +61,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return config
     }
 
+    func application(
+        _ application: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        let root = (window?.rootViewController as? UINavigationController)?.viewControllers.first
+        return (root as? BreadboardDocumentViewController)?.allowedOrientations ?? .all
+    }
+
     @MainActor
     private func adoptSceneIfNeeded(_ windowScene: UIWindowScene) {
         guard !(windowScene.delegate is SceneDelegate) else { return }

@@ -175,7 +175,7 @@ final class LiveTuningPillView: NSView {
 
     private let iconView = NSImageView()
     private let designatorLabel = UI.label("", size: 11.5, weight: .bold, color: .labelColor, mono: true)
-    private let propertyLabel = UI.label("", size: 11, weight: .medium, color: .secondaryLabelColor)
+    private let propertyLabel = UI.label("", size: 11, weight: .medium, color: .studioSecondary)
     private let slider = ActionSlider(value: 0.5, range: 0...1) { _ in }
     private let readoutLabel = UI.label("", size: 11.5, weight: .semibold, color: .labelColor, mono: true)
     private let stimulus = GlassSegmentedControl([.init("Idle"), .init("Triggered")], controlSize: .small)

@@ -11,6 +11,8 @@ enum StudioUI {
 
 extension Color {
     static let studioAccent = Color(red: 0, green: 0.478, blue: 1.0)
+    /// Secondary text on glass, where the system's own secondary style fades until it is hard to read.
+    static let studioSecondary = Color.primary.opacity(0.72)
 }
 
 extension View {
@@ -99,7 +101,7 @@ struct GlassSegmented<Value: Hashable>: View {
     }
 
     private func row(showsTitles: Bool) -> some View {
-        HStack(spacing: 2) {
+        SegmentRow(spacing: 2) {
             ForEach(segments, id: \.value) { segment in
                 let isSelected = segment.value == selection
                 Button {
@@ -116,10 +118,10 @@ struct GlassSegmented<Value: Hashable>: View {
                     }
                     .font(.footnote.weight(isSelected ? .semibold : .medium))
                     .padding(.horizontal, showsTitles ? 8 : 4)
-                    .frame(minWidth: 30, maxWidth: .infinity, minHeight: StudioUI.touch - 6)
+                    .frame(minWidth: showsTitles ? StudioUI.touch : 30, maxWidth: .infinity, minHeight: StudioUI.touch - 6)
                     .background {
                         Capsule()
-                            .fill(isSelected ? Color.primary.opacity(0.14) : .clear)
+                            .fill(isSelected ? Color.primary.opacity(0.2) : .clear)
                             .padding(.vertical, StudioUI.trim)
                     }
                     // The whole height of the control answers, not only the filled capsule.
@@ -133,6 +135,40 @@ struct GlassSegmented<Value: Hashable>: View {
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+    }
+}
+
+/// Segments of one width while every title fits in that, and otherwise each as wide as its
+/// title needs, so that large text never prints one title over the next.
+private struct SegmentRow: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let natural = sizes.reduce(0) { $0 + $1.width } + gaps(subviews.count)
+        return CGSize(width: max(proposal.width ?? natural, natural), height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let natural = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let available = bounds.width - gaps(subviews.count)
+        let share = available / CGFloat(subviews.count)
+        let fitsEvenly = natural.allSatisfy { $0 <= share }
+        let extra = max(0, available - natural.reduce(0, +)) / CGFloat(subviews.count)
+        var x = bounds.minX
+        for (index, subview) in subviews.enumerated() {
+            let width = fitsEvenly ? share : natural[index] + extra
+            subview.place(
+                at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                proposal: ProposedViewSize(width: width, height: bounds.height)
+            )
+            x += width + spacing
+        }
+    }
+
+    private func gaps(_ count: Int) -> CGFloat {
+        spacing * CGFloat(max(0, count - 1))
     }
 }
 

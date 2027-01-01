@@ -552,7 +552,7 @@ public enum ComponentRenderer {
         telemetry: ComponentTelemetry?,
         nodeVoltages: [GridPoint: Double] = [:],
         in ctx: CGContext,
-        theme: CanvasTheme,
+        theme canvasTheme: CanvasTheme,
         isSelected: Bool = false,
         isHovered: Bool = false,
         showPinLabels: Bool = true,
@@ -565,8 +565,11 @@ public enum ComponentRenderer {
         isSimulating: Bool = true,
         renderStyle: ComponentRenderStyle = .physical,
         overload: ComponentOverload? = nil,
-        labelSide: LabelSide = .above
+        labelSide: LabelSide = .above,
+        ink: CanvasInk? = nil
     ) {
+        let worldBounds = componentWorldBounds(component: component, descriptor: descriptor)
+        let theme = ink?.theme(at: CGPoint(x: worldBounds.midX, y: worldBounds.midY)) ?? canvasTheme
         ctx.saveGState()
         if ghostAlpha < 1.0 {
             ctx.setAlpha(ghostAlpha)
@@ -584,7 +587,7 @@ public enum ComponentRenderer {
         if isSimulating, let overload {
             drawOverloadHalo(
                 overload,
-                around: componentWorldBounds(component: component, descriptor: descriptor),
+                around: worldBounds,
                 phase: effectivePhase,
                 theme: theme,
                 in: ctx
@@ -655,6 +658,7 @@ public enum ComponentRenderer {
         for pin in descriptor.pins {
             let wp = component.worldPosition(for: pin)
             let p = wp.toCanvasPoint()
+            let theme = ink?.theme(at: p) ?? canvasTheme
             let ep = PinEndpoint.componentPin(componentID: component.id, pinID: pin.id)
             let isPinHovered = (hoveredPinID == pin.id)
             let isConnected = connectedEndpoints.contains(ep)
@@ -706,7 +710,6 @@ public enum ComponentRenderer {
 
         // Overcurrent warning badge (only while actively simulating)
         if isSimulating, (overload != nil || liveTelemetry?.isOvercurrent == true || liveTelemetry?.isBlown == true) {
-            let worldBounds = componentWorldBounds(component: component, descriptor: descriptor)
             let pulse = 0.75 + 0.25 * sin(effectivePhase * 10.0)
             let badgeCenter = CGPoint(x: worldBounds.maxX - 4, y: worldBounds.minY + 4)
             ctx.saveGState()
@@ -733,11 +736,12 @@ public enum ComponentRenderer {
             if let anchor = layout.anchor {
                 drawLabelLeader(from: anchor, to: layout.rect, theme: theme, in: ctx)
             }
+            let labelTheme = ink?.theme(at: CGPoint(x: layout.rect.midX, y: layout.rect.midY)) ?? canvasTheme
             if let title = layout.title {
-                drawText(title.text, at: title.center, font: componentTitleFont, color: isSelected ? theme.accentBlue : theme.textPrimary, in: ctx)
+                drawText(title.text, at: title.center, font: componentTitleFont, color: isSelected ? labelTheme.accentBlue : labelTheme.textPrimary, in: ctx)
             }
             if let subtitle = layout.subtitle {
-                drawText(subtitle.text, at: subtitle.center, font: componentSubtitleFont, color: theme.textSecondary, in: ctx)
+                drawText(subtitle.text, at: subtitle.center, font: componentSubtitleFont, color: labelTheme.textSecondary, in: ctx)
             }
         }
 

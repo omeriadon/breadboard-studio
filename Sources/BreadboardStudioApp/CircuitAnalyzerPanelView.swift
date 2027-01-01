@@ -46,7 +46,7 @@ final class CircuitAnalyzerPanelView: NSView, NSTableViewDataSource, NSTableView
     private let inputList = CheckList<UUID>()
     private let outputList = CheckList<UUID>()
     private let truthTableView = NSTableView()
-    private let truthSummary = UI.label("", size: 11.5, color: .secondaryLabelColor)
+    private let truthSummary = UI.label("", size: 11.5, color: .studioSecondary)
     private var truthTable: TruthTable?
 
     // Parametric sweep
@@ -90,7 +90,7 @@ final class CircuitAnalyzerPanelView: NSView, NSTableViewDataSource, NSTableView
     private static let outputModels: Set<String> = ["logic_probe", "led"]
 
     /// The smallest layout the pages fit in. A smaller pane scrolls.
-    private static let contentMinimum = NSSize(width: 800, height: 560)
+    private static let contentMinimum = NSSize(width: 700, height: 560)
 
     init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
@@ -158,18 +158,22 @@ final class CircuitAnalyzerPanelView: NSView, NSTableViewDataSource, NSTableView
     }
 
     private func controlsCard(_ rows: [[(String, NSView)]], run: String, action: Selector) -> NSView {
+        var wide: [NSView] = []
         let lines = rows.map { row in
             UI.stack(row.flatMap { title, control -> [NSView] in
                 control.translatesAutoresizingMaskIntoConstraints = false
                 if let field = control as? NSTextField {
                     field.alignment = .right
                     field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-                    field.widthAnchor.constraint(equalToConstant: field === paramValuesField ? 150 : 76).isActive = true
+                }
+                if control is NSTextField, control !== paramValuesField {
+                    control.widthAnchor.constraint(equalToConstant: 76).isActive = true
                 } else {
-                    control.widthAnchor.constraint(equalToConstant: 150).isActive = true
+                    control.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+                    wide.append(control)
                 }
                 control.setAccessibilityLabel(title)
-                let label = UI.label(title, size: 12, color: .secondaryLabelColor)
+                let label = UI.label(title, size: 12, color: .studioSecondary)
                 label.setContentCompressionResistancePriority(.required, for: .horizontal)
                 return [label, control]
             }, spacing: 8)
@@ -183,6 +187,15 @@ final class CircuitAnalyzerPanelView: NSView, NSTableViewDataSource, NSTableView
         button.bezelColor = StudioTheme.accent
         button.keyEquivalent = "\r"
         let fields = UI.stack(lines, .vertical, spacing: 8)
+        // All one width, which gives way in a narrow pane so the run button stays in view.
+        if let first = wide.first {
+            let preferred = first.widthAnchor.constraint(equalToConstant: 150)
+            preferred.priority = .init(500)
+            NSLayoutConstraint.activate(
+                [preferred, first.widthAnchor.constraint(greaterThanOrEqualToConstant: 106)]
+                    + wide.dropFirst().map { $0.widthAnchor.constraint(equalTo: first.widthAnchor) }
+            )
+        }
         let row = UI.stack([fields, UI.spacer(), button], spacing: StudioMetrics.spaceLG)
         // Pinned rather than set as stack insets, which a horizontal stack drops above and below
         // when glass sizes itself to the content.
@@ -915,7 +928,7 @@ final class CircuitAnalyzerPanelView: NSView, NSTableViewDataSource, NSTableView
         guard values.indices.contains(index) else { return nil }
         let isHigh = values[index]
         let label = UI.label(isHigh ? "HIGH" : "LOW", size: 11.5, weight: isHigh ? .bold : .regular,
-                             color: isHigh ? .systemGreen : .secondaryLabelColor, mono: true)
+                             color: isHigh ? .systemGreen : .studioSecondary, mono: true)
         label.alignment = .center
         return label
     }
@@ -953,7 +966,7 @@ private final class CheckList<ID: Hashable>: NSView {
             stack.addArrangedSubview(box)
         }
         if items.isEmpty {
-            stack.addArrangedSubview(UI.label("No suitable parts", color: .tertiaryLabelColor))
+            stack.addArrangedSubview(UI.label("No suitable parts", color: .studioTertiary))
         }
     }
 }
@@ -1007,7 +1020,7 @@ private final class AnalyzerPlotView: NSView {
         needsDisplay = true
     }
 
-    private func text(_ string: String, color: NSColor = .secondaryLabelColor) -> NSAttributedString {
+    private func text(_ string: String, color: NSColor = .studioSecondary) -> NSAttributedString {
         NSAttributedString(string: string, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular),
             .foregroundColor: color,
@@ -1060,7 +1073,7 @@ private final class AnalyzerPlotView: NSView {
             grid.line(to: NSPoint(x: plot.maxX, y: y))
             for (index, range) in ranges.prefix(sharedAxis ? 1 : ranges.count).enumerated() {
                 let label = text(Self.tick(range.low + (range.high - range.low) * Double(fraction)),
-                                 color: sharedAxis ? .secondaryLabelColor : traces[index].color)
+                                 color: sharedAxis ? .studioSecondary : traces[index].color)
                 let size = label.size()
                 label.draw(at: NSPoint(x: index == 0 ? plot.minX - size.width - 6 : plot.maxX + 6, y: y - size.height / 2))
             }
@@ -1163,7 +1176,7 @@ private final class HistogramView: NSView {
     private func text(_ string: String) -> NSAttributedString {
         NSAttributedString(string: string, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .foregroundColor: NSColor.studioSecondary,
         ])
     }
 
@@ -1249,7 +1262,7 @@ private final class TimingDiagramView: NSView {
         needsDisplay = true
     }
 
-    private func draw(_ string: String, at point: NSPoint, color: NSColor = .secondaryLabelColor, width: CGFloat = 200) {
+    private func draw(_ string: String, at point: NSPoint, color: NSColor = .studioSecondary, width: CGFloat = 200) {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         NSAttributedString(string: string, attributes: [
@@ -1313,7 +1326,7 @@ private final class TimingDiagramView: NSView {
             }
             NSColor.systemGreen.setStroke()
             path.stroke()
-            NSColor.secondaryLabelColor.setStroke()
+            NSColor.studioSecondary.setStroke()
             floating.stroke()
         }
     }

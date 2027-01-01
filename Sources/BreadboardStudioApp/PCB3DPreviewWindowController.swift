@@ -73,7 +73,7 @@ final class PCB3DPreviewWindowController: NSWindowController, NSWindowDelegate {
         maskPicker.toolTip = "Solder mask finish"
 
         let bar = UI.stack(
-            presets + [UI.spacer(), UI.label("Solder Mask", size: 11, color: .secondaryLabelColor), maskPicker],
+            presets + [UI.spacer(), UI.label("Solder Mask", size: 11, color: .studioSecondary), maskPicker],
             spacing: 8, insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         )
         guard let content = window?.contentView else { return }

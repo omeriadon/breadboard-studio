@@ -513,6 +513,8 @@ public enum CircuitExporter {
         )
 
         let labelSides = ComponentRenderer.componentLabelSides(in: document, avoidingWires: renderStyle == .schematic)
+        // The boards above are drawn in their own finish in either style.
+        let ink = CanvasInk(boards: document.breadboards, theme: theme, renderStyle: .physical)
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
             ComponentRenderer.drawComponent(
@@ -525,16 +527,17 @@ public enum CircuitExporter {
                 showPinLabels: showPinLabels,
                 connectedEndpoints: connected,
                 renderStyle: renderStyle,
-                labelSide: labelSides[comp.id] ?? .above
+                labelSide: labelSides[comp.id] ?? .above,
+                ink: ink
             )
         }
 
         for label in document.labels {
-            ComponentRenderer.drawCanvasLabel(label, theme: theme, in: ctx)
+            ComponentRenderer.drawCanvasLabel(label, theme: ink.theme(at: label.position.toCanvasPoint()), in: ctx)
         }
 
         for label in document.netLabels {
-            ComponentRenderer.drawNetLabel(label, theme: theme, in: ctx)
+            ComponentRenderer.drawNetLabel(label, theme: ink.theme(at: label.position.toCanvasPoint()), in: ctx)
         }
     }
 

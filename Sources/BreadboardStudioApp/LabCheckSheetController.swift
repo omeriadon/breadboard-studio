@@ -9,7 +9,7 @@ final class LabCheckSheetController: StudioSheetController {
 
     private let viewModel: StudioViewModel
     private let results = NSStackView()
-    private let progress = UI.label("", size: 12, color: .secondaryLabelColor, digits: true)
+    private let progress = UI.label("", size: 12, color: .studioSecondary, digits: true)
     private var lab: CircuitLab
     private var generation = 0
 
@@ -90,7 +90,7 @@ final class LabCheckSheetController: StudioSheetController {
         }
         for result in objectives {
             let image = UI.image(result.passed ? "checkmark.circle.fill" : "circle", size: 14,
-                                 color: result.passed ? .systemGreen : .secondaryLabelColor)
+                                 color: result.passed ? .systemGreen : .studioSecondary)
             image.setAccessibilityLabel(result.passed ? "Met" : "Not met")
             let text = UI.column([
                 UI.wrapping(result.objective.title, size: 12.5, color: .labelColor),

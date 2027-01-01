@@ -64,7 +64,7 @@ struct EmptyNote: View {
     var body: some View {
         Text(text)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.studioSecondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(24)
@@ -78,7 +78,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.studioSecondary)
             TextField(prompt, text: $query)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
@@ -86,7 +86,7 @@ struct SearchField: View {
             if !query.isEmpty {
                 Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.studioSecondary)
                     .frame(width: 32, height: StudioUI.touch)
                     .buttonStyle(.plain)
             }
@@ -156,7 +156,7 @@ private struct SavedPartsList: View {
                         Text(part.name).font(.subheadline.weight(.semibold))
                         Text(part.summary(in: model.document))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.studioSecondary)
                     }
                     Spacer(minLength: 0)
                 }
@@ -249,7 +249,7 @@ private struct OutlineList: View {
             Text("\(count)").monospacedDigit()
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.studioSecondary)
         .padding(.horizontal, 8)
         .padding(.top, 10)
         .padding(.bottom, 4)
@@ -263,18 +263,18 @@ private struct OutlineList: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.studioSecondary)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.subheadline.weight(.medium))
                     if !subtitle.isEmpty {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        Text(subtitle).font(.caption).foregroundStyle(Color.studioSecondary)
                     }
                 }
                 Spacer(minLength: 4)
                 Text(trailing)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.studioSecondary)
             }
             .padding(.horizontal, 8)
             .frame(minHeight: StudioUI.touch)
@@ -314,36 +314,37 @@ private struct BillOfMaterialsList: View {
     var body: some View {
         let lines = BOMLine.parse(csv: BOMExporter.exportCSV(document: model.document))
         let total = lines.reduce(0) { $0 + $1.quantity }
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                if lines.isEmpty {
-                    EmptyNote(text: "No parts on the board yet.")
-                } else {
-                    Text(total == 1 ? "1 part" : "\(total) parts")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    ForEach(lines, id: \.designators) { line in
-                        HStack(alignment: .top, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(line.value.isEmpty ? line.part : "\(line.part) · \(line.value)")
-                                    .font(.subheadline.weight(.medium))
-                                Text(line.designators)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+        // The buttons come after the list, so its rows never run under them.
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if lines.isEmpty {
+                        EmptyNote(text: "No parts on the board yet.")
+                    } else {
+                        Text(total == 1 ? "1 part" : "\(total) parts")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Color.studioSecondary)
+                        ForEach(lines, id: \.designators) { line in
+                            HStack(alignment: .top, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(line.value.isEmpty ? line.part : "\(line.part) · \(line.value)")
+                                        .font(.subheadline.weight(.medium))
+                                    Text(line.designators)
+                                        .font(.caption)
+                                        .foregroundStyle(Color.studioSecondary)
+                                }
+                                Spacer(minLength: 0)
+                                Text("×\(line.quantity)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(Color.studioSecondary)
                             }
-                            Spacer(minLength: 0)
-                            Text("×\(line.quantity)")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                            .accessibilityElement(children: .combine)
                         }
-                        .accessibilityElement(children: .combine)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-        }
-        .safeAreaInset(edge: .bottom) {
             if !lines.isEmpty {
                 ExportBar(
                     name: model.title + " BOM",
@@ -362,17 +363,17 @@ private struct NetlistText: View {
 
     var body: some View {
         let netlist = SPICEExporter.export(document: model.document)
-        // Netlist lines never wrap.
-        ScrollView([.vertical, .horizontal]) {
-            Text(netlist)
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
-                .fixedSize()
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-        }
-        .defaultScrollAnchor(.topLeading)
-        .safeAreaInset(edge: .bottom) {
+        VStack(spacing: 0) {
+            // Netlist lines never wrap.
+            ScrollView([.vertical, .horizontal]) {
+                Text(netlist)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .fixedSize()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+            }
+            .defaultScrollAnchor(.topLeading)
             ExportBar(name: model.title, formats: [("Netlist", "cir", { netlist })])
         }
     }

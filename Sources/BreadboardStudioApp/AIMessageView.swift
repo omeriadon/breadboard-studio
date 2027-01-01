@@ -35,7 +35,7 @@ final class AIToolCallView: BoxView {
             spinner.widthAnchor.constraint(equalToConstant: 12),
             spinner.heightAnchor.constraint(equalToConstant: 12),
         ])
-        chevron.contentTintColor = .tertiaryLabelColor
+        chevron.contentTintColor = .studioTertiary
         let row = UI.stack([state, title, UI.spacer(), chevron], spacing: 6,
                            insets: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8))
         let header = ActionButton("") { [weak self] in self?.toggle() }
@@ -61,7 +61,7 @@ final class AIToolCallView: BoxView {
         if running { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         icon.isHidden = running
         icon.image = StudioTheme.symbol(call.state == .failed ? "xmark.circle.fill" : "checkmark.circle.fill", size: 11)
-        icon.contentTintColor = call.state == .failed ? .systemRed : .secondaryLabelColor
+        icon.contentTintColor = call.state == .failed ? .systemRed : .studioSecondary
         let state = running ? "running" : call.state == .failed ? "failed" : "done"
         header?.setAccessibilityLabel("\(call.title), \(state)")
         header?.toolTip = state.capitalized
@@ -87,7 +87,7 @@ final class AIToolCallView: BoxView {
         let sections = [("Input", call.input.isEmpty ? "None" : call.input),
                         ("Result", call.result.isEmpty ? (call.state == .running ? "Waiting…" : "None") : call.result)]
         for (name, value) in sections {
-            let label = UI.label(name, size: StudioMetrics.captionSize, weight: .semibold, color: .secondaryLabelColor)
+            let label = UI.label(name, size: StudioMetrics.captionSize, weight: .semibold, color: .studioSecondary)
             let text = MarkdownTextView()
             var shown = value
             if shown.count > Self.shownLimit { shown = String(shown.prefix(Self.shownLimit)) + "\n…" }
@@ -122,7 +122,7 @@ final class AIMessageView: BoxView {
 
     init(role: AIMessage.Role) {
         isUser = role == .user
-        name = UI.label(role == .user ? "You" : "Assistant", size: 10, weight: .semibold, color: .secondaryLabelColor)
+        name = UI.label(role == .user ? "You" : "Assistant", size: 10, weight: .semibold, color: .studioSecondary)
         super.init(frame: .zero)
         fill = isUser ? StudioTheme.accent.withAlphaComponent(0.14) : nil
         radius = StudioMetrics.paneRadius
@@ -197,7 +197,7 @@ final class AIMessageView: BoxView {
         case .note(let text, let isError):
             guard let view = view as? NSTextField else { return false }
             view.stringValue = text
-            view.textColor = isError ? .systemRed : .secondaryLabelColor
+            view.textColor = isError ? .systemRed : .studioSecondary
             view.isSelectable = true
         }
         return true

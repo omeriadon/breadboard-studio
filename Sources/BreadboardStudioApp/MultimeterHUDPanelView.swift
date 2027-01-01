@@ -175,7 +175,7 @@ final class MultimeterHUDPanelView: FlippedView {
             (redNode, redVolts, red, redV, "Red"), (blackNode, blackVolts, black, blackV, "Black"),
         ] {
             label.stringValue = endpoint.map(viewModel.document.probeDescription) ?? "\(name) not placed"
-            label.textColor = endpoint == nil ? .secondaryLabelColor : .labelColor
+            label.textColor = endpoint == nil ? .studioSecondary : .labelColor
             volts.stringValue = value.map { MeterReading.format(volts: $0) } ?? "–"
         }
         nodeRows.forEach { $0.isHidden = mode != .nodes }

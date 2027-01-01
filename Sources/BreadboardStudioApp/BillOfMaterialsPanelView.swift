@@ -5,7 +5,7 @@ import CircuitCore
 @MainActor
 final class BillOfMaterialsPanelView: FlippedView, ScrollEdgeExtending {
     private let viewModel: () -> StudioViewModel
-    private let countLabel = UI.label("", size: 11, color: .secondaryLabelColor, digits: true)
+    private let countLabel = UI.label("", size: 11, color: .studioSecondary, digits: true)
     private let list = UI.stack([], .vertical, spacing: 10,
                                 insets: NSEdgeInsets(top: 6, left: 12, bottom: 10, right: 12))
     private let empty = UI.wrapping("No parts on the board yet.", size: 11.5)
@@ -98,7 +98,7 @@ final class BillOfMaterialsPanelView: FlippedView, ScrollEdgeExtending {
         let designators = UI.wrapping(line.designators, size: 10.5)
         let text = UI.column([name, designators], spacing: 1)
         text.setHuggingPriority(.init(1), for: .horizontal)
-        let quantity = UI.label("×\(line.quantity)", size: 11, color: .secondaryLabelColor, digits: true)
+        let quantity = UI.label("×\(line.quantity)", size: 11, color: .studioSecondary, digits: true)
         quantity.setContentCompressionResistancePriority(.required, for: .horizontal)
         quantity.setContentHuggingPriority(.required, for: .horizontal)
         let row = UI.stack([text, quantity], spacing: 8, alignment: .top)

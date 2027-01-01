@@ -64,6 +64,8 @@ final class HotkeyCheatSheetView: NSView {
             })
             grid.rowSpacing = 7
             grid.columnSpacing = 10
+            // Shorter columns end early instead of spreading their rows down to the longest one.
+            grid.setContentHuggingPriority(.required, for: .vertical)
             // Labels truncate by default; here the grid must grow to fit them instead.
             for view in grid.subviews { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
             return UI.column([UI.label(column.title, size: 12.5, weight: .bold), grid], spacing: 10)
@@ -74,8 +76,6 @@ final class HotkeyCheatSheetView: NSView {
         UI.pin(row, to: content, insets: NSEdgeInsets(top: 22, left: 26, bottom: 24, right: 26))
         card = StudioTheme.glass(content, radius: StudioMetrics.panelRadius, interactive: false)
         super.init(frame: .zero)
-        // A HUD reads the same over light and dark canvases.
-        appearance = NSAppearance(named: .darkAqua)
         card.translatesAutoresizingMaskIntoConstraints = false
         addSubview(card)
         NSLayoutConstraint.activate([

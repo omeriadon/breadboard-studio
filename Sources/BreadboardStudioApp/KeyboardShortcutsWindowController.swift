@@ -22,7 +22,7 @@ final class KeyboardShortcutsWindowController: NSWindowController {
             views.append(UI.sectionHeader(title))
             views += rows.map { name, keys in
                 UI.stack([UI.label(name, size: StudioMetrics.bodySize), UI.spacer(),
-                          UI.label(keys, size: StudioMetrics.bodySize, color: .secondaryLabelColor, mono: true)])
+                          UI.label(keys, size: StudioMetrics.bodySize, color: .studioSecondary, mono: true)])
             }
         }
         for top in menu.items {

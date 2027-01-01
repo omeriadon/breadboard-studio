@@ -308,11 +308,11 @@ final class OutlineNetsPanelView: FlippedView, ScrollEdgeExtending, NSSearchFiel
             UI.setMarkup(item.title, on: title)
             var text: [NSView] = [title]
             if !item.subtitle.isEmpty {
-                text.append(UI.label(item.subtitle, size: 10, color: .secondaryLabelColor))
+                text.append(UI.label(item.subtitle, size: 10, color: .studioSecondary))
             }
             let names = UI.stack(text, .vertical, spacing: 0)
             names.setHuggingPriority(.init(1), for: .horizontal)
-            let trailing = UI.label(item.trailing, size: 11, color: .secondaryLabelColor, digits: true)
+            let trailing = UI.label(item.trailing, size: 11, color: .studioSecondary, digits: true)
             trailing.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
             trailing.setContentHuggingPriority(.required, for: .horizontal)
             content = UI.stack([icon, names, trailing], spacing: 7)

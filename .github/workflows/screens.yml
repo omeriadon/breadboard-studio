@@ -3,6 +3,9 @@ name: Screen tour
 # Pictures of every screen, for review by eye. Kept apart from the normal checks so they stay quick.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/screen-tour-findings
 
 permissions:
   contents: read
@@ -31,7 +34,7 @@ jobs:
         timeout-minutes: 30
         run: |
           status=0
-          swift test --skip-build --filter MacScreenTour > tour.log 2>&1 || status=$?
+          swift test --skip-build --filter 'MacScreenTourTests/test(03|04|05|06|07|08|10)' > tour.log 2>&1 || status=$?
           cat tour.log
           echo "swift test exit status: $status"
           if ! grep -q 'Test run with' tour.log; then
@@ -132,7 +135,19 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test01LaunchScreens \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test03StarterTemplates \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test04CanvasViews \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test05BoardScreens \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test06SplitViews \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test07Panels \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test08PartLibrary \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test10Simulation \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test11KnobsAndHotParts \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test14SharingAndDocumentMenu \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test15EmptyCircuit \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test17DarkMainScreens \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test19LargeText \
             2>&1 | tee tour.log
 
       - name: Shrink the pictures

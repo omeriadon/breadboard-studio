@@ -53,7 +53,10 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
             self?.validate()
         }
         preview.translatesAutoresizingMaskIntoConstraints = false
-        preview.heightAnchor.constraint(equalToConstant: 260).isActive = true
+        // The picture gives up the height the form needs, whatever size the system's controls are.
+        let previewHeight = preview.heightAnchor.constraint(equalToConstant: 260)
+        previewHeight.priority = .defaultLow
+        previewHeight.isActive = true
         preview.widthAnchor.constraint(equalToConstant: 540).isActive = true
 
         let form = NSGridView(views: [
