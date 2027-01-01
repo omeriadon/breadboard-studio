@@ -384,25 +384,44 @@ struct DIPSwitchModel: ComponentSimulationModel {
 
 // MARK: - Transistors & ICs
 
+/// An LM741: its output stops short of the rails, by more the harder it is loaded, and gives no
+/// more than its short-circuit current.
 struct OpAmpModel: ComponentSimulationModel {
     let modelID = "op_amp"
-    private static let outputResistance = 75.0
+    private typealias Part = DatasheetLimits.LM741
+
+    /// The highest and lowest the output can go. An unwired rail reads as ground, with no headroom.
+    private func swing(_ c: StampContext) -> (low: Double, high: Double) {
+        let low = c.voltage("vee") + (c.isConnected("vee") ? Part.headroom : 0)
+        let high = c.voltage("vcc") - (c.isConnected("vcc") ? Part.headroom : 0)
+        if high < low {
+            let middle = (c.voltage("vcc") + c.voltage("vee")) / 2
+            return (middle, middle)
+        }
+        return (low, high)
+    }
 
     func stamp(_ c: inout StampContext) {
-        let gain = c.double("openLoopGain", 10_000)
-        let low = c.voltage("vee")
-        let high = max(c.voltage("vcc"), low)
+        let gain = c.double("openLoopGain", Part.openLoopGain)
+        let (low, high) = swing(c)
         let ideal = gain * c.voltage("inPos", "inNeg")
         let previous = c.state["region"] ?? 0
         var region = previous
         let changes = c.state["regionChanges"] ?? 0
+        // A clipping output has the larger resistance, so the load current lowers the point at which
+        // clipping starts. Both sides of that point then give the same output.
+        let flowing = (c.state["target"] ?? 0) - c.voltage("out")
+        let amps = min(max(flowing / (previous == 0 ? Part.outputResistance : Part.saturatedResistance), -Part.shortCircuitCurrent), Part.shortCircuitCurrent)
+        let extra = Part.saturatedResistance - Part.outputResistance
+        let ceiling = high - extra * max(amps, 0)
+        let floor = low - extra * min(amps, 0)
         // Saturation is left through the linear region to avoid rail-to-rail oscillation. With positive
         // feedback that never settles, so after a few tries the output goes straight to the rail asked for.
         if changes >= 4 {
-            region = ideal > high + 1e-9 ? 1 : (ideal < low - 1e-9 ? -1 : 0)
+            region = ideal > ceiling + 1e-9 ? 1 : (ideal < floor - 1e-9 ? -1 : 0)
         } else if previous == 0 {
-            if ideal > high + 1e-9 { region = 1 } else if ideal < low - 1e-9 { region = -1 }
-        } else if (previous > 0 && ideal < high) || (previous < 0 && ideal > low) {
+            if ideal > ceiling + 1e-9 { region = 1 } else if ideal < floor - 1e-9 { region = -1 }
+        } else if (previous > 0 && ideal < ceiling) || (previous < 0 && ideal > floor) {
             region = 0
         }
         if region != previous {
@@ -416,28 +435,81 @@ struct OpAmpModel: ComponentSimulationModel {
         let sourcing: Double = target >= c.voltage("out") ? 1 : 0
         if sourcing != (c.state["sourcing"] ?? 1) { c.requireIteration() }
         c.state["sourcing"] = sourcing
+        c.state["target"] = target
         let rail = sourcing == 1 ? "vcc" : "vee"
+        let ohms = region == 0 ? Part.outputResistance : Part.saturatedResistance
 
-        if region == 0 {
-            c.outputStage("out", rail: rail, terms: [("inPos", "inNeg", gain)], ohms: Self.outputResistance)
-        } else {
-            let limit = region > 0 ? "vcc" : "vee"
-            c.outputStage("out", rail: rail, terms: c.isConnected(limit) ? [(limit, nil, 1)] : [], ohms: Self.outputResistance)
+        // Current limit: +1 or -1 while the output is giving all it can in that direction.
+        let wanted = (target - c.voltage("out")) / ohms
+        let limited = c.state["limit"] ?? 0
+        var limit = limited
+        let limitChanges = c.state["limitChanges"] ?? 0
+        if limited == 0 {
+            // Judged only once the voltages have come from a solution with the current region.
+            if region == previous && abs(wanted) > Part.shortCircuitCurrent * 1.001 && limitChanges < 8 {
+                limit = wanted > 0 ? 1 : -1
+            }
+        } else if wanted * limited < Part.shortCircuitCurrent {
+            limit = 0
         }
+        if limit != limited {
+            c.requireIteration()
+            c.state["limitChanges"] = limitChanges + 1
+        }
+        c.state["limit"] = limit
+
+        if limit != 0 {
+            c.currentStage("out", rail: rail, amps: limit * Part.shortCircuitCurrent)
+        } else if region == 0 {
+            c.outputStage("out", rail: rail, terms: [("inPos", "inNeg", gain)], ohms: ohms)
+        } else {
+            let limitPin = region > 0 ? "vcc" : "vee"
+            let wired = c.isConnected(limitPin)
+            c.outputStage(
+                "out", rail: rail, volts: wired ? -region * Part.headroom : 0,
+                terms: wired ? [(limitPin, nil, 1)] : [], ohms: ohms
+            )
+        }
+    }
+
+    func problems(_ c: StampContext) -> [String] {
+        guard c.isConnected("vcc") else {
+            return []
+        }
+        var found: [String] = []
+        let span = c.voltage("vcc", "vee")
+        if span > Part.ratedSupplySpan.upperBound {
+            found.append("the supply is more than the ±22 V it can stand")
+        } else if span > 0.5 && span < Part.ratedSupplySpan.lowerBound {
+            found.append("an LM741 is specified from ±10 V, so a real one may not work on this supply")
+        }
+        let bottom = c.voltage("vee") + Part.inputMargin
+        let top = c.voltage("vcc") - Part.inputMargin
+        let inputs = ["inPos", "inNeg"].filter { c.isConnected($0) }.map { c.voltage($0) }
+        if span >= Part.ratedSupplySpan.lowerBound && inputs.contains(where: { $0 < bottom || $0 > top }) {
+            found.append("an input is within 2 V of a supply rail, outside its input range")
+        }
+        return found
     }
 
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
         c.state["regionChanges"] = 0
+        c.state["limitChanges"] = 0
         let v = c.voltage("out")
         let i = -c.pinCurrent("out")
-        return ComponentTelemetry(voltageDrop: v, current: i, power: abs(v * i), isActive: abs(v) > 0.05)
+        return ComponentTelemetry(
+            voltageDrop: v, current: i, power: abs(v * i),
+            isOvercurrent: (c.state["limit"] ?? 0) != 0, isActive: abs(v) > 0.05
+        )
     }
 }
 
+/// An NE555. Its output stops more than a volt short of the supply and rises off ground when loaded.
 struct Timer555Model: ComponentSimulationModel {
     let modelID = "timer_555"
     var propagationDelay: Double? { 100e-9 }
     var localisesEvents: Bool { true }
+    private typealias Part = DatasheetLimits.NE555
 
     private func isPowered(_ c: StampContext) -> Bool { c.voltage("vcc", "gnd") > 2 }
 
@@ -453,8 +525,13 @@ struct Timer555Model: ComponentSimulationModel {
         // Internal 5k/5k/5k divider puts CTRL at 2/3 Vcc.
         c.resistor("vcc", "ctrl", 5_000)
         c.resistor("ctrl", "gnd", 10_000)
+        c.resistor("out", "gnd", 100_000)
         let high = isHigh(c)
-        if high { c.resistor("vcc", "out", 10) } else { c.resistor("out", "gnd", 10) }
+        if high {
+            c.curve(from: "vcc", to: "out", Part.highDrop, key: "vhigh")
+        } else {
+            c.curve(from: "out", to: "gnd", Part.low, key: "vlow")
+        }
         c.resistor("dis", "gnd", high ? openResistance : 10)
     }
 
@@ -474,10 +551,21 @@ struct Timer555Model: ComponentSimulationModel {
         return q != previous
     }
 
+    func problems(_ c: StampContext) -> [String] {
+        let supply = c.voltage("vcc", "gnd")
+        guard supply > 0.5, !Part.supply.contains(supply) else {
+            return []
+        }
+        return ["an NE555 is specified from 4.5 V to 16 V"]
+    }
+
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {
         let v = c.voltage("out", "gnd")
         let i = -c.pinCurrent("out")
-        return ComponentTelemetry(voltageDrop: v, current: i, power: abs(v * i), isActive: isHigh(c))
+        return ComponentTelemetry(
+            voltageDrop: v, current: i, power: abs(v * i),
+            isOvercurrent: abs(i) > Part.outputCurrent, isActive: isHigh(c)
+        )
     }
 }
 
