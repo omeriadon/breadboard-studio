@@ -1,8 +1,29 @@
 name: macOS
 
+# Nothing runs on its own. Each run names what to test, so a fix reruns only the tests it touches:
+#   gh workflow run macos.yml -r <branch> -f ui_tests="QAEditorUITests/testSimulateThenEdit" -f devices=iPad
+#   gh workflow run macos.yml -r <branch> -f mac_filter=SyncStorage
+# "full" runs everything, for a final check before a merge.
 on:
-  pull_request:
   workflow_dispatch:
+    inputs:
+      ui_tests:
+        description: "iOS UI tests to run: Class or Class/test, separated by spaces"
+        type: string
+        default: ""
+      devices:
+        description: "Devices for those UI tests"
+        type: choice
+        options: [both, iPhone, iPad]
+        default: both
+      mac_filter:
+        description: "Mac tests to run, as a swift test --filter pattern"
+        type: string
+        default: ""
+      full:
+        description: "Run every test and build the release app"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,8 +34,50 @@ concurrency:
 
 # GitHub runs at most five macOS jobs at once, so the release bundle runs after the tests.
 jobs:
+  plan:
+    name: Plan the run
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - name: Choose the UI test shards
+        id: shards
+        env:
+          FULL: ${{ inputs.full }}
+          TESTS: ${{ inputs.ui_tests }}
+          DEVICES: ${{ inputs.devices }}
+        run: |
+          prefixed() {
+            local names=()
+            for name in $1; do names+=("BreadboardStudioiOSUITests/$name"); done
+            echo "${names[*]}"
+          }
+          shard() {
+            jq -cn --arg device "$1" --arg shard "$2" --arg only "$(prefixed "$3")" --arg skip "$(prefixed "$4")" \
+              '{device: $device, shard: $shard, only: $only, skip: $skip}'
+          }
+          # A full run is balanced by how long each test took. The last shard of each device names no
+          # tests of its own: it runs whatever the others skip, so a new test can never be left out.
+          plan() {
+            if [ "$FULL" = "true" ]; then
+              shard iPhone 1 "QALaunchUITests/testColdLaunchTime QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice QAEditorUITests/testTemplateOpensAndCanRun QAEditorUITests/testPanelsOpenAndClose QALaunchUITests/testAccessibilityAuditOfTheLaunchScreen" ""
+              shard iPhone 2 "" "QALaunchUITests/testColdLaunchTime QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice QAEditorUITests/testTemplateOpensAndCanRun QAEditorUITests/testPanelsOpenAndClose QALaunchUITests/testAccessibilityAuditOfTheLaunchScreen"
+              shard iPad 1 "QALaunchUITests/testColdLaunchTime QAEditorUITests/testEveryToolbarButtonIsHittableInBothOrientations QAEditorUITests/testPanelsOpenAndClose QAEditorUITests/testSettingsSheetOpensAndCloses QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice" ""
+              shard iPad 2 "QAEditorUITests/testTemplateOpensAndCanRun QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen QAEditorUITests/testSimulationSpeedPresetsAndDrag QAEditorUITests/testSimulateThenEdit QAEditorUITests/testNothingIsUndoableInAFreshCircuit QAEditorUITests/testEditorDoesNotStartSimulatingByItself" ""
+              shard iPad 3 "" "QALaunchUITests/testColdLaunchTime QAEditorUITests/testEveryToolbarButtonIsHittableInBothOrientations QAEditorUITests/testPanelsOpenAndClose QAEditorUITests/testSettingsSheetOpensAndCloses QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice QAEditorUITests/testTemplateOpensAndCanRun QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen QAEditorUITests/testSimulationSpeedPresetsAndDrag QAEditorUITests/testSimulateThenEdit QAEditorUITests/testNothingIsUndoableInAFreshCircuit QAEditorUITests/testEditorDoesNotStartSimulatingByItself"
+            else
+              for device in iPhone iPad; do
+                if [ "$DEVICES" = "both" ] || [ "$DEVICES" = "$device" ]; then
+                  shard "$device" chosen "$TESTS" ""
+                fi
+              done
+            fi
+          }
+          echo "shards=$(plan | jq -cs .)" >> "$GITHUB_OUTPUT"
+
   build-and-test:
     name: Build and test
+    if: ${{ inputs.full || inputs.mac_filter != '' }}
     # The package needs Swift 6.4 and the macOS 27 SDK; macos-latest is still macOS 26.
     runs-on: xcode-27
     timeout-minutes: 45
@@ -38,8 +101,9 @@ jobs:
         run: swift build --build-tests
 
       - name: Test
-        run: swift test --skip-build
+        run: swift test --skip-build ${MAC_FILTER:+--filter "$MAC_FILTER"}
         env:
+          MAC_FILTER: ${{ inputs.mac_filter }}
           # RenderSnapshotTests draw into this folder.
           RENDER_DIR: ${{ github.workspace }}/renders
 
@@ -56,7 +120,7 @@ jobs:
     name: Release app
     # Waits for the UI tests so that it never holds one of the five macOS runners they need.
     needs: ios-ui-tests
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.full }}
     # The package needs Swift 6.4 and the macOS 27 SDK; macos-latest is still macOS 26.
     runs-on: xcode-27
     timeout-minutes: 45
@@ -74,6 +138,7 @@ jobs:
 
   ios-build:
     name: Build the iOS UI tests
+    if: ${{ inputs.full || inputs.ui_tests != '' }}
     # The package needs Swift 6.4 and the macOS 27 SDK; macos-latest is still macOS 26.
     runs-on: xcode-27
     timeout-minutes: 45
@@ -116,35 +181,13 @@ jobs:
 
   ios-ui-tests:
     name: UI tests (${{ matrix.device }} ${{ matrix.shard }})
-    needs: ios-build
+    needs: [plan, ios-build]
     runs-on: xcode-27
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # Balanced by how long each test took. The last shard of each device names no tests of
-        # its own: it runs whatever the others skip, so a new test can never be left out.
-        include:
-          - device: iPhone
-            shard: 1
-            only: "BreadboardStudioiOSUITests/QALaunchUITests/testColdLaunchTime BreadboardStudioiOSUITests/QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen BreadboardStudioiOSUITests/QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice BreadboardStudioiOSUITests/QAEditorUITests/testTemplateOpensAndCanRun BreadboardStudioiOSUITests/QAEditorUITests/testPanelsOpenAndClose BreadboardStudioiOSUITests/QALaunchUITests/testAccessibilityAuditOfTheLaunchScreen"
-            skip: ""
-          - device: iPhone
-            shard: 2
-            only: ""
-            skip: "BreadboardStudioiOSUITests/QALaunchUITests/testColdLaunchTime BreadboardStudioiOSUITests/QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen BreadboardStudioiOSUITests/QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice BreadboardStudioiOSUITests/QAEditorUITests/testTemplateOpensAndCanRun BreadboardStudioiOSUITests/QAEditorUITests/testPanelsOpenAndClose BreadboardStudioiOSUITests/QALaunchUITests/testAccessibilityAuditOfTheLaunchScreen"
-          - device: iPad
-            shard: 1
-            only: "BreadboardStudioiOSUITests/QALaunchUITests/testColdLaunchTime BreadboardStudioiOSUITests/QAEditorUITests/testEveryToolbarButtonIsHittableInBothOrientations BreadboardStudioiOSUITests/QAEditorUITests/testPanelsOpenAndClose BreadboardStudioiOSUITests/QAEditorUITests/testSettingsSheetOpensAndCloses BreadboardStudioiOSUITests/QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice"
-            skip: ""
-          - device: iPad
-            shard: 2
-            only: "BreadboardStudioiOSUITests/QAEditorUITests/testTemplateOpensAndCanRun BreadboardStudioiOSUITests/QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen BreadboardStudioiOSUITests/QAEditorUITests/testSimulationSpeedPresetsAndDrag BreadboardStudioiOSUITests/QAEditorUITests/testSimulateThenEdit BreadboardStudioiOSUITests/QAEditorUITests/testNothingIsUndoableInAFreshCircuit BreadboardStudioiOSUITests/QAEditorUITests/testEditorDoesNotStartSimulatingByItself"
-            skip: ""
-          - device: iPad
-            shard: 3
-            only: ""
-            skip: "BreadboardStudioiOSUITests/QALaunchUITests/testColdLaunchTime BreadboardStudioiOSUITests/QAEditorUITests/testEveryToolbarButtonIsHittableInBothOrientations BreadboardStudioiOSUITests/QAEditorUITests/testPanelsOpenAndClose BreadboardStudioiOSUITests/QAEditorUITests/testSettingsSheetOpensAndCloses BreadboardStudioiOSUITests/QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice BreadboardStudioiOSUITests/QAEditorUITests/testTemplateOpensAndCanRun BreadboardStudioiOSUITests/QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen BreadboardStudioiOSUITests/QAEditorUITests/testSimulationSpeedPresetsAndDrag BreadboardStudioiOSUITests/QAEditorUITests/testSimulateThenEdit BreadboardStudioiOSUITests/QAEditorUITests/testNothingIsUndoableInAFreshCircuit BreadboardStudioiOSUITests/QAEditorUITests/testEditorDoesNotStartSimulatingByItself"
+        include: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       DEVICE_FAMILY: ${{ matrix.device }}
