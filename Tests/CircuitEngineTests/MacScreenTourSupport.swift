@@ -505,6 +505,13 @@ enum WindowCamera {
             return Shot(data: data, source: "screen region")
         }
 
+        // A window's picture already holds the sheets and popovers attached to it. Laying their
+        // own pictures on top would squeeze a second copy of the whole window into each.
+        if windows.count > 1, windows.dropFirst().allSatisfy({ isAttached($0, to: windows[0]) }),
+           let image = await capture(["-o", "-l\(windows[0].windowNumber)"]), let data = png(image) {
+            return Shot(data: data, source: "window with attached windows")
+        }
+
         var pieces: [(image: CGImage, frame: NSRect)] = []
         var source = "window"
         for window in windows {
@@ -519,6 +526,17 @@ enum WindowCamera {
         let image = pieces.count == 1 ? pieces[0].image : compose(pieces)
         guard let image, let data = png(image) else { return nil }
         return Shot(data: data, source: pieces.count == 1 ? source : "\(source), composed")
+    }
+
+    private static func isAttached(_ window: NSWindow, to owner: NSWindow) -> Bool {
+        var parent = window.sheetParent ?? window.parent
+        while let current = parent {
+            if current === owner {
+                return true
+            }
+            parent = current.sheetParent ?? current.parent
+        }
+        return false
     }
 
     /// A window that belongs to no `NSWindow`, such as an open menu. Blocks the main thread.

@@ -1,25 +1,86 @@
 name: Screen tour
 
+# Pictures of every screen, for review by eye. Kept apart from the normal checks so they stay quick.
 on:
+  workflow_dispatch:
   push:
     branches:
       - test/screen-screenshots
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
+
+concurrency:
+  group: screens-debug-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 
 jobs:
-  fetch:
-    name: Publish the Mac pictures already taken
+  mac:
+    name: Mac screens
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: Take the pictures
+        timeout-minutes: 30
+        run: |
+          status=0
+          swift test --skip-build --filter 'MacScreenTourTests/test(08|09|10)' > tour.log 2>&1 || status=$?
+          cat tour.log
+          echo "swift test exit status: $status"
+          if ! grep -qE 'Executed [0-9]+ tests?' tour.log; then
+            # The run stopped part way: show what macOS recorded about it.
+            sleep 30
+            for report in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do
+              [ -e "$report" ] || continue
+              echo "== $report"
+              head -c 20000 "$report"
+            done
+            exit 1
+          fi
+        env:
+          SCREEN_DIR: ${{ github.workspace }}/screens
+
+      - name: Shrink the pictures
+        if: always()
+        run: |
+          mkdir -p screens
+          for file in screens/*.png; do
+            [ -e "$file" ] || continue
+            sips -Z 1800 -s format jpeg -s formatOptions 70 "$file" --out "${file%.png}.jpg" > /dev/null && rm "$file"
+          done
+          grep 'SCREEN_TOUR' tour.log > screens/mac-log.txt || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-mac
+          path: screens
+          retention-days: 7
+
+  # Session tools cannot download artifacts, so the pictures also go to a throwaway branch.
+  publish:
+    name: Publish to tmp/screens
+    needs: mac
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: screens-mac
+          pattern: screens-*
           path: out
-          run-id: 53121862857
-          github-token: ${{ github.token }}
+          merge-multiple: true
 
       - name: Push the pictures
         working-directory: out
@@ -30,5 +91,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .
-          git commit -qm "Mac screens"
+          git commit -qm "Screens from $GITHUB_SHA"
           git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:refs/heads/tmp/screens
