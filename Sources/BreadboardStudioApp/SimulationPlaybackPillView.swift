@@ -65,7 +65,7 @@ final class SimulationPlaybackPillView: NSView {
 }
 
 /// The speed control, which a mouse wheel or two fingers move smoothly between presets.
-private final class SpeedScrollView: NSHostingView<SpeedControlHost> {
+final class SpeedScrollView: NSHostingView<SpeedControlHost> {
     private let viewModel: StudioViewModel
     private let scroller = SpeedScroller()
 
@@ -97,7 +97,7 @@ private final class SpeedScrollView: NSHostingView<SpeedControlHost> {
     }
 }
 
-private struct SpeedControlHost: View {
+struct SpeedControlHost: View {
     @ObservedObject var viewModel: StudioViewModel
 
     var body: some View {

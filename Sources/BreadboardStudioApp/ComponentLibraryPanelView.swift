@@ -109,10 +109,15 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     func controlTextDidChange(_ notification: Notification) { update() }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        // Return places the first match.
-        guard selector == #selector(NSResponder.insertNewline(_:)), !query.isEmpty,
-              let first = rows.lazy.compactMap(\.placeable).first else { return false }
-        first.place(in: viewModel)
+        // Return places the best match, which need not be the first one listed.
+        guard selector == #selector(NSResponder.insertNewline(_:)), !query.isEmpty else { return false }
+        if let best = ComponentCatalog.shared.search(query).first {
+            LibraryItem.component(best).place(in: viewModel)
+        } else if let first = rows.lazy.compactMap(\.placeable).first {
+            first.place(in: viewModel)
+        } else {
+            return false
+        }
         return true
     }
 

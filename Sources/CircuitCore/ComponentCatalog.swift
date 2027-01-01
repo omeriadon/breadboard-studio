@@ -71,12 +71,27 @@ public final class ComponentCatalog: @unchecked Sendable {
     public func search(_ query: String) -> [ComponentDescriptor] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !trimmed.isEmpty else { return allDescriptors }
-        return allDescriptors.filter {
-            $0.displayName.lowercased().contains(trimmed)
-            || $0.typeID.lowercased().contains(trimmed)
-            || $0.summary.lowercased().contains(trimmed)
-            || $0.category.rawValue.lowercased().contains(trimmed)
-        }
+        return allDescriptors
+            .enumerated()
+            .compactMap { index, descriptor in
+                Self.rank(descriptor, for: trimmed).map { (rank: $0, index: index, descriptor: descriptor) }
+            }
+            .sorted { ($0.rank, $0.index) < ($1.rank, $1.index) }
+            .map(\.descriptor)
+    }
+
+    /// How well a part answers a search, best first, or nil when it does not match at all.
+    public static func rank(_ descriptor: ComponentDescriptor, for query: String) -> Int? {
+        let query = query.lowercased()
+        let name = descriptor.displayName.lowercased()
+        if name == query { return 0 }
+        if name.hasPrefix(query) { return 1 }
+        if name.split(separator: " ").contains(where: { $0.hasPrefix(query) }) { return 2 }
+        if name.contains(query) { return 3 }
+        if descriptor.typeID.lowercased().contains(query) { return 4 }
+        if descriptor.summary.lowercased().contains(query) { return 5 }
+        if descriptor.category.rawValue.lowercased().contains(query) { return 6 }
+        return nil
     }
 }
 

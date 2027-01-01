@@ -98,7 +98,16 @@ class QAAppTestCase: XCTestCase {
 
     /// Every label currently on screen.
     func visibleText() -> [String] {
-        let elements = app.staticTexts.allElementsBoundByIndex + app.buttons.allElementsBoundByIndex
-        return elements.map(\.label)
+        // One snapshot of the whole screen, because elements come and go while the
+        // file browser loads and asking for them one at a time then fails.
+        guard let snapshot = try? app.snapshot() else {
+            XCTFail("the screen could not be read")
+            return []
+        }
+        func labels(in element: any XCUIElementSnapshot) -> [String] {
+            let own = element.elementType == .staticText || element.elementType == .button
+            return (own ? [element.label] : []) + element.children.flatMap(labels)
+        }
+        return labels(in: snapshot)
     }
 }

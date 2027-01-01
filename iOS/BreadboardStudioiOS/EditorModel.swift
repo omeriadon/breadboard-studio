@@ -69,6 +69,8 @@ final class EditorModel: ObservableObject {
         didSet { if oldValue != tool { previousTool = oldValue } }
     }
     @Published var placement: Placement?
+    /// A short warning shown over the canvas.
+    @Published var notice: String?
     /// Set by ⌘F until the component search field has taken the keyboard.
     @Published var wantsComponentSearch = false
     private var feltMoveDelta = GridPoint.zero
@@ -645,6 +647,7 @@ final class EditorModel: ObservableObject {
     }
 
     func addWire(from start: PinEndpoint, to end: PinEndpoint, in mode: CanvasViewMode) {
+        warnIfShorting(from: start, to: end)
         let options = displayOptions
         edit(in: mode) { updated in
             guard start != end,
@@ -667,7 +670,9 @@ final class EditorModel: ObservableObject {
 
     /// Moves the selection `delta` squares from where `original` had it. It works on the current
     /// document, so edits arriving from another device survive the move.
-    func moveSelection(from original: CircuitDocument, by delta: GridPoint, in mode: CanvasViewMode) {
+    /// Returns what the move felt like, if it reached a new square.
+    @discardableResult
+    func moveSelection(from original: CircuitDocument, by delta: GridPoint, in mode: CanvasViewMode) -> HapticEvent? {
         var componentIDs = selection.componentIDs
         // Parts plugged into a moving board ride along.
         for board in original.breadboards where selection.breadboardIDs.contains(board.id) {
@@ -701,15 +706,17 @@ final class EditorModel: ObservableObject {
                 }
             }
         }
-        guard delta != feltMoveDelta else { return }
+        guard delta != feltMoveDelta else { return nil }
         // At the start of a move, what already lines up is not news.
         if feltMoveDelta == .zero {
             feltAlignments = PartAlignment.lines(moving: componentIDs, in: original)
         }
         feltMoveDelta = delta
         let alignments = PartAlignment.lines(moving: componentIDs, in: drawnDocument(in: mode))
-        haptic(alignments.subtracting(feltAlignments).isEmpty ? .gridStep : .align)
+        let event: HapticEvent = alignments.subtracting(feltAlignments).isEmpty ? .gridStep : .align
+        haptic(event)
         feltAlignments = alignments
+        return event
     }
 
     /// Moves the selection by whole grid squares, as one undo step.
@@ -725,6 +732,22 @@ final class EditorModel: ObservableObject {
     func haptic(_ event: HapticEvent) {
         guard settings.hapticFeedback else { return }
         Haptics.play(event)
+    }
+
+    /// A wire from one leg of a two-leg part to the other leaves the part doing nothing.
+    private func warnIfShorting(from start: PinEndpoint, to end: PinEndpoint) {
+        guard case .componentPin(let first, let firstPin) = start,
+              case .componentPin(let second, let secondPin) = end,
+              first == second, firstPin != secondPin,
+              let component = document.component(id: first),
+              document.descriptor(for: component.typeID)?.pins.count == 2 else { return }
+        let message = "\(component.label) is shorted: the wire joins both of its pins."
+        notice = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if self?.notice == message { self?.notice = nil }
+        }
     }
 
     func rotateSelection() {

@@ -34,6 +34,9 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         case marquee(start: CGPoint)
     }
     private var drag: Drag?
+    private var feltEndpoint: PinEndpoint?
+    /// A `UICanvasFeedbackGenerator`, held untyped because it needs iOS 17.5.
+    private var canvasFeedback: Any?
     private var touchStart = CGPoint.zero
     private var usingPencil = false
     /// First end of a wire made with two taps.
@@ -122,7 +125,9 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     private func zoomBy(_ factor: CGFloat, around anchor: CGPoint) {
         followsContent = false
         let fixed = world(anchor)
-        zoom = max(0.15, min(6, zoom * factor))
+        let next = max(0.15, min(6, zoom * factor))
+        if next != zoom, next == 0.15 || next == 6 { model.haptic(.limit) }
+        zoom = next
         offset = CGPoint(x: anchor.x - fixed.x * zoom, y: anchor.y - fixed.y * zoom)
         setNeedsDisplay()
     }
@@ -333,6 +338,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             } else {
                 wireStart = endpoint
                 wireTip = point
+                model.haptic(.tap)
             }
             setNeedsDisplay()
             return
@@ -371,10 +377,15 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
                 offset.y += translation.y
                 gesture.setTranslation(.zero, in: self)
             case .move(let start, let original):
-                move(from: original, by: CGPoint(x: world(location).x - start.x, y: world(location).y - start.y))
+                move(
+                    from: original,
+                    by: CGPoint(x: world(location).x - start.x, y: world(location).y - start.y),
+                    at: location
+                )
             case .wire(let start):
                 wireStart = start
                 wireTip = world(location)
+                feelSnap(at: location, from: start)
             case .marquee(let start):
                 let end = world(location)
                 marquee = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
@@ -400,6 +411,25 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             break
         }
         setNeedsDisplay()
+    }
+
+    /// A tick each time the loose end of a wire reaches a different pin or hole.
+    private func feelSnap(at location: CGPoint, from start: PinEndpoint) {
+        let endpoint = hit(location)?.endpoint
+        let snapped = endpoint == start ? nil : endpoint
+        if snapped != nil, snapped != feltEndpoint {
+            model.haptic(.snapPin)
+            pencilFeedback(at: location)
+        }
+        feltEndpoint = snapped
+    }
+
+    /// Reaches Apple Pencil Pro and a Magic Keyboard trackpad, which the impact generators do not.
+    private func pencilFeedback(at location: CGPoint) {
+        guard model.settings.hapticFeedback, #available(iOS 17.5, *) else { return }
+        let generator = canvasFeedback as? UICanvasFeedbackGenerator ?? UICanvasFeedbackGenerator(view: self)
+        canvasFeedback = generator
+        generator.alignmentOccurred(at: location)
     }
 
     private func beginDrag(from start: CGPoint, isScroll: Bool) -> Drag {
@@ -432,14 +462,17 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         return .move(start: world(start), original: shown)
     }
 
-    private func move(from original: CircuitDocument, by translation: CGPoint) {
-        model.moveSelection(from: original, by: GridPoint.fromCanvasPoint(translation), in: mode)
+    private func move(from original: CircuitDocument, by translation: CGPoint, at location: CGPoint) {
+        if model.moveSelection(from: original, by: GridPoint.fromCanvasPoint(translation), in: mode) == .align {
+            pencilFeedback(at: location)
+        }
     }
 
     private func endDrag() {
         if case .move = drag { model.commitUndoGroup() }
         drag = nil
         marquee = nil
+        feltEndpoint = nil
     }
 
     @objc private func twoFingerPanned(_ gesture: UIPanGestureRecognizer) {

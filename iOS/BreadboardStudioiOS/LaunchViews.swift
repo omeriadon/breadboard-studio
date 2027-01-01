@@ -342,6 +342,9 @@ final class LaunchHeroLockupView: UIView {
 
     var onJoin: (() -> Void)?
 
+    /// A wide screen centres a column; a phone has room for one row beside the Join button.
+    private var columnConstraints: [NSLayoutConstraint] = []
+    private var rowConstraints: [NSLayoutConstraint] = []
     private var iconWidthConstraint: NSLayoutConstraint?
     private var iconHeightConstraint: NSLayoutConstraint?
 
@@ -395,10 +398,7 @@ final class LaunchHeroLockupView: UIView {
             accentTraceRule.widthAnchor.constraint(equalToConstant: 148),
             accentTraceRule.heightAnchor.constraint(equalToConstant: 10),
 
-            contentStack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            contentStack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            contentStack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 6),
-            contentStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6),
+            contentStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
             contentStack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
             contentStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
 
@@ -407,6 +407,16 @@ final class LaunchHeroLockupView: UIView {
             joinButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
             joinButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
         ])
+
+        columnConstraints = [
+            contentStack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            contentStack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+        ]
+        rowConstraints = [
+            contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            contentStack.centerYAnchor.constraint(equalTo: joinButton.centerYAnchor),
+            contentStack.trailingAnchor.constraint(lessThanOrEqualTo: joinButton.leadingAnchor, constant: -8),
+        ]
 
         setContentHuggingPriority(.required, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .vertical)
@@ -455,7 +465,11 @@ final class LaunchHeroLockupView: UIView {
         let isDark = traitCollection.userInterfaceStyle == .dark
         let isRegular = traitCollection.horizontalSizeClass == .regular
 
-        let iconSize: CGFloat = isRegular ? 100 : 56
+        let iconSize: CGFloat = isRegular ? 100 : 36
+        NSLayoutConstraint.deactivate(isRegular ? rowConstraints : columnConstraints)
+        NSLayoutConstraint.activate(isRegular ? columnConstraints : rowConstraints)
+        contentStack.axis = isRegular ? .vertical : .horizontal
+        contentStack.setCustomSpacing(10, after: appIconView)
         // A phone has little room above the Recents sheet.
         accentTraceRule.isHidden = !isRegular
         taglineLabel.isHidden = !isRegular
@@ -565,6 +579,8 @@ private final class LaunchAppIconView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Before the first real layout the insets below would give negative sizes, which CoreGraphics rejects.
+        guard bounds.width > 1, bounds.height > 1 else { return }
         let cornerRadius = bounds.width * 0.225
         squircleContainer.layer.cornerRadius = cornerRadius
         shadowContainer.layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: cornerRadius).cgPath

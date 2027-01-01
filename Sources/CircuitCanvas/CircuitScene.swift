@@ -282,6 +282,15 @@ public struct CircuitScene {
 
         if let wirePreview, let start = document.worldPosition(for: wirePreview.start) {
             drawPreview(from: start, to: GridPoint.fromCanvasPoint(wirePreview.to), wireWidth: wireWidth, in: ctx)
+            // Marks where the wire starts, which is all there is to see until the other end moves.
+            let origin = start.toCanvasPoint()
+            let color = theme.color(for: options.wireColor)
+            ctx.setFillColor(color.copy(alpha: 0.25) ?? color)
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(2)
+            let ring = CGRect(x: origin.x - 11, y: origin.y - 11, width: 22, height: 22)
+            ctx.fillEllipse(in: ring)
+            ctx.strokeEllipse(in: ring)
         }
     }
 
