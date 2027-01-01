@@ -97,11 +97,30 @@ struct Junction {
         return (saturation * (e.value - 1), g / (1 + onResistance * g))
     }
 
-    /// The reverse breakdown current flowing at a reverse voltage of `reverse` volts.
+    /// The breakdown current flowing with `reverse` volts across the part, whose own breakdown is `voltage`.
+    ///
+    /// The series resistance carries it too, as it does in SPICE.
     private func breakdownBranch(_ reverse: Double, at voltage: Double) -> (i: Double, g: Double) {
         let scale = 2 * SemiconductorPhysics.thermalVoltage
-        let e = SemiconductorPhysics.exponential((reverse - voltage) / scale)
-        return (Self.breakdownCurrent * e.value, Self.breakdownCurrent * e.slope / scale)
+        var vd = reverse
+        if onResistance > 0, reverse > voltage {
+            // Solve vd + Rs * i(vd) = reverse. The function is convex, so Newton from above descends onto the root.
+            vd = min(reverse, voltage + scale * log((reverse - voltage) / (onResistance * Self.breakdownCurrent) + 1))
+        }
+        if onResistance > 0 {
+            for _ in 0..<60 {
+                let e = SemiconductorPhysics.exponential((vd - voltage) / scale)
+                let error = vd + onResistance * Self.breakdownCurrent * e.value - reverse
+                let step = error / (1 + onResistance * Self.breakdownCurrent * e.slope / scale)
+                vd -= step
+                if abs(step) < 1e-12 {
+                    break
+                }
+            }
+        }
+        let e = SemiconductorPhysics.exponential((vd - voltage) / scale)
+        let g = Self.breakdownCurrent * e.slope / scale
+        return (Self.breakdownCurrent * e.value, g / (1 + onResistance * g))
     }
 
     func evaluate(_ v: Double) -> (i: Double, g: Double) {
