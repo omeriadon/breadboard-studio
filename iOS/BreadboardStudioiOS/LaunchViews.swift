@@ -338,13 +338,15 @@ final class LaunchHeroLockupView: UIView {
     private let studioBadge = StudioBadgeView()
     private let taglineLabel = UILabel()
     private let accentTraceRule = SchematicRuleView()
+    private let joinButton = UIButton(type: .system)
+
+    var onJoin: (() -> Void)?
 
     private var iconWidthConstraint: NSLayoutConstraint?
     private var iconHeightConstraint: NSLayoutConstraint?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        isUserInteractionEnabled = false
         translatesAutoresizingMaskIntoConstraints = false
 
         contentStack.axis = .vertical
@@ -376,6 +378,11 @@ final class LaunchHeroLockupView: UIView {
         contentStack.setCustomSpacing(10, after: taglineLabel)
         contentStack.addArrangedSubview(accentTraceRule)
 
+        joinButton.translatesAutoresizingMaskIntoConstraints = false
+        joinButton.accessibilityLabel = "Join a Circuit"
+        joinButton.addAction(UIAction { [weak self] _ in self?.onJoin?() }, for: .primaryActionTriggered)
+        addSubview(joinButton)
+
         let iconW = appIconView.widthAnchor.constraint(equalToConstant: 56)
         let iconH = appIconView.heightAnchor.constraint(equalToConstant: 56)
         iconWidthConstraint = iconW
@@ -393,11 +400,15 @@ final class LaunchHeroLockupView: UIView {
             contentStack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 6),
             contentStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6),
             contentStack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
-            contentStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16)
+            contentStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
+
+            joinButton.topAnchor.constraint(equalTo: topAnchor),
+            joinButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            joinButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            joinButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
         ])
 
         setContentHuggingPriority(.required, for: .vertical)
-        setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -415,9 +426,29 @@ final class LaunchHeroLockupView: UIView {
         super.didMoveToSuperview()
         guard let superview else { return }
         NSLayoutConstraint.activate([
-            centerXAnchor.constraint(equalTo: superview.centerXAnchor),
+            leadingAnchor.constraint(equalTo: superview.safeAreaLayoutGuide.leadingAnchor),
+            trailingAnchor.constraint(equalTo: superview.safeAreaLayoutGuide.trailingAnchor),
             topAnchor.constraint(equalTo: superview.safeAreaLayoutGuide.topAnchor, constant: 4)
         ])
+    }
+
+    /// Only the button takes touches, so the rest of the screen stays reachable.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        joinButton.frame.contains(point)
+    }
+
+    private func styleJoinButton(isRegular: Bool) {
+        var configuration: UIButton.Configuration
+        if #available(iOS 26.0, *) {
+            configuration = .glass()
+        } else {
+            configuration = .gray()
+        }
+        configuration.image = UIImage(systemName: "person.2.wave.2")
+        configuration.title = isRegular ? "Join a Circuit" : nil
+        configuration.imagePadding = 8
+        configuration.baseForegroundColor = .label
+        joinButton.configuration = configuration
     }
 
     private func applyAppearanceAndMetrics() {
@@ -432,6 +463,7 @@ final class LaunchHeroLockupView: UIView {
         iconHeightConstraint?.constant = iconSize
 
         brandTitleLabel.updateStyle(isRegular: isRegular, isDark: isDark)
+        styleJoinButton(isRegular: isRegular)
 
         let taglineFont = UIFont.monospacedSystemFont(ofSize: isRegular ? 12 : 10.5, weight: .semibold)
         let taglineColor = isDark
@@ -814,9 +846,10 @@ private final class StudioBadgeView: UIView {
 
     private func applyAppearance() {
         let isDark = traitCollection.userInterfaceStyle == .dark
+        // Small text on a tinted pill needs a deeper blue than the accent to stay readable.
         let accent: UIColor = isDark
-            ? UIColor(red: 0.36, green: 0.78, blue: 1.00, alpha: 1)
-            : UIColor(red: 0.00, green: 0.44, blue: 0.94, alpha: 1)
+            ? UIColor(red: 0.64, green: 0.88, blue: 1.00, alpha: 1)
+            : UIColor(red: 0.00, green: 0.24, blue: 0.56, alpha: 1)
 
         backgroundColor = isDark
             ? UIColor(red: 0.00, green: 0.478, blue: 1.00, alpha: 0.18)

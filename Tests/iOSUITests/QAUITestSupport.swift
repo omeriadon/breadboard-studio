@@ -66,18 +66,17 @@ class QAAppTestCase: XCTestCase {
             }
             print("Join button \(index) did nothing")
         }
-        let options = XCTExpectedFailure.Options()
-        options.isStrict = false
-        XCTExpectFailure("BUG: Join Network on the launch screen does nothing", options: options) {
-            XCTFail("no Join button opened the sheet")
-        }
+        XCTFail("no Join button opened the sheet")
         return false
     }
 
-    /// A slow hosted simulator can drop the first tap on the launch screen, so it is repeated once.
+    /// A slow hosted simulator can drop a tap while the file browser is still loading, so it waits and retries.
     func tapOnLaunchScreen(_ title: String, expecting next: String) {
+        _ = button("Recents").waitForExistence(timeout: 20)
         tap(title)
-        if !button(next).waitForExistence(timeout: 30), button(title).isHittable {
+        for _ in 0..<2 {
+            if button(next).waitForExistence(timeout: 30) { return }
+            guard button(title).isHittable else { break }
             print("\(title) tap ignored, tapping again")
             button(title).tap()
         }

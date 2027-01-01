@@ -7,23 +7,41 @@ permissions:
   contents: read
 
 jobs:
-  renders:
-    name: Print the renders
+  debug:
+    name: Debug iPad launch screen
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Render
-        run: swift test --filter RenderSnapshotTests
-        env:
-          RENDER_DIR: ${{ github.workspace }}/renders
-      - name: Print small copies
+      - name: Boot an iPad
         run: |
-          for f in renders/parts/*.png renders/schematic/*-dark.png; do
-            sips -Z 500 -s format jpeg -s formatOptions 60 "$f" --out /tmp/s.jpg >/dev/null
-            echo "BBSHOT $(basename "$f" .png) $(base64 -i /tmp/s.jpg)"
-          done
+          udid=$(xcrun simctl list devices available --json | jq -r '
+            [.devices | to_entries[]
+              | select(.key | contains("SimRuntime.iOS"))
+              | .key as $runtime
+              | .value[]
+              | select(.name | startswith("iPad"))
+              | {udid, version: ($runtime | [scan("[0-9]+") | tonumber])}]
+            | sort_by(.version) | last | .udid')
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b
+      - name: Run the debug tests
+        run: |
+          xcrun simctl spawn "$SIMULATOR_UDID" launchctl setenv CG_NUMERICS_SHOW_BACKTRACE 1
+          xcrun simctl spawn "$SIMULATOR_UDID" log stream --level debug --style compact \
+            --predicate 'eventMessage CONTAINS "BBDEBUG" OR (processImagePath CONTAINS "Breadboard" AND (messageType == error OR messageType == fault OR eventMessage CONTAINS[c] "present"))' > app.log 2>&1 &
+          xcodebuild test \
+            -project iOS/BreadboardStudioiOS.xcodeproj \
+            -scheme BreadboardStudioiOS \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -parallel-testing-enabled NO \
+            -only-testing:BreadboardStudioiOSUITests/ZZDebugUITests \
+            -only-testing:BreadboardStudioiOSUITests/QALaunchUITests \
+            -only-testing:BreadboardStudioiOSUITests/QAEditorUITests || true
+      - name: Show the app log
+        if: always()
+        run: cut -c1-600 app.log | head -600

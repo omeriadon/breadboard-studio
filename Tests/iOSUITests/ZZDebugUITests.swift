@@ -25,20 +25,27 @@ final class ZZDebugUITests: QAAppTestCase {
         Thread.sleep(forTimeInterval: 25)
         dump("launch")
         buttons()
-        let more = app.buttons.matching(NSPredicate(format: "label IN %@", ["More", "Overflow"])).firstMatch
-        let visible = app.buttons.matching(NSPredicate(format: "label == %@", "Join a Circuit"))
-            .allElementsBoundByIndex.last(where: { $0.isHittable })
-        if let visible, visible.frame.minY > 200 {
-            visible.tap()
-        } else if more.exists {
-            more.tap()
-            Thread.sleep(forTimeInterval: 5)
-            dump("more")
-            buttons()
-            button("Join a Circuit").tap()
-        }
+        let join = app.buttons.matching(NSPredicate(format: "label == %@", "Join a Circuit"))
+            .allElementsBoundByIndex.max(by: { $0.frame.width < $1.frame.width })
+        join?.tap()
         Thread.sleep(forTimeInterval: 10)
         dump("after-join")
+        buttons()
+    }
+
+    func testDebugToolbarHitArea() {
+        require("New Circuit")
+        Thread.sleep(forTimeInterval: 20)
+        tap("New Circuit")
+        _ = button("Zoom to Fit").waitForExistence(timeout: 90)
+        Thread.sleep(forTimeInterval: 5)
+        let settings = require("Settings")
+        print("BBBUTTON before \(settings.frame)")
+        settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: 21))
+            .tap()
+        Thread.sleep(forTimeInterval: 5)
+        dump("below-settings")
         buttons()
     }
 

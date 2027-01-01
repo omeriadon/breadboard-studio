@@ -41,12 +41,6 @@ final class QALaunchUITests: QAAppTestCase {
 
     func testAccessibilityAuditOfTheLaunchScreen() throws {
         require("New Circuit")
-        let options = XCTExpectedFailure.Options()
-        options.isStrict = false
-        options.issueMatcher = { issue in
-            issue.compactDescription.contains("Contrast")
-        }
-        XCTExpectFailure("BUG: launch screen text fails the contrast audit", options: options)
         try app.performAccessibilityAudit()
     }
 

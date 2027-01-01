@@ -673,7 +673,8 @@ public enum ComponentRenderer {
 
             // Draw pin labels (boards draw their own compact silkscreen labels inside)
             if renderStyle == .schematic, let number = packagePinNumber(pin, descriptor: descriptor) {
-                let side: CGFloat = pinLabelOffset(for: pin, component: component, descriptor: descriptor).x < 0 ? -1 : 1
+                let offset = pinLabelOffset(for: pin, component: component, descriptor: descriptor, labelWidth: 0)
+                let side: CGFloat = offset.x < 0 ? -1 : 1
                 drawText(
                     String(number),
                     at: CGPoint(x: p.x - side * 6, y: p.y - 6),
@@ -686,8 +687,13 @@ public enum ComponentRenderer {
                 && !(renderStyle == .schematic && drawsSymbolWithoutPinNames(descriptor))
                 // Under a three-pin part the ground symbol already says which pin this is.
                 && !(component.isSchematicSymbol && descriptor.pins.count == 3 && pin.role == .ground) {
-                let offset = pinLabelOffset(for: pin, component: component, descriptor: descriptor)
                 let lblFont = cachedMonospacedFont(size: 8.5, weight: .semibold)
+                let offset = pinLabelOffset(
+                    for: pin,
+                    component: component,
+                    descriptor: descriptor,
+                    labelWidth: textSize(pin.label, font: lblFont).width
+                )
                 drawText(
                     pin.label,
                     at: CGPoint(x: p.x + offset.x, y: p.y + offset.y),
@@ -1407,19 +1413,33 @@ public enum ComponentRenderer {
         return right.firstIndex { $0.id == pin.id }.map { left.count + $0 + 1 }
     }
 
-    private static func pinLabelOffset(for pin: PinDefinition, component: ComponentInstance, descriptor: ComponentDescriptor) -> CGPoint {
-        let localCenter = CGPoint(x: Double(descriptor.bodySize.width) / 2.0, y: Double(descriptor.bodySize.height) / 2.0)
-        let rot = component.localOffset(for: pin).rotated(by: component.rotation)
+    private static func pinLabelOffset(
+        for pin: PinDefinition,
+        component: ComponentInstance,
+        descriptor: ComponentDescriptor,
+        labelWidth: CGFloat
+    ) -> CGPoint {
+        let size = descriptor.bodySize
+        let localCenter = CGPoint(x: Double(size.width) / 2.0, y: Double(size.height) / 2.0)
+        let local = component.localOffset(for: pin)
+        let rot = local.rotated(by: component.rotation)
         let rotCenter = GridPoint(x: Int(localCenter.x.rounded()), y: Int(localCenter.y.rounded())).rotated(by: component.rotation)
         let dx = rot.x - rotCenter.x
         let dy = rot.y - rotCenter.y
-        if abs(dx) >= abs(dy) {
-            return CGPoint(x: dx < 0 ? -12 : 12, y: -9)
-        } else {
-            // Place beside the vertical lead so pin numbers never collide with the
-            // centered component value label above or with vertical connecting wires.
-            return CGPoint(x: 9, y: dy < 0 ? 7 : -7)
+
+        // The edge the pin is on says which way its lead runs, corner pins included.
+        let onSide = local.x <= 0 || local.x >= size.width
+        let onTopOrBottom = local.y <= 0 || local.y >= size.height
+        let isTurned = component.rotation == .deg90 || component.rotation == .deg270
+        let isVerticalLead = onSide == onTopOrBottom
+            ? abs(dy) > abs(dx)
+            : onTopOrBottom != isTurned
+
+        if isVerticalLead {
+            // Level with the pad, so the name stays off the body and the other pads.
+            return CGPoint(x: 6 + labelWidth / 2, y: 0)
         }
+        return CGPoint(x: dx < 0 ? -12 : 12, y: -9)
     }
 
     private static func componentValueSubtitle(
@@ -2062,9 +2082,23 @@ public enum ComponentRenderer {
         ctx.setFillColor(theme.componentBodyFill)
         ctx.fill(body)
         ctx.stroke(body)
-        let name = fitted(title, size: 9, minimumSize: 6.5, weight: .bold, width: max(30, body.width - 46))
-        drawText(name.text, at: CGPoint(x: body.midX, y: body.midY - 6), font: name.font, color: theme.textPrimary, in: ctx)
-        drawText(subtitle, at: CGPoint(x: body.midX, y: body.midY + 6), font: cachedSystemFont(size: 6.5, weight: .semibold), color: theme.textSecondary, in: ctx)
+        // Where the names would run into the pin labels they run along the chip instead.
+        let room = max(30, body.width - 46)
+        let detailFont = cachedSystemFont(size: 6.5, weight: .semibold)
+        let widest = max(
+            textSize(title, font: cachedMonospacedFont(size: 9, weight: .bold)).width,
+            textSize(subtitle, font: detailFont).width
+        )
+        let runsAlong = widest > room && body.height > body.width
+        ctx.saveGState()
+        ctx.translateBy(x: body.midX, y: body.midY)
+        if runsAlong {
+            ctx.rotate(by: -.pi / 2)
+        }
+        let name = fitted(title, size: 9, minimumSize: 6.5, weight: .bold, width: runsAlong ? body.height - 24 : room)
+        drawText(name.text, at: CGPoint(x: 0, y: -6), font: name.font, color: theme.textPrimary, in: ctx)
+        drawText(subtitle, at: CGPoint(x: 0, y: 6), font: detailFont, color: theme.textSecondary, in: ctx)
+        ctx.restoreGState()
         let pinFont = cachedMonospacedFont(size: 6.5, weight: .semibold)
         for pin in descriptor.pins {
             let py = CGFloat(pin.offset.y) * pitch
