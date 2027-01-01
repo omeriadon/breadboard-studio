@@ -287,8 +287,10 @@ struct MOSFETModel: ComponentSimulationModel {
         c.transconductance(from: drain, to: source, control: "gate", source, part.gm)
         c.current(from: drain, to: source, sign * (part.i - part.gm * vgs - part.gds * vds))
 
-        // Body diode from source to drain (drain to source for P-channel).
-        let body = Junction(forward: 0.8, onResistance: 0.05, saturation: 1e-12)
+        // Body diode from source to drain (drain to source for P-channel). Past its rating it avalanches,
+        // which is where the energy of an unclamped inductive load goes.
+        let rating = max(c.double("breakdownVoltage", 60), 1)
+        let body = Junction(forward: 0.8, onResistance: 0.05, breakdown: rating, saturation: 1e-12)
         body.stamp(&c, isPChannel ? "drain" : "source", isPChannel ? "source" : "drain", key: "vbody")
     }
 
