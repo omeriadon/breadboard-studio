@@ -315,6 +315,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             )
             item.isEnabled = isEnabled
             item.tintColor = isOn ? activeTint : nil
+            if isOn, #available(iOS 26.0, *) { item.style = .prominent }
             item.accessibilityLabel = title
             // Setting traits replaces the ones UIKit derives, so a disabled button has to say so itself.
             var traits: UIAccessibilityTraits = [.button]

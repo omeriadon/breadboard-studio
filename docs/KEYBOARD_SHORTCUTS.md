@@ -40,7 +40,11 @@ Taken from the code: the menu bar in `AppDelegate`, the key handlers in `Circuit
 | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Breadboard / Schematic / PCB view |
 | ⌥⌘S | Split view |
 | ⇧⌘P | Command palette |
-| ⌘1 / ⌘2 / ⌘4 | Library sidebar / Inspector sidebar / Mini-map |
+| ⌘1 / ⌘2 | Library sidebar / Inspector sidebar |
+| ⌃⌘M | Mini-map |
+| ⌘F | Find a component |
+| ⌥⌘I | AI Assistant |
+| ⌃⌘4 | 3D preview |
 | ⌥⌘B | Bill of materials |
 | ⌘+ / ⌘− | Zoom in / out |
 | ⌘0 / ⌘9 | Actual size / Zoom to fit |
@@ -56,6 +60,7 @@ Taken from the code: the menu bar in `AppDelegate`, the key handlers in `Circuit
 |---|---|
 | Return | Finish the wire at its last bend. With no bends, cancel it. Commits a move or drag. |
 | Esc | Cancel the current gesture, probe, placement or wire, then leave the tool, then clear the selection |
+| Arrows / ⇧ arrows | Move the selection one / five grid squares |
 | ⌫ or ⌦ | Remove the last bend while wiring, otherwise delete the selection |
 | Tab or F | Flip the elbow while wiring |
 | R / ⇧R | Rotate the part being placed, or the selection |
@@ -83,6 +88,7 @@ Taken from the code: the menu bar in `AppDelegate`, the key handlers in `Circuit
 | Return, or double-click | Finish the route |
 | Esc | Cancel the route, then leave the tool, then clear the selection |
 | ⌫ or ⌦ | Delete the selected traces and vias |
+| Arrows / ⇧ arrows | Move the selected footprints one / five grid squares |
 | Space + drag | Pan |
 | ⇧ click | Add to the selection |
 
@@ -117,11 +123,10 @@ Clashes with macOS conventions, left for the owner to decide:
 
 - ⌘P usually prints. Here it toggles simulation.
 - ⇧⌘P opens the command palette, which sits next to ⌘P.
-- ⌘1, ⌘2 and ⌘4 toggle panels while ⌃⌘1–⌃⌘3 switch views. Most apps give views the plain ⌘ digits.
+- ⌘1 and ⌘2 toggle panels while ⌃⌘1–⌃⌘3 switch views. Most apps give views the plain ⌘ digits.
 
 Missing or hard to find:
 
 - The iPad has no shortcuts for duplicate, save, copy, paste, select all, tools or view switching.
-- Canvas-only keys (Tab, F, Return, /, Space-drag) do not appear in the menu bar, so the Keyboard Shortcuts window does not list them.
 
 Suggested changes: move simulation to ⌘R, keep ⌘P free for printing, and add the iPad shortcuts above.

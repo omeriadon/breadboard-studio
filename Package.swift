@@ -47,6 +47,9 @@ let package = Package(
             dependencies: ["CircuitCore", "CircuitEngine"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
+                // Richer trackpad haptics through a private framework. Remove this line
+                // before an App Store or TestFlight build.
+                .define("PRIVATE_HAPTICS"),
                 // Swift 6.4 (Xcode 27.3 RC) crashes optimizing several functions in this
                 // module. Remove once a release build succeeds without it.
                 .unsafeFlags(["-Onone"], .when(configuration: .release))

@@ -1,15 +1,6 @@
 # QA gaps found
 
-An adversarial test suite for Breadboard Studio. No production code under `Sources/` changed. Every assertion stays strict; real failures are wrapped in `withKnownIssue("BUG: …")` or `("GAP: …")` (`XCTExpectFailure` in the UI tests), so CI stays green, prints the count, and fails when one is fixed and its marker needs removing.
-
-## Result on the Mac
-
-macOS runner, Xcode 27.3, debug build, `swift test`.
-
-- **959 Swift Testing functions and 8 XCTest tests pass**, with 25 known issues.
-- Counting each parameterised argument as a case, that is about **4,050 cases**.
-- New in this PR: **269 test functions, about 3,045 cases**. Most cases are sweeps over the 140 catalog parts, so the function count is the better measure of distinct checks.
-- New iPhone and iPad UI tests: **17**, run by CI on simulators. All 17 run on iPad; iPhone runs 14 and skips 3 iPad-only ones. Both pass with the known issues below.
+An adversarial test suite for Breadboard Studio. Every assertion is strict.
 
 ## New tests by area
 
@@ -30,29 +21,17 @@ macOS runner, Xcode 27.3, debug build, `swift test`.
 | Sync under bad networks, security, framing | 15 | 94 |
 | Speed budgets | 9 | 17 |
 
-## Bugs
+## Status
 
-1. **Boost module can freeze the app.** `boost_mt3608` fed through resistors never converges. On Linux one 1 ms step took about 12 seconds.
-2. **Seven chips create voltage from nothing.** `opamp_tl072`, `opamp_ne5532`, `ota_lm13700`, `dac_mcp4725`, `hbridge_drv8833`, `rs485_max485` and `lipo_charger_tp4056` push a pin above the only supply. In the chips that drive outputs, sunk current appears to flow back into VCC instead of ground.
-3. **A capacitor's Max Voltage setting does nothing.** The engine reads `voltageRating`. A 10 V capacitor at 20 V reads as fine, and a 100 V one at 30 V reads as overloaded.
-4. **An over-voltage capacitor gives no message** in diagnostics or the rules check.
-5. **A file from a newer app version opens silently**, so saving it can lose data.
-6. **The Inspector collapses** if the stored sidebar width is below 200 pt, because it is not clamped on load.
-7. **Two parts share a display name** (`sensor_hall` and `hall_effect_sensor`), so the assistant can't be asked for one of them by name.
-8. **`AISettings(includeCircuitContext: false)` is ignored.** The circuit is always sent.
-9. **The interface says "LAN".** PR 11 fixes this; the test turns strict by itself once that wording is in.
+Every bug and gap this suite first reported has been fixed, and no test is marked as a known issue:
 
-Found by the iPhone and iPad UI tests, on simulators only (not checked by hand or on a device):
-
-10. **Join Network on the launch screen does nothing.** The button is tappable and no sheet appears, on iPhone and iPad.
-11. **Stop ignores taps on iPad.** Two taps left the simulation running. Its accessibility frame is 12.5 × 12.5 pt.
-12. **Editor toolbar buttons are under 40 pt** (36 on iPad, 38 on iPhone). UIKit sizes these bar items; the app asks for nothing larger.
-13. **Launch screen text fails the contrast audit** (failed on iPad, nearly passed on iPhone).
-
-## Gaps
-
-- The value editor rejects `4k7`, `2R2`, `1,000` and lowercase `3.3v`.
-- MCP has no tool to export Gerbers, undo, run AC or transient analysis, or read the PCB.
+- The boost module converges, no chip creates voltage from nothing, and capacitor voltage ratings are read and reported.
+- A file from a newer app version is refused rather than opened silently.
+- The Inspector width is clamped, part display names are unique, and "include circuit context" is honoured.
+- The interface no longer says "LAN".
+- The launch screen has its own Join button, Stop was replaced by the Edit and Simulate control, and launch screen text passes the contrast audit.
+- The value editor accepts `4k7`, `2R2`, `1,000` and `3.3v`.
+- The assistant can undo, export Gerbers, run DC, AC and transient analysis, and read the PCB.
 
 ## Not covered
 
@@ -61,7 +40,7 @@ Found by the iPhone and iPad UI tests, on simulators only (not checked by hand o
 - Canvas gestures (detaching wire ends, ⌥-drag, ⌘B from the keyboard).
 - The breadboard image cache speed-up and library category toggle speed.
 - No new tests for `DocumentFileTracker` or sync-safe undo; only the existing ones.
-- PR 11's cross-network sync. The suite was run once with PR 11 merged in and only the "LAN" marker failed.
+- Cross-network sync between real devices.
 - The testbench, lab check, part designer and PCB sync sheets are not built headlessly.
 - Speed budgets ran in a debug build with 4× slack (catalog start: 100 ms rather than 25 ms). Release timings were not measured.
 - Not run on your local Xcode 27.3 RC or on a real device.

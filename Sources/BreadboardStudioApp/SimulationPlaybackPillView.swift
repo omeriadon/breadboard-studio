@@ -1,15 +1,15 @@
 import AppKit
+import CircuitCanvas
+import SwiftUI
 import CircuitCore
 
 /// Floating playback controls shown under the toolbar in Simulate mode.
 @MainActor
 final class SimulationPlaybackPillView: NSView {
     static let height: CGFloat = 36
-    private static let speeds: [Double] = [0.25, 0.5, 0.75, 1, 1.5, 2]
-
     private let viewModel: StudioViewModel
     private let pauseButton: TransportButton
-    private var speedPopUp: ChoicePopUp<Double>!
+    private let speedControl: SpeedScrollView
     private let clock = UI.label("0.00 s", size: 12, weight: .medium, mono: true)
     private var showsPaused: Bool?
 
@@ -18,18 +18,11 @@ final class SimulationPlaybackPillView: NSView {
         pauseButton = TransportButton("play.fill", label: "Play Simulation (⌥⌘P)", prominent: true) {
             viewModel.togglePause()
         }
+        speedControl = SpeedScrollView(viewModel: viewModel)
         super.init(frame: .zero)
 
         let step = TransportButton("forward.frame.fill", label: "Step Once (⌥⇧⌘P)") { viewModel.stepOnce() }
         let reset = TransportButton("arrow.counterclockwise", label: "Reset Simulation (⇧⌘K)") { viewModel.resetSimulation() }
-        speedPopUp = ChoicePopUp(Self.speeds, selected: viewModel.simulationSpeed, title: { String(format: "%g×", $0) }) {
-            viewModel.simulationSpeed = $0
-        }
-        speedPopUp.controlSize = .small
-        speedPopUp.isBordered = false
-        speedPopUp.toolTip = "Simulation Speed"
-        speedPopUp.setAccessibilityLabel("Simulation Speed")
-
         let prefix = UI.label("t =", size: 12, weight: .medium, mono: true)
         prefix.textColor = .secondaryLabelColor
         clock.textColor = .labelColor
@@ -38,7 +31,7 @@ final class SimulationPlaybackPillView: NSView {
         clock.widthAnchor.constraint(equalToConstant: 64).isActive = true
         let time = UI.stack([prefix, clock], spacing: 4)
 
-        let row = UI.stack([pauseButton, divider(), step, reset, divider(), speedPopUp, divider(), time], spacing: 6,
+        let row = UI.stack([pauseButton, divider(), step, reset, divider(), speedControl, divider(), time], spacing: 6,
                            insets: NSEdgeInsets(top: 0, left: 5, bottom: 0, right: 14))
         row.setHuggingPriority(.required, for: .horizontal)
         row.heightAnchor.constraint(equalToConstant: Self.height).isActive = true
@@ -67,8 +60,52 @@ final class SimulationPlaybackPillView: NSView {
             pauseButton.toolTip = "\(title) Simulation (⌥⌘P)"
             pauseButton.setAccessibilityLabel("\(title) Simulation")
         }
-        speedPopUp.select(viewModel.simulationSpeed)
         clock.stringValue = String(format: "%.2f s", viewModel.snapshot.time)
+    }
+}
+
+/// The speed control, which a mouse wheel or two fingers move smoothly between presets.
+private final class SpeedScrollView: NSHostingView<SpeedControlHost> {
+    private let viewModel: StudioViewModel
+    private let scroller = SpeedScroller()
+
+    init(viewModel: StudioViewModel) {
+        self.viewModel = viewModel
+        super.init(rootView: SpeedControlHost(viewModel: viewModel))
+        toolTip = "Simulation Speed: click for presets, scroll to change"
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 58).isActive = true
+    }
+
+    required init(rootView: SpeedControlHost) { fatalError("init(rootView:) is not used") }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func scrollWheel(with event: NSEvent) {
+        // Follow the fingers, whichever way scrolling is set to move content.
+        var points = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
+        // A notched wheel reports lines; coasting after a swipe counts for less.
+        if !event.hasPreciseScrollingDeltas { points *= 10 }
+        if !event.momentumPhase.isEmpty { points *= 0.35 }
+        guard points != 0 else { return }
+        let next = scroller.scroll(
+            points: points,
+            from: viewModel.simulationSpeed,
+            hapticsEnabled: viewModel.settings.hapticFeedback
+        )
+        if next != viewModel.simulationSpeed { viewModel.simulationSpeed = next }
+    }
+}
+
+private struct SpeedControlHost: View {
+    @ObservedObject var viewModel: StudioViewModel
+
+    var body: some View {
+        SimulationSpeedControl(
+            speed: $viewModel.simulationSpeed,
+            hapticsEnabled: viewModel.settings.hapticFeedback,
+            minimumSize: 26
+        )
     }
 }
 

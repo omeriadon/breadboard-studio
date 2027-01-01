@@ -121,6 +121,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private(set) var splitWindow: SplitPaneWindow?
     private(set) var isSplitFloating = false
     private var splitBarOnLeft = false
+    private var shownSidebars: (left: Bool, right: Bool)?
+    private var isSlidingLeft = false
+    private var isSlidingRight = false
     private var splitDrag: (pointer: NSPoint, origin: NSPoint, moved: Bool)?
     private var isHiddenTab = false
     private static let splitFloatingKey = "studio.pane.split.floating"
@@ -150,6 +153,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let sidebarInset: CGFloat = 6
     private let playbackGap: CGFloat = 6
     private static let instrumentsHeight: CGFloat = 270
+    private static let playbackSlide: TimeInterval = 0.22
     /// How much of the canvas the pane docked along the bottom, and the gap above it, cover.
     private var drawerInset: CGFloat = 0
 
@@ -620,6 +624,14 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         libraryGlass.select(page.rawValue)
     }
 
+    /// Opens the parts list if needed and puts the keyboard in its search field.
+    func focusComponentSearch() {
+        showLibraryPage(.components)
+        root.needsLayout = true
+        root.layoutSubtreeIfNeeded()
+        library.focusSearch()
+    }
+
     func showInspectorPage(_ page: InspectorPage) {
         viewModel.showRightSidebar = true
         inspectorGlass.isHidden = false
@@ -785,10 +797,13 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         layoutCanvases(leftInset: leftWidth > 0 ? leftWidth + 10 : 0, rightInset: rightWidth > 0 ? rightWidth + 10 : 0)
 
         toolbarHaze.frame = NSRect(x: 0, y: 0, width: bounds.width, height: root.safeAreaInsets.top)
-        libraryGlass.frame = NSRect(x: edge, y: sidebarTop, width: leftWidth, height: height)
-        inspectorGlass.frame = NSRect(x: bounds.width - edge - rightWidth, y: sidebarTop, width: rightWidth, height: height)
-        leftHandle.frame = NSRect(x: libraryGlass.frame.maxX - 2, y: sidebarTop, width: 8, height: height)
-        rightHandle.frame = NSRect(x: inspectorGlass.frame.minX - 6, y: sidebarTop, width: 8, height: height)
+        let libraryFrame = sidebarFrame(isLeft: true, shown: viewModel.showLeftSidebar)
+        let inspectorFrame = sidebarFrame(isLeft: false, shown: viewModel.showRightSidebar)
+        // A sidebar mid-slide is placed by its animation.
+        if !isSlidingLeft { libraryGlass.frame = libraryFrame }
+        if !isSlidingRight { inspectorGlass.frame = inspectorFrame }
+        leftHandle.frame = NSRect(x: libraryFrame.maxX - 2, y: sidebarTop, width: 8, height: height)
+        rightHandle.frame = NSRect(x: inspectorFrame.minX - 6, y: sidebarTop, width: 8, height: height)
 
         let minX = leftWidth > 0 ? edge + leftWidth + inset : inset
         let maxX = rightWidth > 0 ? bounds.width - edge - rightWidth - inset : bounds.width - inset
@@ -842,7 +857,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if viewModel.isSplitView, !isSplitMinimised, splitWindow == nil {
             toastY = max(toastY, secondaryPane.headerBottom + 6)
         }
-        toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height)
+        place(toast: NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height))
         palette?.frame = bounds
         cheatSheet?.view.frame = bounds
 
@@ -859,6 +874,22 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             issuePill.frame = NSRect(x: maxX - pillWidth, y: pillY, width: pillWidth, height: IssuePillView.height)
         }
 
+    }
+
+    /// A toast already on screen slides when the playback pill comes or goes above it, on the
+    /// pill's own timing.
+    private func place(toast target: NSRect) {
+        let moves = !toastGlass.isHidden && toastGlass.frame.height > 0 && toastGlass.frame.minY != target.minY
+            && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard moves else {
+            toastGlass.frame = target
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.playbackSlide
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            toastGlass.animator().frame = target
+        }
     }
 
     // MARK: - Model → Views
@@ -878,10 +909,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if window?.representedURL != viewModel.currentFileURL { window?.representedURL = viewModel.currentFileURL }
         window?.isDocumentEdited = viewModel.hasUnsavedChanges
 
-        libraryGlass.isHidden = !viewModel.showLeftSidebar
-        leftHandle.isHidden = !viewModel.showLeftSidebar
-        inspectorGlass.isHidden = !viewModel.showRightSidebar
-        rightHandle.isHidden = !viewModel.showRightSidebar
+        syncSidebars()
         makeShownPanels()
         instrumentsPane.isShown = viewModel.showOscilloscopeDrawer
         meterPane.isShown = viewModel.showMultimeter
@@ -943,6 +971,60 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if viewModel.showMultimeter { meter?.update() }
     }
 
+    /// Each sidebar slides in from, and out to, its own edge of the window.
+    private func syncSidebars() {
+        let shown = (left: viewModel.showLeftSidebar, right: viewModel.showRightSidebar)
+        leftHandle.isHidden = !shown.left
+        rightHandle.isHidden = !shown.right
+        let previous = shownSidebars
+        shownSidebars = shown
+        let animates = previous != nil && window?.isVisible == true
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard animates, let previous else {
+            if !isSlidingLeft { libraryGlass.isHidden = !shown.left }
+            if !isSlidingRight { inspectorGlass.isHidden = !shown.right }
+            return
+        }
+        if previous.left != shown.left { slideSidebar(libraryGlass, isLeft: true, shown: shown.left) }
+        if previous.right != shown.right { slideSidebar(inspectorGlass, isLeft: false, shown: shown.right) }
+    }
+
+    private func sidebarFrame(isLeft: Bool, shown: Bool) -> NSRect {
+        let width = CGFloat(isLeft ? settings.leftSidebarWidth : settings.rightSidebarWidth)
+        let top = root.safeAreaInsets.top + sidebarInset
+        let height = max(0, root.bounds.height - top - sidebarInset)
+        let x: CGFloat
+        if isLeft {
+            x = shown ? sidebarInset : -width - sidebarInset
+        } else {
+            x = shown ? root.bounds.width - sidebarInset - width : root.bounds.width + sidebarInset
+        }
+        return NSRect(x: x, y: top, width: width, height: height)
+    }
+
+    private func slideSidebar(_ sidebar: SidebarContainerView, isLeft: Bool, shown: Bool) {
+        if isLeft { isSlidingLeft = true } else { isSlidingRight = true }
+        if sidebar.isHidden {
+            sidebar.frame = sidebarFrame(isLeft: isLeft, shown: false)
+            sidebar.isHidden = false
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            sidebar.animator().frame = sidebarFrame(isLeft: isLeft, shown: shown)
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let current = self.shownSidebars else { return }
+                let isShown = isLeft ? current.left : current.right
+                // A second toggle during the slide leaves the newer animation to finish.
+                guard isShown == shown else { return }
+                if isLeft { self.isSlidingLeft = false } else { self.isSlidingRight = false }
+                sidebar.isHidden = !shown
+                self.root.needsLayout = true
+            }
+        })
+    }
+
     /// Slides and fades the floating playback controls in or out with Simulate mode.
     private func syncPlaybackPill() {
         let shown = viewModel.isSimulating
@@ -956,7 +1038,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             root.layoutSubtreeIfNeeded()
         }
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Self.playbackSlide
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             playbackTop.animator().constant = shown ? playbackGap : -20
             playbackPill.animator().alphaValue = shown ? 1 : 0

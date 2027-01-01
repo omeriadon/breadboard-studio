@@ -69,6 +69,10 @@ final class EditorModel: ObservableObject {
         didSet { if oldValue != tool { previousTool = oldValue } }
     }
     @Published var placement: Placement?
+    /// Set by ⌘F until the component search field has taken the keyboard.
+    @Published var wantsComponentSearch = false
+    private var feltMoveDelta = GridPoint.zero
+    private var feltAlignments: Set<PartAlignment.Line> = []
     /// Set from the window size. A view-only window never changes the circuit except through
     /// its switches and knobs.
     @Published var canEdit = false {
@@ -485,6 +489,7 @@ final class EditorModel: ObservableObject {
 
     func beginUndoGroup(in mode: CanvasViewMode? = nil) {
         commitUndoGroup()
+        feltMoveDelta = .zero
         pendingUndo = document
         if mode == .schematic { schematicGesture = schematicSheet }
     }
@@ -564,6 +569,7 @@ final class EditorModel: ObservableObject {
     }
 
     func place(_ placement: Placement, at position: GridPoint, in mode: CanvasViewMode) {
+        haptic(.place)
         var placed: CanvasSelection?
         edit(in: mode) { updated in
             switch placement {
@@ -651,6 +657,7 @@ final class EditorModel: ObservableObject {
                let a = updated.worldPosition(for: start), let b = updated.worldPosition(for: end) {
                 waypoints = updated.newWireWaypoints(from: a, to: b, through: [], mode: .autoRoute, style: .orthogonal)
             }
+            haptic(.connect)
             updated.wires.append(Wire(
                 start: start, end: end, color: settings.wireColor,
                 routingStyle: options.effectiveWireStyle, waypoints: waypoints, label: ""
@@ -658,7 +665,70 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Moves the selection `delta` squares from where `original` had it. It works on the current
+    /// document, so edits arriving from another device survive the move.
+    func moveSelection(from original: CircuitDocument, by delta: GridPoint, in mode: CanvasViewMode) {
+        var componentIDs = selection.componentIDs
+        // Parts plugged into a moving board ride along.
+        for board in original.breadboards where selection.breadboardIDs.contains(board.id) {
+            for component in original.components {
+                guard let descriptor = original.descriptor(for: component.typeID) else { continue }
+                let isPlugged = descriptor.pins.contains {
+                    board.hole(atWorldPoint: component.worldPosition(for: $0)) != nil
+                }
+                if isPlugged { componentIDs.insert(component.id) }
+            }
+        }
+        edit(in: mode, recordUndo: false) { updated in
+            for item in original.breadboards where selection.breadboardIDs.contains(item.id) {
+                if let index = updated.breadboards.firstIndex(where: { $0.id == item.id }) {
+                    updated.breadboards[index].position = item.position + delta
+                }
+            }
+            for item in original.components where componentIDs.contains(item.id) {
+                if let index = updated.components.firstIndex(where: { $0.id == item.id }) {
+                    updated.components[index].position = item.position + delta
+                }
+            }
+            for item in original.labels where selection.labelIDs.contains(item.id) {
+                if let index = updated.labels.firstIndex(where: { $0.id == item.id }) {
+                    updated.labels[index].position = item.position + delta
+                }
+            }
+            for item in original.netLabels where selection.netLabelIDs.contains(item.id) {
+                if let index = updated.netLabels.firstIndex(where: { $0.id == item.id }) {
+                    updated.netLabels[index].position = item.position + delta
+                }
+            }
+        }
+        guard delta != feltMoveDelta else { return }
+        // At the start of a move, what already lines up is not news.
+        if feltMoveDelta == .zero {
+            feltAlignments = PartAlignment.lines(moving: componentIDs, in: original)
+        }
+        feltMoveDelta = delta
+        let alignments = PartAlignment.lines(moving: componentIDs, in: drawnDocument(in: mode))
+        haptic(alignments.subtracting(feltAlignments).isEmpty ? .gridStep : .align)
+        feltAlignments = alignments
+    }
+
+    /// Moves the selection by whole grid squares, as one undo step.
+    func nudgeSelection(dx: Int, dy: Int) {
+        guard canEdit, !selection.isEmpty else { return }
+        let mode = editingMode
+        beginUndoGroup(in: mode)
+        let original = drawnDocument(in: mode)
+        moveSelection(from: original, by: GridPoint(x: dx, y: dy), in: mode)
+        commitUndoGroup()
+    }
+
+    func haptic(_ event: HapticEvent) {
+        guard settings.hapticFeedback else { return }
+        Haptics.play(event)
+    }
+
     func rotateSelection() {
+        haptic(.rotate)
         edit(in: editingMode) { updated in
             for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
                 updated.components[index].rotation = updated.components[index].rotation.nextClockwise
@@ -667,6 +737,7 @@ final class EditorModel: ObservableObject {
     }
 
     func flipSelection() {
+        haptic(.rotate)
         edit(in: editingMode) { updated in
             for index in updated.components.indices where selection.componentIDs.contains(updated.components[index].id) {
                 updated.components[index].toggleMirror(screenHorizontal: true)
@@ -676,6 +747,7 @@ final class EditorModel: ObservableObject {
 
     func deleteSelection() {
         guard !selection.isEmpty else { return }
+        haptic(.delete)
         let doomed = selection
         selection.clear()
         edit(in: editingMode) { updated in

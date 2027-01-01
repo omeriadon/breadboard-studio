@@ -320,9 +320,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func setting(
         _ title: String,
         _ path: ReferenceWritableKeyPath<StudioSettings, Bool>,
-        _ key: String = ""
+        _ key: String = "",
+        _ mask: NSEvent.ModifierFlags = .command
     ) -> CommandItem {
-        studio(title, key, checked: { [unowned self] in settings[keyPath: path] }) { [unowned self] in
+        studio(title, key, mask, checked: { [unowned self] in settings[keyPath: path] }) { [unowned self] in
             viewModel.setSetting(path, !settings[keyPath: path])
         }
     }
@@ -519,6 +520,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }) { [unowned self] in
                 if let text = focusedTextView { text.deleteToBeginningOfLine(nil) } else { viewModel.deleteSelected() }
             },
+            .separator(),
+            studio("Find Component", "f") { [unowned self] in windows.front?.focusComponentSearch() },
             .separator(),
             chain("Select All", #selector(NSText.selectAll(_:)), "a"),
             studio("Select All Components") { [unowned self] in viewModel.selectAllComponents() },
@@ -755,7 +758,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }) { [unowned self] in windows.front?.showLibraryPage(page) }
         }
         let inspectorPages: [(String, StudioWindowController.InspectorPage, String)] = [
-            ("Properties", .properties, ""), ("Bill of Materials", .billOfMaterials, "b"), ("AI Assistant", .assistant, ""),
+            ("Properties", .properties, ""), ("Bill of Materials", .billOfMaterials, "b"), ("AI Assistant", .assistant, "i"),
         ]
         let inspectorItems = inspectorPages.map { title, page, key in
             studio(title, key, [.command, .option], checked: { [unowned self] in
@@ -767,7 +770,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Side-by-Side Split View", "s", [.command, .option], checked: { [unowned self] in viewModel.isSplitView }) {
                 [unowned self] in viewModel.toggleSplitView()
             },
-            studio("3D PCB Preview…") { [unowned self] in PCB3DPreviewWindowController.present(viewModel: viewModel) },
+            studio("3D PCB Preview…", "4", [.command, .control]) { [unowned self] in PCB3DPreviewWindowController.present(viewModel: viewModel) },
             .separator(),
             studio("Command Palette…", "p", [.command, .shift]) { [unowned self] in viewModel.toggleCommandPalette() },
             .separator(),
@@ -780,7 +783,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Multimeter", "m", [.command, .shift], checked: { [unowned self] in viewModel.showMultimeter }) {
                 [unowned self] in viewModel.setMultimeterVisible(!viewModel.showMultimeter)
             },
-            setting("Mini-Map", \.showMiniMap, "4"),
+            setting("Mini-Map", \.showMiniMap, "m", [.command, .control]),
             submenu("Library", libraryItems),
             submenu("Inspector", inspectorItems),
             .separator(),

@@ -29,6 +29,9 @@ final class KeyboardShortcutsWindowController: NSWindowController {
             guard let submenu = top.submenu else { continue }
             add(submenu.title, shortcuts(in: submenu))
         }
+        // Keys the canvases handle themselves never appear in the menu bar.
+        add("Breadboard and Schematic Canvas", Self.canvasKeys)
+        add("PCB Canvas", Self.pcbKeys)
 
         let content = FlippedView()
         UI.pin(UI.scroll(UI.column(views, spacing: StudioMetrics.spaceSM, insets: StudioMetrics.sheetInsets)),
@@ -38,6 +41,27 @@ final class KeyboardShortcutsWindowController: NSWindowController {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    static let canvasKeys: [(String, String)] = [
+        ("Move the selection one square", "↑ ↓ ← →"),
+        ("Move the selection five squares", "⇧↑ ⇧↓ ⇧← ⇧→"),
+        ("Finish a wire at its last bend", "↩"),
+        ("Cancel a wire or gesture, then leave the tool", "esc"),
+        ("Remove the last bend, or delete the selection", "⌫"),
+        ("Flip the elbow while wiring", "⇥ or F"),
+        ("Pan", "Space-drag"),
+        ("Zoom", "⌥ or ⌘ scroll"),
+    ]
+
+    static let pcbKeys: [(String, String)] = [
+        ("Select, route, pan", "V W H"),
+        ("Switch copper layer", "/"),
+        ("Rotate footprints", "R ⇧R"),
+        ("Move footprints one or five squares", "arrows, ⇧ arrows"),
+        ("Finish a route", "↩"),
+        ("Cancel a route, then leave the tool", "esc"),
+        ("Delete traces and vias", "⌫"),
+    ]
 
     private func shortcuts(in menu: NSMenu) -> [(String, String)] {
         menu.items.flatMap { item -> [(String, String)] in

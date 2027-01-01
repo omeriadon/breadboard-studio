@@ -60,24 +60,12 @@ struct ControlBar: View {
             .keyboardShortcut(.space, modifiers: [])
             PanelButton(title: "Step", symbol: "forward.frame.fill") { model.step() }
             PanelButton(title: "Reset", symbol: "arrow.counterclockwise") { model.reset() }
-            Menu {
-                Picker("Speed", selection: $model.simulationSpeed) {
-                    ForEach(speeds, id: \.self) { Text("\($0.formatted())×").tag($0) }
-                }
-            } label: {
-                Text("\(model.simulationSpeed.formatted())×")
-                    .font(.footnote.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
-                    .contentShape(.rect)
-            }
-            .accessibilityLabel("Simulation Speed")
+            SimulationSpeedControl(
+                speed: $model.simulationSpeed,
+                hapticsEnabled: settings.hapticFeedback,
+                minimumSize: StudioUI.touch
+            )
         }
-    }
-
-    private var speeds: [Double] {
-        let choices = [0.25, 0.5, 0.75, 1, 1.5, 2]
-        return choices.contains(model.simulationSpeed) ? choices : (choices + [model.simulationSpeed]).sorted()
     }
 
     private var clock: some View {

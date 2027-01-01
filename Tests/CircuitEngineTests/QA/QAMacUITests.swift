@@ -204,15 +204,6 @@ struct QAGuardrailTests {
         let offenders = try sources("BreadboardStudioApp").flatMap { name, text in
             text.matches(of: literal).map { "\(name): \($0.0)" }
         }
-        func check() {
-            #expect(offenders.isEmpty, "\(offenders)")
-        }
-        // The plain wording arrives together with the “Join a Circuit” button. From then on this is strict.
-        let isReworded = try sources("BreadboardStudioApp").contains { $0.1.contains("Join a Circuit") }
-        if isReworded {
-            check()
-        } else {
-            withKnownIssue("BUG: the user-facing text still says “LAN”", check)
-        }
+        #expect(offenders.isEmpty, "\(offenders)")
     }
 }
