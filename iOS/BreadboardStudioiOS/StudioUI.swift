@@ -5,6 +5,8 @@ enum StudioUI {
     static let panelRadius: CGFloat = 22
     /// The smallest touch target.
     static let touch: CGFloat = 44
+    /// How far the drawn chrome sits inside a touch target, on each side. It leaves 36 points showing.
+    static let trim: CGFloat = 4
 }
 
 extension Color {
@@ -22,6 +24,20 @@ extension View {
                 .background(.ultraThinMaterial, in: shape)
                 .overlay(shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+        }
+    }
+
+    /// Glass drawn slimmer than the view it sits behind, so that controls look light
+    /// while everything in them still answers to a full 44 points.
+    func glassChrome(
+        _ shape: some InsettableShape,
+        trimming edges: Edge.Set,
+        by amount: CGFloat = StudioUI.trim
+    ) -> some View {
+        background {
+            Color.clear
+                .glassSurface(shape)
+                .padding(edges, amount)
         }
     }
 
@@ -76,7 +92,7 @@ struct GlassSegmented<Value: Hashable>: View {
         }
         .padding(3)
         .frame(minHeight: StudioUI.touch)
-        .glassSurface(Capsule())
+        .glassChrome(Capsule(), trimming: .vertical)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
@@ -101,7 +117,11 @@ struct GlassSegmented<Value: Hashable>: View {
                     .font(.footnote.weight(isSelected ? .semibold : .medium))
                     .padding(.horizontal, showsTitles ? 8 : 4)
                     .frame(minWidth: 30, maxWidth: .infinity, minHeight: StudioUI.touch - 6)
-                    .background(isSelected ? Color.primary.opacity(0.14) : .clear, in: .capsule)
+                    .background {
+                        Capsule()
+                            .fill(isSelected ? Color.primary.opacity(0.14) : .clear)
+                            .padding(.vertical, StudioUI.trim)
+                    }
                     // The whole height of the control answers, not only the filled capsule.
                     .padding(.vertical, 3)
                     .contentShape(.rect)
@@ -127,10 +147,10 @@ struct PanelButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 2) {
+            VStack(spacing: 1) {
                 Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .medium))
-                    .frame(height: 20)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(height: 18)
                 if showsTitle {
                     Text(title)
                         .font(.caption2.weight(.medium))
@@ -141,7 +161,11 @@ struct PanelButton: View {
             .foregroundStyle(isOn ? Color.white : tint)
             .padding(.horizontal, showsTitle ? 6 : 0)
             .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
-            .background(isOn ? Color.studioAccent : .clear, in: .rect(cornerRadius: StudioUI.panelRadius - 8, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: StudioUI.panelRadius - 10, style: .continuous)
+                    .fill(isOn ? Color.studioAccent : .clear)
+                    .padding(StudioUI.trim)
+            }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

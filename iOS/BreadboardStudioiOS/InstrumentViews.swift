@@ -36,8 +36,12 @@ struct ControlBar: View {
                 }
             }
         }
-        .padding(6)
-        .glassPanel()
+        .padding(.horizontal, 6)
+        .glassChrome(
+            RoundedRectangle(cornerRadius: StudioUI.panelRadius, style: .continuous),
+            trimming: .vertical,
+            by: 1
+        )
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
@@ -176,8 +180,18 @@ struct MeterView: View {
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: StudioUI.touch)
-            .background(Color.primary.opacity(0.07), in: .capsule)
-            .overlay { if armed { Capsule().strokeBorder(Color.studioAccent, lineWidth: 1.5) } }
+            .background {
+                Capsule()
+                    .fill(Color.primary.opacity(0.07))
+                    .padding(.vertical, StudioUI.trim)
+            }
+            .overlay {
+                if armed {
+                    Capsule()
+                        .strokeBorder(Color.studioAccent, lineWidth: 1.5)
+                        .padding(.vertical, StudioUI.trim)
+                }
+            }
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -225,7 +239,6 @@ struct ZoomControls: View {
             }
             .keyboardShortcut("0", modifiers: .command)
         }
-        .padding(3)
-        .glassPanel()
+        .glassChrome(Capsule(), trimming: .horizontal)
     }
 }

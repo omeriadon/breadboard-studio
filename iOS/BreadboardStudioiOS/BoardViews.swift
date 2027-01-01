@@ -247,7 +247,7 @@ struct BoardControls: View {
                 .contentShape(.circle)
             }
             .tint(.primary)
-            .glassSurface(Circle())
+            .glassChrome(Circle(), trimming: .all)
             .accessibilityLabel("Board Actions")
             .confirmationDialog("Arrange parts and remove all tracks?", isPresented: $confirmsArrange, titleVisibility: .visible) {
                 Button("Arrange", role: .destructive) { model.arrangeBoardParts() }
@@ -352,7 +352,7 @@ struct Board3DControls: View {
                     .contentShape(.circle)
             }
             .tint(.primary)
-            .glassSurface(Circle())
+            .glassChrome(Circle(), trimming: .all)
             .accessibilityLabel("Solder Mask")
         }
     }

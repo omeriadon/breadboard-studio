@@ -647,6 +647,7 @@ final class EditorModel: ObservableObject {
     }
 
     func addWire(from start: PinEndpoint, to end: PinEndpoint, in mode: CanvasViewMode) {
+        NSLog("BBDEBUG addWire %@ %@ pins %d", "\(start)", "\(end)", document.wires.count)
         warnIfShorting(from: start, to: end)
         let options = displayOptions
         edit(in: mode) { updated in
