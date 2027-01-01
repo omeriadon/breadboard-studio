@@ -1,0 +1,218 @@
+Optional(Attributes: Application, 0x113339040, pid: 17682, label: 'Breadboard Studio'
+Element subtree:
+ →Application, 0x113339040, pid: 17682, label: 'Breadboard Studio'
+    Window (Main), 0x113338dc0, {{0.0, 0.0}, {1210.0, 834.0}}
+      Other, 0x113338f00, {{0.0, 0.0}, {1210.0, 834.0}}
+        Other, 0x113338a00, {{0.0, 0.0}, {1210.0, 834.0}}
+          Other, 0x113338b40, {{0.0, 0.0}, {1210.0, 834.0}}
+            NavigationBar, 0x1133388c0, {{0.0, 32.0}, {1210.0, 54.0}}, identifier: 'Untitled Circuit'
+              Button, 0x113338500, {{10.0, 32.0}, {44.0, 44.0}}, identifier: 'BackButton', label: 'Back'
+              Button, 0x113338780, {{66.0, 43.5}, {120.0, 21.0}}, label: 'Untitled Circuit, Actions Menu'
+              Button, 0x113338640, {{926.5, 36.0}, {39.5, 36.0}}, label: 'Undo'
+              Button, 0x113338140, {{982.0, 36.0}, {39.5, 36.0}}, label: 'Redo', Disabled
+              Button, 0x1133383c0, {{1041.5, 36.0}, {41.0, 36.0}}, label: 'Live Share'
+              Button, 0x113338280, {{1098.5, 36.0}, {41.5, 36.0}}, label: 'Settings'
+              Button, 0x113338000, {{1160.0, 36.0}, {36.0, 36.0}}, label: 'Inspector', Selected
+            Other, 0x1133392c0, {{0.0, 0.0}, {1210.0, 834.0}}
+              Other, 0x113339400, {{0.0, 0.0}, {1210.0, 834.0}}
+                Other, 0x113339540, {{0.0, 0.0}, {1210.0, 834.0}}
+                  Other, 0x113339680, {{0.0, 0.0}, {1210.0, 834.0}}
+                    Other, 0x1133397c0, {{0.0, 0.0}, {1210.0, 834.0}}
+                      Other, 0x113339900, {{0.0, 0.0}, {1210.0, 834.0}}
+                      Other, 0x113339a40, {{18.0, 96.0}, {280.0, 44.0}}, label: 'Sidebar page'
+                        Button, 0x113339b80, {{21.0, 96.0}, {90.0, 44.0}}, identifier: 'square.grid.2x2', label: 'Components', Selected
+                        Button, 0x113339cc0, {{113.0, 96.0}, {90.0, 44.0}}, identifier: 'bookmark', label: 'Saved Parts'
+                        Button, 0x113339e00, {{205.0, 96.0}, {90.0, 44.0}}, identifier: 'list.bullet.indent', label: 'Outline & Connections'
+                      Other, 0x113339f40, {{345.0, 86.0}, {464.0, 44.0}}, label: 'View'
+                        Button, 0x11333a080, {{348.0, 86.0}, {113.0, 44.0}}, label: 'Breadboard', Selected
+                        Button, 0x11333a1c0, {{463.0, 86.0}, {113.0, 44.0}}, label: 'Schematic'
+                        Button, 0x11333a300, {{578.0, 86.0}, {113.0, 44.0}}, label: 'PCB'
+                        Button, 0x11333a440, {{693.0, 86.0}, {113.0, 44.0}}, label: '3D'
+                      Button, 0x11333a580, {{817.0, 86.0}, {48.0, 44.0}}, identifier: 'rectangle.split.2x1', label: 'Split View'
+                      Other, 0x11333a6c0, {{912.0, 96.0}, {280.0, 44.0}}, label: 'Sidebar page'
+                        Button, 0x11333a800, {{915.0, 96.0}, {90.0, 44.0}}, identifier: 'slider.horizontal.3', label: 'Properties', Selected
+                        Button, 0x11333a940, {{1007.0, 96.0}, {90.0, 44.0}}, identifier: 'list.bullet.rectangle', label: 'Bill of Materials'
+                        Button, 0x11333aa80, {{1099.0, 96.0}, {90.0, 44.0}}, identifier: 'doc.plaintext', label: 'SPICE Netlist'
+                      StaticText, 0x11333abc0, {{24.0, 151.8}, {102.0, 20.5}}, label: 'Components'
+                      Button, 0x11333ad00, {{319.0, 141.0}, {44.0, 44.0}}, identifier: 'cursorarrow', label: 'Select', Selected
+                      StaticText, 0x11333ae40, {{918.0, 151.8}, {83.0, 20.5}}, label: 'Properties'
+                      Button, 0x11333af80, {{319.0, 185.0}, {44.0, 44.0}}, identifier: 'point.topleft.down.curvedto.point.bottomright.up', label: 'Wire'
+                      Image, 0x11333b0c0, {{31.5, 199.0}, {14.5, 14.5}}, identifier: 'magnifyingglass', label: 'Search'
+                      TextField, 0x11333b200, {{53.5, 195.0}, {232.5, 22.0}}, placeholderValue: 'Search parts, MCUs…'
+                      Image, 0x11333b340, {{920.0, 187.5}, {15.5, 13.5}}, identifier: 'slider.horizontal.3', label: 'Edit'
+                      StaticText, 0x11333b480, {{943.5, 184.0}, {137.0, 20.5}}, label: 'DC Power Supply'
+                      StaticText, 0x11333b5c0, {{1166.0, 187.5}, {14.0, 13.5}}, label: 'V1'
+                      ScrollView, 0x11333b700, {{902.0, 184.0}, {300.0, 622.0}}
+                        Other, 0x11333b840, {{902.0, 184.0}, {300.0, 622.0}}
+                          Other, 0x11333b980, {{902.0, 184.0}, {300.0, 68.5}}
+                        Other, 0x11333bac0, {{902.0, 184.0}, {300.0, 622.0}}
+                        Other, 0x11333bc00, {{902.0, 212.5}, {300.0, 281.5}}
+                          StaticText, 0x11333bd40, {{918.0, 216.5}, {80.0, 14.5}}, label: 'Properties'
+                          StaticText, 0x11333be80, {{926.0, 260.0}, {69.5, 18.0}}, label: 'Reference'
+                          TextField, 0x10a5bcf00, {{1054.0, 259.5}, {116.0, 19.5}}, placeholderValue: 'Reference', value: V1
+                          StaticText, 0x10a5bcdc0, {{926.0, 320.5}, {77.0, 18.0}}, label: 'Voltage (V)'
+                          TextField, 0x10a5bca00, {{1054.0, 320.0}, {116.0, 19.5}}, placeholderValue: 'Voltage (V)', value: 5
+                          StaticText, 0x10a5bd040, {{926.0, 381.0}, {91.5, 18.0}}, label: 'Internal R (Ω)'
+                          TextField, 0x10a5bcb40, {{1054.0, 380.5}, {116.0, 19.5}}, placeholderValue: 'Internal R (Ω)', value: 0.01
+                          Button, 0x10a5bcc80, {{914.0, 436.0}, {276.0, 44.0}}, label: 'Save Part'
+                            StaticText, 0x10a5bc3c0, {{914.0, 436.0}, {276.0, 44.0}}, label: 'Save Part'
+                            Image, 0x10a5bc640, {{1009.5, 450.0}, {10.5, 16.5}}, identifier: 'bookmark', label: 'Bookmark'
+                        Other, 0x10a5bc8c0, {{1169.0, 212.5}, {30.0, 591.5}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                          Other, 0x10a5bc780, {{1196.0, 553.0}, {3.0, 248.0}}
+                        Other, 0x10a5bc280, {{1169.0, 212.5}, {30.0, 591.5}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                          Other, 0x10a5bc500, {{1196.0, 553.0}, {3.0, 248.0}}
+                      ScrollView, 0x10a5bc140, {{8.0, 184.0}, {300.0, 622.0}}
+                        Other, 0x10a5bc000, {{8.0, -842.0}, {300.0, 1648.0}}
+                          Other, 0x10a998780, {{16.0, -417.5}, {284.0, 1211.0}}
+                            Button, 0x10a998280, {{16.0, -417.5}, {284.0, 44.0}}, label: 'CR2032 Coin Cell (3V), 3 V'
+                              Image, 0x10a998000, {{22.0, -409.5}, {36.0, 28.0}}
+                              StaticText, 0x10a9988c0, {{66.0, -412.5}, {161.0, 18.0}}, label: 'CR2032 Coin Cell (3V)'
+                              StaticText, 0x10a998500, {{66.0, -393.0}, {19.0, 14.5}}, label: '3 V'
+                            Button, 0x10a998a00, {{16.0, -371.5}, {284.0, 44.0}}, label: 'USB 5V Rail, 5 V'
+                              Image, 0x10a998b40, {{22.0, -363.5}, {36.0, 28.0}}
+                              StaticText, 0x10a998c80, {{66.0, -366.5}, {84.5, 18.0}}, label: 'USB 5V Rail'
+                              StaticText, 0x10a9983c0, {{66.0, -347.0}, {19.0, 14.5}}, label: '5 V'
+                            Button, 0x10a998640, {{16.0, -325.5}, {284.0, 44.0}}, label: 'Ground (0V), Reference 0V electrical ground node'
+                              Image, 0x10a998140, {{22.0, -317.5}, {36.0, 28.0}}
+                              StaticText, 0x10a0cfe80, {{66.0, -320.5}, {89.0, 18.0}}, label: 'Ground (0V)'
+                              StaticText, 0x10a0cf980, {{66.0, -301.0}, {207.0, 14.5}}, label: 'Reference 0V electrical ground node'
+                            Button, 0x10a0cfd40, {{16.0, -279.5}, {284.0, 44.0}}, label: 'Function Generator, Time-varying Sine'
+                              Image, 0x10a0cfc00, {{22.0, -271.5}, {36.0, 28.0}}
+                              StaticText, 0x10a0cf840, {{66.0, -274.5}, {138.5, 18.0}}, label: 'Function Generator'
+                              StaticText, 0x10a0cfac0, {{66.0, -255.0}, {102.5, 14.5}}, label: 'Time-varying Sine'
+                            Button, 0x109835540, {{16.0, -233.5}, {284.0, 44.0}}, label: 'LM7805 (5V Regulator), Linear regulator'
+                              Image, 0x1098352c0, {{22.0, -225.5}, {36.0, 28.0}}
+                              StaticText, 0x109837840, {{66.0, -228.5}, {168.0, 18.0}}, label: 'LM7805 (5V Regulator)'
+                              StaticText, 0x1098375c0, {{66.0, -209.0}, {89.5, 14.5}}, label: 'Linear regulator'
+                            Button, 0x109836080, {{16.0, -187.5}, {284.0, 44.0}}, label: 'AMS1117-3.3 (3.3V LDO), Low-dropout regulator'
+                              Image, 0x109837ac0, {{22.0, -179.5}, {36.0, 28.0}}
+                              StaticText, 0x109836bc0, {{66.0, -182.5}, {176.5, 18.0}}, label: 'AMS1117-3.3 (3.3V LDO)'
+                              StaticText, 0x1098361c0, {{66.0, -163.0}, {127.5, 14.5}}, label: 'Low-dropout regulator'
+                            Button, 0x109837d40, {{16.0, -141.5}, {284.0, 44.0}}, label: 'LiPo Battery Pack (3.7V), Rechargeable lithium polymer pack'
+                              Image, 0x1098366c0, {{22.0, -133.5}, {36.0, 28.0}}
+                              StaticText, 0x109837e80, {{66.0, -136.5}, {174.0, 18.0}}, label: 'LiPo Battery Pack (3.7V)'
+                              StaticText, 0x109834a00, {{66.0, -117.0}, {198.5, 14.5}}, label: 'Rechargeable lithium polymer pack'
+                            Button, 0x109834b40, {{16.0, -95.5}, {284.0, 44.0}}, label: 'Solar Panel Cell, Photovoltaic panel'
+                              Image, 0x109837340, {{22.0, -87.5}, {36.0, 28.0}}
+                              StaticText, 0x109836f80, {{66.0, -90.5}, {111.5, 18.0}}, label: 'Solar Panel Cell'
+                              StaticText, 0x109834500, {{66.0, -71.0}, {104.5, 14.5}}, label: 'Photovoltaic panel'
+                            Button, 0x109837980, {{16.0, -49.5}, {284.0, 44.0}}, label: 'DC Barrel Jack (5V–12V), 9 V'
+                              Image, 0x109836940, {{22.0, -41.5}, {36.0, 28.0}}
+                              StaticText, 0x1098370c0, {{66.0, -44.5}, {177.0, 18.0}}, label: 'DC Barrel Jack (5V–12V)'
+                              StaticText, 0x109837200, {{66.0, -25.0}, {19.5, 14.5}}, label: '9 V'
+                            Button, 0x109837480, {{16.0, -3.5}, {284.0, 44.0}}, label: 'Clock Generator, 3.3 V or 5 V square wave'
+                              Image, 0x109835040, {{22.0, 4.5}, {36.0, 28.0}}
+                              StaticText, 0x109836d00, {{66.0, 1.5}, {116.5, 18.0}}, label: 'Clock Generator'
+                              StaticText, 0x109837700, {{66.0, 21.0}, {140.5, 14.5}}, label: '3.3 V or 5 V square wave'
+                            Button, 0x109836800, {{16.0, 42.5}, {284.0, 44.0}}, label: 'LM317 Adjustable Regulator, Holds OUT 1.25 V above ADJ'
+                              Image, 0x109836580, {{22.0, 50.5}, {36.0, 28.0}}
+                              StaticText, 0x109836a80, {{66.0, 47.5}, {200.5, 18.0}}, label: 'LM317 Adjustable Regulator'
+                              StaticText, 0x109836e40, {{66.0, 67.0}, {164.0, 14.5}}, label: 'Holds OUT 1.25 V above ADJ'
+                            Button, 0x109835400, {{16.0, 88.5}, {284.0, 44.0}}, label: 'TL431 Shunt Reference, Sinks current to hold REF at 2.495 V above the anode'
+                              Image, 0x109835e00, {{22.0, 96.5}, {36.0, 28.0}}
+                              StaticText, 0x109835900, {{66.0, 93.5}, {167.0, 18.0}}, label: 'TL431 Shunt Reference'
+                              StaticText, 0x109834c80, {{66.0, 113.0}, {214.5, 14.5}}, label: 'Sinks current to hold REF at 2.495 V above the anode'
+                            Button, 0x109835a40, {{16.0, 134.5}, {284.0, 44.0}}, label: 'LM2596 Buck Module, Steps a higher voltage down efficiently'
+                              Image, 0x109835180, {{22.0, 142.5}, {36.0, 28.0}}
+                              StaticText, 0x109835f40, {{66.0, 139.5}, {156.5, 18.0}}, label: 'LM2596 Buck Module'
+                              StaticText, 0x109836440, {{66.0, 159.0}, {215.5, 14.5}}, label: 'Steps a higher voltage down efficiently'
+                            Button, 0x109835b80, {{16.0, 180.5}, {284.0, 44.0}}, label: 'MT3608 Boost Module, Steps a lower voltage up'
+                              Image, 0x1098357c0, {{22.0, 188.5}, {36.0, 28.0}}
+                              StaticText, 0x109837c00, {{66.0, 185.5}, {163.5, 18.0}}, label: 'MT3608 Boost Module'
+                              StaticText, 0x109836300, {{66.0, 205.0}, {139.0, 14.5}}, label: 'Steps a lower voltage up'
+                            Button, 0x10a10b980, {{16.0, 226.5}, {284.0, 44.0}}, label: 'DC Current Source, Drives a set current out of + up to its compliance voltage'
+                              Image, 0x10a10be80, {{22.0, 234.5}, {36.0, 28.0}}
+                              StaticText, 0x10a10b200, {{66.0, 231.5}, {134.5, 18.0}}, label: 'DC Current Source'
+                              StaticText, 0x10a10bd40, {{66.0, 251.0}, {217.5, 14.5}}, label: 'Drives a set current out of + up to its compliance voltage'
+                            Button, 0x10a10bac0, {{16.0, 272.5}, {284.0, 44.0}}, label: 'LM2596-ADJ Buck Regulator IC, Adjustable 3 A step down'
+                              Image, 0x10a10b340, {{22.0, 280.5}, {36.0, 28.0}}
+                              StaticText, 0x10a10b0c0, {{66.0, 277.5}, {216.5, 18.0}}, label: 'LM2596-ADJ Buck Regulator IC'
+                              StaticText, 0x10a10b840, {{66.0, 297.0}, {144.0, 14.5}}, label: 'Adjustable 3 A step down'
+                            Button, 0x10a10b480, {{16.0, 318.5}, {284.0, 44.0}}, label: 'MT3608 Boost Regulator IC, Step up converter'
+                              Image, 0x10a10b5c0, {{22.0, 326.5}, {36.0, 28.0}}
+                              StaticText, 0x10a10b700, {{66.0, 323.5}, {199.0, 18.0}}, label: 'MT3608 Boost Regulator IC'
+                              StaticText, 0x10a10bc00, {{66.0, 343.0}, {101.5, 14.5}}, label: 'Step up converter'
+                            Button, 0x106a5b980, {{16.0, 364.5}, {284.0, 44.0}}, label: 'TP4056 LiPo Charger, Constant current then constant voltage charging to 4.2 V'
+                              Image, 0x106a5b480, {{22.0, 372.5}, {36.0, 28.0}}
+                              StaticText, 0x106a59040, {{66.0, 369.5}, {154.0, 18.0}}, label: 'TP4056 LiPo Charger'
+                              StaticText, 0x106a5b840, {{66.0, 389.0}, {217.5, 14.5}}, label: 'Constant current then constant voltage charging to 4.2 V'
+                            Button, 0x106a5aa80, {{16.0, 410.5}, {284.0, 44.0}}, label: 'TPS22919 Load Switch, Connects IN to OUT while ON is high'
+                              Image, 0x106a5b5c0, {{22.0, 418.5}, {36.0, 28.0}}
+                              StaticText, 0x106a5abc0, {{66.0, 415.5}, {165.0, 18.0}}, label: 'TPS22919 Load Switch'
+                              StaticText, 0x106a5af80, {{66.0, 435.0}, {208.0, 14.5}}, label: 'Connects IN to OUT while ON is high'
+                            Button, 0x106a58f00, {{16.0, 467.0}, {284.0, 44.0}}, label: 'Passives, 14 items, collapsed'
+                              Image, 0x106a5b0c0, {{25.0, 485.0}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x106a5b340, {{37.0, 481.8}, {51.5, 14.5}}, label: 'Passives'
+                              StaticText, 0x106a5ad00, {{280.0, 482.2}, {14.0, 13.5}}, label: '14'
+                            Button, 0x106a5a800, {{16.0, 523.5}, {284.0, 44.0}}, label: 'Diodes & LEDs, 18 items, collapsed'
+                              Image, 0x106a5b700, {{25.0, 541.5}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x106a5ae40, {{37.0, 538.2}, {86.0, 14.5}}, label: 'Diodes & LEDs'
+                              StaticText, 0x10a5f4000, {{280.0, 538.8}, {14.0, 13.5}}, label: '18'
+                            Button, 0x10a5f4140, {{16.0, 580.0}, {284.0, 44.0}}, label: 'Switches & Input, 13 items, collapsed'
+                              Image, 0x10a5f4280, {{25.0, 598.0}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x10a5f43c0, {{37.0, 594.8}, {100.0, 14.5}}, label: 'Switches & Input'
+                              StaticText, 0x10a5f4500, {{280.0, 595.2}, {14.0, 13.5}}, label: '13'
+                            Button, 0x10a5f4640, {{16.0, 636.5}, {284.0, 44.0}}, label: 'Transistors & ICs, 50 items, collapsed'
+                              Image, 0x10a5f4780, {{25.0, 654.5}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x10a5f48c0, {{37.0, 651.2}, {100.5, 14.5}}, label: 'Transistors & ICs'
+                              StaticText, 0x10a5f4a00, {{280.0, 651.8}, {14.0, 13.5}}, label: '50'
+                            Button, 0x10a5f4b40, {{16.0, 693.0}, {284.0, 44.0}}, label: 'Boards & MCUs, 9 items, collapsed'
+                              Image, 0x10a5f4c80, {{25.0, 711.0}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x10a5f4dc0, {{37.0, 707.8}, {92.0, 14.5}}, label: 'Boards & MCUs'
+                              StaticText, 0x10a5f4f00, {{287.0, 708.2}, {7.0, 13.5}}, label: '9'
+                            Button, 0x10a5f5040, {{16.0, 749.5}, {284.0, 44.0}}, label: 'Outputs & Probes, 14 items, collapsed'
+                              Image, 0x10a5f5180, {{25.0, 767.5}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x10a5f52c0, {{37.0, 764.2}, {104.5, 14.5}}, label: 'Outputs & Probes'
+                              StaticText, 0x10a5f5400, {{280.0, 764.8}, {14.0, 13.5}}, label: '14'
+                        Other, 0x10a5f5540, {{8.0, 184.0}, {300.0, 622.0}}
+                          Other, 0x10a5f5680, {{8.0, 184.0}, {300.0, 90.0}}
+                        Other, 0x10a5f57c0, {{8.0, 184.0}, {300.0, 622.0}}
+                          Other, 0x10a5f5900, {{8.0, 184.0}, {300.0, 90.0}}
+                        Other, 0x10a5f5a40, {{275.0, 234.0}, {30.0, 572.0}}, label: 'Vertical scroll bar, 3 pages', value: 100%
+                          Other, 0x10a5f5b80, {{302.0, 595.5}, {3.0, 207.5}}
+                        Other, 0x10a5f5cc0, {{275.0, 234.0}, {30.0, 572.0}}, label: 'Vertical scroll bar, 3 pages', value: 100%
+                          Other, 0x10a5f5e00, {{302.0, 595.5}, {3.0, 207.5}}
+                      Button, 0x10a5f5f40, {{319.0, 229.0}, {44.0, 44.0}}, identifier: 'hand.raised', label: 'Pan'
+                      Button, 0x10a5f6080, {{319.0, 273.0}, {44.0, 44.0}}, identifier: 'waveform.path.ecg', label: 'Probe'
+                      Button, 0x10a5f61c0, {{319.0, 321.5}, {44.0, 44.0}}, identifier: 'rotate.right', label: 'Rotate'
+                      Button, 0x10a5f6300, {{319.0, 365.5}, {44.0, 44.0}}, identifier: 'arrow.left.and.right.righttriangle.left.righttriangle.right', label: 'Flip'
+                      Button, 0x10a5f6440, {{319.0, 409.5}, {44.0, 44.0}}, identifier: 'trash', label: 'Delete'
+                      Button, 0x10a5f6580, {{530.5, 440.0}, {149.5, 20.5}}, label: 'Move Down Further'
+                      Button, 0x10a5f66c0, {{532.5, 440.0}, {145.5, 20.5}}, label: 'Move Right Further'
+                      Button, 0x10a5f6800, {{536.5, 440.0}, {137.5, 20.5}}, label: 'Cancel Placement', Disabled
+                      Button, 0x10a5f6940, {{537.5, 440.0}, {135.5, 20.5}}, label: 'Move Left Further'
+                      Button, 0x10a5f6a80, {{541.0, 440.0}, {128.0, 20.5}}, label: 'Move Up Further'
+                      Button, 0x10a5f6bc0, {{542.0, 440.0}, {126.5, 20.5}}, label: 'Find Component'
+                      Button, 0x10a5f6d00, {{560.5, 440.0}, {89.5, 20.5}}, label: 'Move Down'
+                      Button, 0x10a5f6e40, {{562.0, 440.0}, {86.5, 20.5}}, label: '3D Preview'
+                      Button, 0x10a5f6f80, {{562.5, 440.0}, {85.5, 20.5}}, label: 'Move Right'
+                      Button, 0x10a5f70c0, {{567.5, 440.0}, {75.5, 20.5}}, label: 'Move Left'
+                      Button, 0x10a5f7200, {{571.0, 440.0}, {68.0, 20.5}}, label: 'Move Up'
+                      Button, 0x10a5f7340, {{584.5, 440.0}, {41.5, 20.5}}, label: 'Undo'
+                      Button, 0x10a5f7480, {{585.5, 440.0}, {39.5, 20.5}}, label: 'Redo', Disabled
+                      Button, 0x10a5f75c0, {{847.0, 607.0}, {44.0, 44.0}}, identifier: 'plus', label: 'Zoom In'
+                      Button, 0x10a5f7700, {{847.0, 651.0}, {44.0, 44.0}}, identifier: 'minus', label: 'Zoom Out'
+                      Button, 0x10a5f7840, {{847.0, 695.0}, {44.0, 44.0}}, identifier: 'arrow.up.left.and.down.right.magnifyingglass', label: 'Zoom to Fit'
+                      Other, 0x10a5f7980, {{467.0, 756.0}, {176.0, 44.0}}, label: 'Mode'
+                        Button, 0x10a5f7ac0, {{470.0, 756.0}, {84.0, 44.0}}, label: 'Edit', Selected
+                        Button, 0x10a5f7c00, {{556.0, 756.0}, {84.0, 44.0}}, label: 'Simulate'
+                      Button, 0x10a5f7d40, {{651.0, 756.0}, {46.0, 44.0}}, label: 'Scope'
+                        Image, 0x10a5f7e80, {{665.5, 761.5}, {17.0, 18.0}}, identifier: 'waveform.path.ecg', label: 'Ecg Waveform Path'
+                        StaticText, 0x10a610000, {{657.0, 782.2}, {34.0, 13.5}}, label: 'Scope'
+                      Button, 0x10a610140, {{699.0, 756.0}, {44.0, 44.0}}, label: 'Meter'
+                        Image, 0x10a610280, {{712.5, 761.5}, {17.5, 17.5}}, identifier: 'gauge.with.dots.needle.50percent', label: 'Gauge With Dots And Needle At 50 Percent'
+                        StaticText, 0x10a6103c0, {{705.2, 782.2}, {31.5, 13.5}}, label: 'Meter'
+                  Other, 0x10a610500, {{0.0, 0.0}, {1210.0, 834.0}}
+            Toolbar, 0x10a610640, {{0.0, 0.0}, {1210.0, 834.0}}, identifier: 'Toolbar', label: 'Toolbar'
+              Other, 0x10a610780, {{0.0, 0.0}, {1210.0, 834.0}}
+    Window, 0x10a6108c0, {{0.0, 0.0}, {1210.0, 834.0}}
+      Other, 0x10a610a00, {{0.0, 0.0}, {1210.0, 834.0}}
+        Other, 0x10a610b40, {{0.0, 0.0}, {1210.0, 834.0}}
+Path to element:
+ →Application, 0x113339040, pid: 17682, label: 'Breadboard Studio'
+Query chain:
+ →Find: Target Application 'com.breadboardstudio.app'
+  Output: {
+    Application, 0x10a610c80, pid: 17682, label: 'Breadboard Studio'
+  }
+)

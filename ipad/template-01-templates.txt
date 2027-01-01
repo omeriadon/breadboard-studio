@@ -1,0 +1,275 @@
+Optional(Attributes: Application, 0x10a99a080, pid: 25754, label: 'Breadboard Studio'
+Element subtree:
+ →Application, 0x10a99a080, pid: 25754, label: 'Breadboard Studio'
+    Window (Main), 0x10a99ad00, {{0.0, 0.0}, {834.0, 1210.0}}
+      Other, 0x10a99b840, {{0.0, 0.0}, {834.0, 1210.0}}
+        Other, 0x10a99a300, {{0.0, 0.0}, {834.0, 1210.0}}
+          Other, 0x10a99be80, {{-834.0, -1210.0}, {2502.0, 3630.0}}, identifier: 'PopoverDismissRegion', label: 'dismiss popup'
+          Other, 0x10a99bac0, {{0.0, 0.0}, {834.0, 1210.0}}
+            NavigationBar, 0x10a99b5c0, {{0.0, 32.0}, {834.0, 54.0}}, identifier: '_TtGC7SwiftUI19UIHosting'
+              Button, 0x10a99a580, {{10.0, 32.0}, {44.0, 44.0}}, identifier: 'BackButton', label: 'Back'
+              Button, 0x10a998dc0, {{776.0, 36.0}, {44.0, 36.0}}, label: 'Join a Circuit'
+            Other, 0x10a99bd40, {{0.0, 0.0}, {834.0, 1210.0}}
+              Other, 0x10a999f40, {{0.0, 0.0}, {834.0, 1210.0}}
+                Other, 0x10a999a40, {{0.0, 0.0}, {834.0, 1210.0}}
+                  Other, 0x10a99af80, {{0.0, 0.0}, {834.0, 1210.0}}
+                    Other, 0x10a99b480, {{0.0, 0.0}, {834.0, 1210.0}}
+                      Other, 0x10a999cc0, {{0.0, 0.0}, {834.0, 1210.0}}
+                    Other, 0x10a99a440, {{0.0, 0.0}, {834.0, 1210.0}}
+                      Other, 0x10a999400, {{0.0, 0.0}, {834.0, 1210.0}}
+                        Other, 0x10a998f00, {{0.0, 0.0}, {834.0, 1210.0}}
+                        Other, 0x10a99a940, {{0.0, 0.0}, {834.0, 1210.0}}
+                          Other, 0x10a999900, {{0.0, 36.0}, {834.0, 212.5}}
+                            Other, 0x10a999b80, {{264.5, 42.0}, {305.5, 200.5}}
+                              Other, 0x10a999180, {{367.0, 42.0}, {100.0, 100.0}}
+                                Other, 0x10a999040, {{367.0, 42.0}, {100.0, 100.0}}
+                                  Other, 0x10a9997c0, {{367.0, 42.0}, {100.0, 100.0}}
+                                    Other, 0x10a99b340, {{367.0, 42.0}, {100.0, 100.0}}
+                              Other, 0x10a99a1c0, {{264.5, 152.0}, {305.5, 50.0}}
+                                Other, 0x10a99abc0, {{264.5, 152.0}, {211.0, 50.0}}, label: 'Breadboard'
+                                Other, 0x10a99a800, {{485.5, 165.0}, {84.5, 24.0}}
+                                  Other, 0x10a99b700, {{494.5, 174.5}, {5.5, 5.5}}
+                                  StaticText, 0x10a99b200, {{506.0, 170.0}, {55.0, 14.0}}, label: 'STUDIO'
+                              StaticText, 0x10a99ae40, {{292.0, 208.0}, {250.5, 14.5}}, label: 'CIRCUIT LAB · SPICE · PCB'
+                              Other, 0x10a999540, {{343.0, 232.5}, {148.0, 10.0}}
+                            Button, 0x10a999680, {{648.0, 36.0}, {170.0, 44.0}}, label: 'Join a Circuit'
+                              StaticText, 0x10a9992c0, {{707.0, 47.5}, {99.0, 20.5}}, label: 'Join a Circuit'
+                        Other, 0x10a99b980, {{42.0, 26.0}, {750.0, 1158.0}}
+                          Other, 0x10a99bc00, {{42.0, 26.0}, {750.0, 1158.0}}
+                            Button, 0x10a99a6c0, {{62.0, 267.0}, {349.0, 51.0}}, label: 'New Circuit', Disabled
+                              StaticText, 0x10a999e00, {{190.5, 282.0}, {92.0, 20.5}}, label: 'New Circuit'
+                            Button, 0x10a99aa80, {{423.0, 267.0}, {349.0, 51.0}}, label: '​', Disabled
+                              StaticText, 0x10a5bd2c0, {{607.5, 282.0}, {0.0, 20.5}}, label: '​'
+                          Other, 0x10a5bd900, {{42.0, 26.0}, {750.0, 1158.0}}
+                            Other, 0x10a5bda40, {{42.0, 26.0}, {750.0, 1158.0}}
+                              Other, 0x10a5bdb80, {{42.0, 26.0}, {750.0, 1158.0}}
+                                Other, 0x10a5bdcc0, {{42.0, 26.0}, {750.0, 1158.0}}
+                                  Other, 0x10a5bfac0, {{42.0, 26.0}, {750.0, 1158.0}}
+                                    Other, 0x10a5bf480, {{42.0, 26.0}, {750.0, 1158.0}}
+                      Other, 0x10a5bf5c0, {{0.0, 0.0}, {834.0, 1210.0}}
+                        Other, 0x10a5bf200, {{-834.0, -1210.0}, {2502.0, 3630.0}}
+                        Other, 0x10a5bf340, {{0.0, 0.0}, {834.0, 1210.0}}
+                          Other, 0x10a5be6c0, {{0.0, 0.0}, {834.0, 1210.0}}
+                            Other, 0x10a5bd540, {{0.0, 0.0}, {834.0, 1210.0}}
+                              Other, 0x10a5bd180, {{0.0, 0.0}, {834.0, 1210.0}}
+                                Other, 0x10a5bd7c0, {{720.1, 570.8}, {37.3, 35.3}}, label: 'Join a Circuit'
+                              Other, 0x10a5bd680, {{0.0, 0.0}, {834.0, 1210.0}}
+                                Other, 0x10a5bdf40, {{0.0, 0.0}, {834.0, 1210.0}}
+                                  Other, 0x10a5bd400, {{0.0, 0.0}, {834.0, 1210.0}}
+                                    Other, 0x10a5bebc0, {{0.0, 0.0}, {834.0, 1210.0}}
+                                      Other, 0x10a5be940, {{0.0, 0.0}, {834.0, 1210.0}}
+                                        Other, 0x10a5bde00, {{0.0, 0.0}, {834.0, 1210.0}}
+                                          Other, 0x10a5be800, {{8.0, 557.1}, {818.0, 644.9}}
+                                            Other, 0x10a5bea80, {{8.0, 557.1}, {818.0, 644.9}}
+                                              Other, 0x10a5be580, {{8.0, 557.1}, {818.0, 644.9}}
+                                                Other, 0x10a5be300, {{8.0, 557.1}, {818.0, 644.9}}
+                                                  Other, 0x10a5be1c0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                    Other, 0x10a5be440, {{8.0, 557.1}, {818.0, 644.9}}
+                                                      Other, 0x10a5bfd40, {{8.0, 557.1}, {818.0, 644.9}}
+                                                    Other, 0x10a5bfe80, {{8.0, 557.1}, {818.0, 644.9}}
+                                                    Other, 0x10a5bed00, {{8.0, 557.1}, {818.0, 644.9}}
+                                                      Other, 0x10a5bee40, {{8.0, 557.1}, {818.0, 644.9}}
+                                                        Other, 0x10a5bef80, {{8.0, 557.1}, {818.0, 644.9}}
+                                                          Other, 0x10a5bf0c0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                            Other, 0x10a5bfc00, {{8.0, 557.1}, {818.0, 644.9}}, identifier: 'Browse View'
+                                                              Other, 0x10a5bf840, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                Other, 0x10a5bf700, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                  Other, 0x10a5be080, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                    Other, 0x10a5bf980, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                      Other, 0x10a0cd400, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                      Other, 0x10a0cd7c0, {{8.0, 557.1}, {818.0, 644.9}}, identifier: 'DOC.browsingRoot Source: com.apple.DocumentManager.RecentDocuments, Title: Recents'
+                                                                        NavigationBar, 0x10a0ce1c0, {{8.0, 566.9}, {818.0, 53.0}}, identifier: 'FullDocumentManagerViewControllerNavigationBar'
+                                                                          StaticText, 0x10a0ce080, {{27.6, 578.2}, {63.3, 20.6}}, label: 'Recents'
+                                                                          Button, 0x10a0cdf40, {{720.1, 570.8}, {37.3, 35.3}}, identifier: 'TopOverflowBarButtonItem', label: 'More'
+                                                                          Button, 0x10a0cda40, {{773.0, 570.8}, {39.2, 35.3}}, label: 'Search'
+                                                                        Other, 0x10a0cd900, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                          Other, 0x10a0cde00, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                            Other, 0x10a0cdcc0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                              Other, 0x10a0cdb80, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                Other, 0x10a0cc640, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                  Other, 0x10a0cc000, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                ScrollView, 0x10a0ce440, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                  Other, 0x10a0ce300, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                    Other, 0x10a0ccf00, {{8.0, 557.1}, {818.0, 102.0}}
+                                                                                  Other, 0x10a0ce800, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                  CollectionView, 0x10a0ce6c0, {{8.0, 557.1}, {818.0, 644.9}}, identifier: 'File View', value: Icon Mode
+                                                                                    Other, 0x10a0cc280, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                    Other, 0x10a0cc3c0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                      Other, 0x10a0cc140, {{8.0, 557.1}, {818.0, 102.0}}
+                                                                                    Other, 0x10a0cc8c0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                    Other, 0x10a0cc780, {{8.0, 1139.2}, {818.0, 43.2}}
+                                                                                    Other, 0x10a0cca00, {{793.6, 619.9}, {29.4, 560.5}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                                                                      Other, 0x10a0ccb40, {{820.1, 1172.6}, {2.9, 6.9}}
+                                                                                    Other, 0x10a0cc500, {{793.6, 619.9}, {29.4, 560.5}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                                                                      Other, 0x10a0ccc80, {{820.1, 1172.6}, {2.9, 6.9}}
+                                                                                  Other, 0x10a0ccdc0, {{793.6, 619.9}, {29.4, 560.5}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                                                                    Other, 0x10a0cd040, {{820.1, 1172.6}, {2.9, 6.9}}
+                                                                                  Other, 0x10a0cd180, {{29.6, 1150.0}, {774.8, 29.4}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                                                                    Other, 0x10a0cd2c0, {{796.6, 1176.5}, {6.9, 2.9}}
+                                                                                  Other, 0x10a0cd540, {{793.6, 619.9}, {29.4, 560.5}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                                                                    Other, 0x10a0cd680, {{820.1, 1172.6}, {2.9, 6.9}}
+                                                                                  Other, 0x10a0cf700, {{29.6, 1150.0}, {774.8, 29.4}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                                                                    Other, 0x10a0cf200, {{796.6, 1176.5}, {6.9, 2.9}}
+                                                                                Other, 0x10a0cf340, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                  Other, 0x10a0cf0c0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                                    Image, 0x10a0ced00, {{389.5, 843.0}, {54.9, 54.9}}, identifier: 'clock.fill', label: 'clock'
+                                                                                    StaticText, 0x10a0cef80, {{359.1, 912.7}, {115.7, 26.0}}, label: 'No Recents'
+                                                                                    StaticText, 0x10a0cee40, {{263.5, 941.6}, {307.0, 17.7}}, label: 'Recently opened documents will appear here.'
+                                                                        Toolbar, 0x10a0cea80, {{8.0, 557.1}, {818.0, 644.9}}, identifier: 'Toolbar', label: 'Toolbar'
+                                                                          Other, 0x10a0cf840, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                  Toolbar, 0x10a0cfac0, {{8.0, 557.1}, {818.0, 644.9}}, identifier: 'Toolbar', label: 'Toolbar'
+                                                                    Other, 0x10a0cfd40, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                Other, 0x10a0ce580, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                  Toolbar, 0x10a0ce940, {{8.0, 557.1}, {818.0, 644.9}}, identifier: 'Toolbar', label: 'Toolbar'
+                                                                    Other, 0x10a0cebc0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                              Other, 0x10a0cf5c0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                                Other, 0x10a0cf480, {{8.0, 557.1}, {818.0, 644.9}}
+                                                      Other, 0x109834b40, {{8.0, 557.1}, {818.0, 644.9}}
+                                                        Other, 0x109834500, {{8.0, 566.9}, {818.0, 43.2}}
+                                                          Button, 0x109836f80, {{255.4, 570.8}, {54.9, 35.3}}, identifier: 'ToggleSideBar', label: 'Toggle sidebar'
+                                                          Button, 0x109837340, {{310.3, 570.8}, {93.7, 35.3}}, label: 'Recents', Selected
+                                                            Button, 0x109837d40, {{310.3, 570.8}, {93.7, 35.3}}, label: 'Recents', Selected
+                                                          Button, 0x109834a00, {{404.0, 570.8}, {86.3, 35.3}}, label: 'Shared'
+                                                            Button, 0x109837e80, {{404.0, 570.8}, {86.3, 35.3}}, label: 'Shared'
+                                                          Button, 0x1098366c0, {{490.3, 570.8}, {88.3, 35.3}}, label: 'Browse'
+                                                            Button, 0x109836080, {{490.3, 570.8}, {88.3, 35.3}}, label: 'Browse'
+                                            Other, 0x1098361c0, {{8.0, 557.1}, {818.0, 644.9}}
+                                              Other, 0x109836bc0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                Other, 0x109837ac0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                  Other, 0x109835540, {{8.0, 557.1}, {818.0, 644.9}}
+                                                    Other, 0x1098352c0, {{8.0, 557.1}, {818.0, 644.9}}
+                                                      Other, 0x109837840, {{8.0, 557.1}, {818.0, 625.3}}
+                                        Other, 0x1098375c0, {{0.0, 0.0}, {834.0, 1210.0}}
+                                      Other, 0x109835f40, {{0.0, 0.0}, {834.0, 1210.0}}
+                                        Other, 0x109835180, {{0.0, 0.0}, {834.0, 1210.0}}
+                                          Other, 0x109835400, {{0.0, 0.0}, {834.0, 1210.0}}
+                                      Other, 0x109834c80, {{0.0, 0.0}, {0.0, 0.0}}
+            Toolbar, 0x109835900, {{0.0, 0.0}, {834.0, 1210.0}}, identifier: 'Toolbar', label: 'Toolbar'
+              Other, 0x109835e00, {{0.0, 0.0}, {834.0, 1210.0}}
+      Other, 0x109836800, {{0.0, 0.0}, {834.0, 1210.0}}
+        Other, 0x109836e40, {{-834.0, -1210.0}, {2502.0, 3630.0}}, identifier: 'PopoverDismissRegion', label: 'dismiss popup'
+        Other, 0x109836a80, {{127.0, 275.0}, {580.0, 660.0}}
+          Image, 0x109836580, {{-23.0, 125.0}, {880.0, 960.0}}
+          Other, 0x109837480, {{127.0, 275.0}, {580.0, 660.0}}
+            Other, 0x109837700, {{127.0, 275.0}, {580.0, 660.0}}
+              Other, 0x109836d00, {{127.0, 275.0}, {580.0, 660.0}}
+                Other, 0x109836940, {{127.0, 275.0}, {580.0, 660.0}}
+                  NavigationBar, 0x1098370c0, {{127.0, 285.0}, {580.0, 108.0}}, identifier: 'Starter Templates'
+                    Other, 0x109837200, {{141.0, 289.0}, {78.0, 36.0}}
+                      Other, 0x109837980, {{141.0, 289.0}, {78.0, 36.0}}
+                        Button, 0x109835040, {{141.0, 289.0}, {78.0, 36.0}}, label: 'Cancel'
+                    StaticText, 0x109835b80, {{345.5, 296.5}, {142.5, 21.0}}, label: 'Starter Templates'
+                    SearchField, 0x109836300, {{143.0, 339.0}, {548.0, 44.0}}, label: 'Search circuits & PCB templates', placeholderValue: 'Search circuits & PCB templates'
+                      Image, 0x109836440, {{155.0, 350.5}, {20.5, 20.0}}, identifier: 'magnifyingglass', label: 'Search'
+                  Other, 0x109835a40, {{127.0, 275.0}, {580.0, 660.0}}
+                    Other, 0x1098357c0, {{127.0, 275.0}, {580.0, 660.0}}
+                      Other, 0x109837c00, {{127.0, 275.0}, {580.0, 660.0}}
+                        Other, 0x106a5a800, {{127.0, 275.0}, {580.0, 660.0}}
+                          CollectionView, 0x106a5ae40, {{127.0, 275.0}, {580.0, 660.0}}
+                            Other, 0x106a5b700, {{111.0, -927.0}, {612.0, 1424.5}}
+                            Other, 0x106a58f00, {{127.0, 275.0}, {580.0, 660.0}}
+                              Other, 0x106a5ad00, {{127.0, 275.0}, {580.0, 158.0}}
+                            Other, 0x106a5b340, {{127.0, 275.0}, {580.0, 660.0}}
+                            Cell, 0x106a5b0c0, {{143.0, 428.0}, {548.0, 52.0}}
+                              Other, 0x106a5aa80, {{143.0, 428.0}, {548.0, 52.0}}
+                                Other, 0x106a5af80, {{143.0, 428.0}, {548.0, 52.0}}
+                                  Other, 0x106a5abc0, {{143.0, 428.0}, {548.0, 52.0}}
+                                    Other, 0x106a5b5c0, {{143.0, 428.0}, {548.0, 52.0}}
+                              Other, 0x106a5b980, {{143.0, 428.0}, {548.0, 52.0}}
+                                Other, 0x106a5b840, {{143.0, 428.0}, {548.0, 52.0}}
+                                  Other, 0x106a5b480, {{143.0, 428.0}, {548.0, 52.0}}
+                                    ScrollView, 0x106a59040, {{159.0, 437.0}, {516.0, 34.0}}
+                                      Other, 0x10a6108c0, {{159.0, 437.0}, {911.0, 34.0}}
+                                        Button, 0x10a610a00, {{159.0, 439.0}, {42.5, 30.0}}, label: 'All'
+                                        Button, 0x10a610b40, {{209.5, 439.0}, {71.5, 30.0}}, label: 'Starter'
+                                        Button, 0x10a610640, {{289.0, 439.0}, {53.5, 30.0}}, label: 'PCB'
+                                        Button, 0x10a610780, {{350.5, 439.0}, {72.5, 30.0}}, label: 'Boards'
+                                        Button, 0x10a610500, {{431.0, 439.0}, {72.0, 30.0}}, label: 'Analog'
+                                        Button, 0x10a610140, {{511.0, 439.0}, {136.0, 30.0}}, label: 'Semiconductors'
+                                        Button, 0x10a6103c0, {{655.0, 439.0}, {97.0, 30.0}}, label: 'Free-Form'
+                                        Button, 0x10a610000, {{760.0, 439.0}, {66.5, 30.0}}, label: 'Power'
+                                        Button, 0x10a610280, {{834.5, 439.0}, {67.5, 30.0}}, label: 'Digital'
+                                        Button, 0x10a5b9040, {{910.0, 439.0}, {79.5, 30.0}}, label: 'Sensors'
+                                        Button, 0x10a5b9180, {{997.5, 439.0}, {72.5, 30.0}}, label: 'Motors'
+                            Other, 0x10a5b92c0, {{111.0, 497.5}, {612.0, 2474.5}}
+                            Cell, 0x10a5b9400, {{143.0, 497.5}, {548.0, 40.5}}
+                              Other, 0x10a5b9540, {{143.0, 497.5}, {548.0, 40.5}}
+                              Other, 0x10a5b9680, {{143.0, 497.5}, {548.0, 40.5}}
+                                Other, 0x10a5b97c0, {{143.0, 497.5}, {548.0, 40.5}}
+                                  Other, 0x10a5b9900, {{143.0, 497.5}, {548.0, 40.5}}
+                                    StaticText, 0x10a5b9a40, {{143.0, 497.5}, {548.0, 40.5}}, label: 'Choose a circuit to create'
+                            Cell, 0x10a5b9b80, {{143.0, 538.0}, {548.0, 100.5}}
+                              Other, 0x10a5b9cc0, {{143.0, 538.0}, {548.0, 100.5}}
+                                Other, 0x10a5b9e00, {{143.0, 538.0}, {548.0, 100.5}}
+                              Other, 0x10a5b9f40, {{143.0, 538.0}, {548.0, 100.5}}
+                                Other, 0x10a5ba6c0, {{143.0, 538.0}, {548.0, 100.5}}
+                                  Other, 0x10a5ba580, {{143.0, 538.0}, {548.0, 100.5}}
+                                    Button, 0x10a5ba440, {{143.0, 538.0}, {548.0, 100.5}}, label: 'Breadboard LED & Switch, Starter, 9V battery powering a Red LED through a 330Ω resistor & toggle switch on a Half-Size Breadboard.'
+                                      Image, 0x10a5ba300, {{178.5, 568.0}, {13.0, 22.5}}, identifier: 'lightbulb.led.fill', label: 'Led Light Bulb, Filled'
+                                      StaticText, 0x10a5ba1c0, {{221.0, 557.0}, {203.5, 20.5}}, label: 'Breadboard LED & Switch'
+                                      StaticText, 0x10a5ba080, {{625.5, 560.5}, {38.5, 13.5}}, label: 'Starter'
+                                      StaticText, 0x10a5bb980, {{221.0, 581.5}, {447.5, 38.0}}, label: '9V battery powering a Red LED through a 330Ω resistor & toggle switch on a Half-Size Breadboard.'
+                            Cell, 0x10a5bbac0, {{143.0, 638.5}, {548.0, 100.5}}
+                              Other, 0x10a5bbc00, {{143.0, 638.5}, {548.0, 100.5}}
+                                Other, 0x10a5bbd40, {{143.0, 638.5}, {548.0, 100.5}}
+                              Other, 0x10a5bbe80, {{143.0, 638.5}, {548.0, 100.5}}
+                                Other, 0x10a5ba800, {{143.0, 638.5}, {548.0, 100.5}}
+                                  Other, 0x10a5ba940, {{143.0, 638.5}, {548.0, 100.5}}
+                                    Button, 0x10a5baa80, {{143.0, 638.5}, {548.0, 100.5}}, label: 'NE555 LED Blinker (PCB), PCB, NE555 astable blinker with a placed & routed two-layer PCB — ready for DRC, 3D preview and Gerber export.'
+                                      Image, 0x10a5babc0, {{175.5, 670.0}, {19.5, 19.5}}, identifier: 'cpu.fill', label: 'Cpu Chip, Filled'
+                                      StaticText, 0x10a5bad00, {{221.0, 657.5}, {200.0, 20.5}}, label: 'NE555 LED Blinker (PCB)'
+                                      StaticText, 0x10a5bae40, {{641.0, 661.0}, {23.0, 13.5}}, label: 'PCB'
+                                      StaticText, 0x10a5baf80, {{221.0, 682.0}, {431.0, 38.0}}, label: 'NE555 astable blinker with a placed & routed two-layer PCB — ready for DRC, 3D preview and Gerber export.'
+                            Other, 0x10a5bb0c0, {{221.0, 637.5}, {450.0, 1.0}}
+                            Cell, 0x10a5bb200, {{143.0, 739.0}, {548.0, 100.5}}
+                              Other, 0x10a5bb340, {{143.0, 739.0}, {548.0, 100.5}}
+                                Other, 0x10a5bb480, {{143.0, 739.0}, {548.0, 100.5}}
+                              Other, 0x10a5bb5c0, {{143.0, 739.0}, {548.0, 100.5}}
+                                Other, 0x10a5bb700, {{143.0, 739.0}, {548.0, 100.5}}
+                                  Other, 0x10a5bb840, {{143.0, 739.0}, {548.0, 100.5}}
+                                    Button, 0x10a60dcc0, {{143.0, 739.0}, {548.0, 100.5}}, label: 'Raspberry Pi GPIO LEDs, Boards, Raspberry Pi 40-pin header driving Red (HIGH) and Blue (BLINK) LEDs on a Half-Size Breadboard.'
+                                      StaticText, 0x1135935c0, {{221.0, 758.0}, {191.5, 20.5}}, label: 'Raspberry Pi GPIO LEDs'
+                                      Image, 0x113593700, {{175.0, 771.5}, {20.0, 17.0}}, identifier: 'memorychip', label: 'Memory Chip'
+                                      StaticText, 0x113593840, {{625.5, 761.5}, {38.5, 13.5}}, label: 'Boards'
+                                      StaticText, 0x113593980, {{221.0, 782.5}, {447.5, 38.0}}, label: 'Raspberry Pi 40-pin header driving Red (HIGH) and Blue (BLINK) LEDs on a Half-Size Breadboard.'
+                            Other, 0x113593ac0, {{221.0, 738.0}, {450.0, 1.0}}
+                            Cell, 0x113593c00, {{143.0, 839.5}, {548.0, 100.5}}
+                              Other, 0x113593e80, {{143.0, 839.5}, {548.0, 100.5}}
+                                Other, 0x113593d40, {{143.0, 839.5}, {548.0, 100.5}}
+                              Other, 0x113338000, {{143.0, 839.5}, {548.0, 100.5}}
+                                Other, 0x113338140, {{143.0, 839.5}, {548.0, 100.5}}
+                                  Other, 0x113338280, {{143.0, 839.5}, {548.0, 100.5}}
+                                    Button, 0x1133383c0, {{143.0, 839.5}, {548.0, 100.5}}, label: 'RC Charging & Oscilloscope, Analog, Watch a 220µF capacitor charge & discharge in real time on the Oscilloscope.'
+                                      Image, 0x113338500, {{175.5, 870.5}, {19.0, 20.0}}, identifier: 'waveform.path.ecg', label: 'Ecg Waveform Path'
+                                      StaticText, 0x113338640, {{221.0, 858.5}, {222.5, 20.5}}, label: 'RC Charging & Oscilloscope'
+                                      StaticText, 0x113338780, {{626.0, 862.0}, {38.0, 13.5}}, label: 'Analog'
+                                      StaticText, 0x1133388c0, {{221.0, 883.0}, {439.0, 38.0}}, label: 'Watch a 220µF capacitor charge & discharge in real time on the Oscilloscope.'
+                            Other, 0x113338a00, {{221.0, 838.5}, {450.0, 1.0}}
+                            Cell, 0x113338b40, {{143.0, 1342.0}, {548.0, 82.0}}
+                              Other, 0x113338c80, {{143.0, 1342.0}, {548.0, 82.0}}
+                                Other, 0x113338dc0, {{143.0, 1342.0}, {548.0, 82.0}}
+                              Other, 0x113338f00, {{143.0, 1342.0}, {548.0, 82.0}}
+                                Other, 0x113339040, {{143.0, 1342.0}, {548.0, 82.0}}
+                                  Other, 0x113339180, {{143.0, 1342.0}, {548.0, 82.0}}
+                                    Button, 0x1133392c0, {{143.0, 1342.0}, {548.0, 82.0}}, label: '5V Regulated Power Supply, Power, A 9V battery, an LM7805, smoothing capacitors and an LED load.'
+                                      Image, 0x113339400, {{178.0, 1372.0}, {14.0, 22.5}}, identifier: 'bolt.fill', label: 'Flash'
+                                      StaticText, 0x113339540, {{221.0, 1361.0}, {220.0, 20.5}}, label: '5V Regulated Power Supply'
+                                      StaticText, 0x113339680, {{630.0, 1364.5}, {34.0, 13.5}}, label: 'Power'
+                                      StaticText, 0x1133397c0, {{221.0, 1385.5}, {445.5, 18.0}}, label: 'A 9V battery, an LM7805, smoothing capacitors and an LED load.'
+                            Other, 0x113339900, {{674.0, 393.0}, {30.0, 510.0}}, label: 'Vertical scroll bar, 3 pages', value: 0%
+                              Other, 0x113339a40, {{701.0, 893.0}, {3.0, 7.0}}
+                            Other, 0x113339b80, {{674.0, 393.0}, {30.0, 510.0}}, label: 'Vertical scroll bar, 3 pages', value: 0%
+                              Other, 0x113339cc0, {{701.0, 893.0}, {3.0, 7.0}}
+                  Toolbar, 0x113339e00, {{127.0, 275.0}, {580.0, 660.0}}, identifier: 'Toolbar', label: 'Toolbar'
+                    Other, 0x113339f40, {{127.0, 275.0}, {580.0, 660.0}}
+    Window, 0x11333a080, {{0.0, 0.0}, {834.0, 1210.0}}
+      Other, 0x11333a1c0, {{0.0, 0.0}, {834.0, 1210.0}}
+        Other, 0x11333a300, {{0.0, 0.0}, {834.0, 1210.0}}
+Path to element:
+ →Application, 0x10a99a080, pid: 25754, label: 'Breadboard Studio'
+Query chain:
+ →Find: Target Application 'com.breadboardstudio.app'
+  Output: {
+    Application, 0x11333a440, pid: 25754, label: 'Breadboard Studio'
+  }
+)

@@ -1,0 +1,221 @@
+Optional(Attributes: Application, 0x11333b700, pid: 17682, label: 'Breadboard Studio'
+Element subtree:
+ →Application, 0x11333b700, pid: 17682, label: 'Breadboard Studio'
+    Window (Main), 0x11333b840, {{0.0, 0.0}, {1210.0, 834.0}}
+      Other, 0x11333b980, {{0.0, 0.0}, {1210.0, 834.0}}
+        Other, 0x11333b480, {{0.0, 0.0}, {1210.0, 834.0}}
+          Other, 0x11333b5c0, {{0.0, 0.0}, {1210.0, 834.0}}
+            NavigationBar, 0x1133383c0, {{0.0, 32.0}, {1210.0, 54.0}}, identifier: 'Untitled Circuit'
+              Button, 0x11333be80, {{10.0, 32.0}, {44.0, 44.0}}, identifier: 'BackButton', label: 'Back'
+              Button, 0x11333bd40, {{66.0, 43.5}, {120.0, 21.0}}, label: 'Untitled Circuit, Actions Menu'
+              Button, 0x11333bc00, {{926.5, 36.0}, {39.5, 36.0}}, label: 'Undo'
+              Button, 0x113338280, {{982.0, 36.0}, {39.5, 36.0}}, label: 'Redo', Disabled
+              Button, 0x113338140, {{1041.5, 36.0}, {41.0, 36.0}}, label: 'Live Share'
+              Button, 0x11333abc0, {{1098.5, 36.0}, {41.5, 36.0}}, label: 'Settings'
+              Button, 0x113338500, {{1160.0, 36.0}, {36.0, 36.0}}, label: 'Inspector', Selected
+            Other, 0x11333b340, {{0.0, 0.0}, {1210.0, 834.0}}
+              Other, 0x11333af80, {{0.0, 0.0}, {1210.0, 834.0}}
+                Other, 0x11333b200, {{0.0, 0.0}, {1210.0, 834.0}}
+                  Other, 0x11333b0c0, {{0.0, 0.0}, {1210.0, 834.0}}
+                    Other, 0x11333ad00, {{0.0, 0.0}, {1210.0, 834.0}}
+                      Other, 0x113338780, {{0.0, 0.0}, {1210.0, 834.0}}
+                      Other, 0x113338c80, {{18.0, 96.0}, {280.0, 44.0}}, label: 'Sidebar page'
+                        Button, 0x113338640, {{21.0, 96.0}, {90.0, 44.0}}, identifier: 'square.grid.2x2', label: 'Components', Selected
+                        Button, 0x113338a00, {{113.0, 96.0}, {90.0, 44.0}}, identifier: 'bookmark', label: 'Saved Parts'
+                        Button, 0x1133388c0, {{205.0, 96.0}, {90.0, 44.0}}, identifier: 'list.bullet.indent', label: 'Outline & Connections'
+                      Other, 0x113339180, {{345.0, 86.0}, {464.0, 44.0}}, label: 'View'
+                        Button, 0x113339680, {{348.0, 86.0}, {113.0, 44.0}}, label: 'Breadboard', Selected
+                        Button, 0x113339540, {{463.0, 86.0}, {113.0, 44.0}}, label: 'Schematic'
+                        Button, 0x113339e00, {{578.0, 86.0}, {113.0, 44.0}}, label: 'PCB'
+                        Button, 0x113339a40, {{693.0, 86.0}, {113.0, 44.0}}, label: '3D'
+                      Button, 0x113338dc0, {{817.0, 86.0}, {48.0, 44.0}}, identifier: 'rectangle.split.2x1', label: 'Split View'
+                      Other, 0x113338f00, {{912.0, 96.0}, {280.0, 44.0}}, label: 'Sidebar page'
+                        Button, 0x1133392c0, {{915.0, 96.0}, {90.0, 44.0}}, identifier: 'slider.horizontal.3', label: 'Properties', Selected
+                        Button, 0x113339b80, {{1007.0, 96.0}, {90.0, 44.0}}, identifier: 'list.bullet.rectangle', label: 'Bill of Materials'
+                        Button, 0x1133397c0, {{1099.0, 96.0}, {90.0, 44.0}}, identifier: 'doc.plaintext', label: 'SPICE Netlist'
+                      StaticText, 0x113338b40, {{24.0, 151.8}, {102.0, 20.5}}, label: 'Components'
+                      Button, 0x113339040, {{319.0, 141.0}, {44.0, 44.0}}, identifier: 'cursorarrow', label: 'Select'
+                      StaticText, 0x113339400, {{918.0, 151.8}, {83.0, 20.5}}, label: 'Properties'
+                      Button, 0x113339900, {{319.0, 185.0}, {44.0, 44.0}}, identifier: 'point.topleft.down.curvedto.point.bottomright.up', label: 'Wire', Selected
+                      Image, 0x113339cc0, {{31.5, 199.0}, {14.5, 14.5}}, identifier: 'magnifyingglass', label: 'Search'
+                      TextField, 0x11333a080, {{53.5, 195.0}, {232.5, 22.0}}, placeholderValue: 'Search parts, MCUs…'
+                      Image, 0x113339f40, {{920.0, 187.5}, {15.5, 13.5}}, identifier: 'slider.horizontal.3', label: 'Edit'
+                      StaticText, 0x11333a300, {{943.5, 184.0}, {67.0, 20.5}}, label: 'Red LED'
+                      StaticText, 0x11333a1c0, {{1152.5, 187.5}, {27.5, 13.5}}, label: 'LED1'
+                      ScrollView, 0x11333ae40, {{902.0, 184.0}, {300.0, 622.0}}
+                        Other, 0x11333a580, {{902.0, 184.0}, {300.0, 622.0}}
+                          Other, 0x113338000, {{902.0, 184.0}, {300.0, 68.5}}
+                        Other, 0x11333a6c0, {{902.0, 184.0}, {300.0, 622.0}}
+                        Other, 0x11333a440, {{902.0, 212.5}, {300.0, 332.5}}
+                          StaticText, 0x11333a940, {{918.0, 216.5}, {80.0, 14.5}}, label: 'Properties'
+                          StaticText, 0x11333aa80, {{926.0, 260.0}, {69.5, 18.0}}, label: 'Reference'
+                          TextField, 0x11333a800, {{1054.0, 259.5}, {116.0, 19.5}}, placeholderValue: 'Reference', value: LED1
+                          StaticText, 0x10a0cf980, {{926.0, 315.8}, {37.0, 18.0}}, label: 'Color'
+                          Button, 0x10a0cfc00, {{1108.0, 307.5}, {70.0, 34.5}}, label: 'Color, Red'
+                            StaticText, 0x10a0cfe80, {{1120.0, 314.5}, {30.0, 20.5}}, label: 'Red'
+                          StaticText, 0x10a5b8c80, {{926.0, 371.5}, {100.0, 18.0}}, label: 'Forward Vf (V)'
+                          TextField, 0x10a5b8f00, {{1054.0, 371.0}, {116.0, 19.5}}, placeholderValue: 'Forward Vf (V)', value: 2
+                          StaticText, 0x10a5b8640, {{926.0, 432.0}, {109.5, 18.0}}, label: 'Max Current (A)'
+                          TextField, 0x10a5b83c0, {{1063.5, 431.5}, {106.5, 19.5}}, placeholderValue: 'Max Current (A)', value: 0.03
+                          Button, 0x10a5b8140, {{914.0, 487.0}, {276.0, 44.0}}, label: 'Save Part'
+                            StaticText, 0x10a5b8280, {{914.0, 487.0}, {276.0, 44.0}}, label: 'Save Part'
+                            Image, 0x10a5b88c0, {{1009.5, 501.0}, {10.5, 16.5}}, identifier: 'bookmark', label: 'Bookmark'
+                        Other, 0x10a5b8b40, {{1169.0, 212.5}, {30.0, 591.5}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                          Other, 0x10a5b8500, {{1196.0, 553.0}, {3.0, 248.0}}
+                        Other, 0x10a5b8780, {{1169.0, 212.5}, {30.0, 591.5}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                          Other, 0x10a5b8dc0, {{1196.0, 553.0}, {3.0, 248.0}}
+                      ScrollView, 0x10a5b8a00, {{8.0, 184.0}, {300.0, 622.0}}
+                        Other, 0x10a5b8000, {{8.0, -2314.0}, {300.0, 3120.0}}
+                          Other, 0x10a611a40, {{16.0, -407.0}, {284.0, 1200.5}}
+                            Button, 0x10a612440, {{16.0, -407.0}, {284.0, 44.0}}, label: 'PTC Polyfuse, 300 mΩ'
+                              Image, 0x10a613980, {{22.0, -399.0}, {36.0, 28.0}}
+                              StaticText, 0x10a611040, {{66.0, -402.0}, {95.5, 18.0}}, label: 'PTC Polyfuse'
+                              StaticText, 0x10a611900, {{66.0, -382.5}, {46.0, 14.5}}, label: '300 mΩ'
+                            Button, 0x10a612a80, {{16.0, -361.0}, {284.0, 44.0}}, label: 'Metal Oxide Varistor, Conducts hard once either polarity passes its clamping voltage'
+                              Image, 0x10a611b80, {{22.0, -353.0}, {36.0, 28.0}}
+                              StaticText, 0x10a613700, {{66.0, -356.0}, {145.0, 18.0}}, label: 'Metal Oxide Varistor'
+                              StaticText, 0x10a612300, {{66.0, -336.5}, {217.0, 14.5}}, label: 'Conducts hard once either polarity passes its clamping voltage'
+                            Button, 0x10a612e40, {{16.0, -304.5}, {284.0, 44.0}}, label: 'Diodes & LEDs, 18 items, expanded'
+                              Image, 0x10a612580, {{23.0, -285.0}, {8.5, 5.0}}, identifier: 'chevron.down', label: 'Go Down'
+                              StaticText, 0x10a6117c0, {{37.0, -289.8}, {86.0, 14.5}}, label: 'Diodes & LEDs'
+                              StaticText, 0x10a612800, {{280.0, -289.2}, {14.0, 13.5}}, label: '18'
+                            Button, 0x10a613340, {{16.0, -258.5}, {284.0, 44.0}}, label: 'Diode (1N4148), Silicon rectifier / switching diode'
+                              Image, 0x10a612f80, {{22.0, -250.5}, {36.0, 28.0}}
+                              StaticText, 0x10a6112c0, {{66.0, -253.5}, {112.5, 18.0}}, label: 'Diode (1N4148)'
+                              StaticText, 0x10a612d00, {{66.0, -234.0}, {184.5, 14.5}}, label: 'Silicon rectifier / switching diode'
+                            Button, 0x10a613d40, {{16.0, -212.5}, {284.0, 44.0}}, label: 'Zener Diode (5.1V), Voltage-regulating Zener diode'
+                              Image, 0x10a612940, {{22.0, -204.5}, {36.0, 28.0}}
+                              StaticText, 0x10a6126c0, {{66.0, -207.5}, {133.5, 18.0}}, label: 'Zener Diode (5.1V)'
+                              StaticText, 0x10a613200, {{66.0, -188.0}, {177.0, 14.5}}, label: 'Voltage-regulating Zener diode'
+                            Button, 0x10a611f40, {{16.0, -166.5}, {284.0, 44.0}}, label: 'Red LED, Red light-emitting diode'
+                              Image, 0x10a613480, {{22.0, -158.5}, {36.0, 28.0}}
+                              StaticText, 0x10a612bc0, {{66.0, -161.5}, {60.0, 18.0}}, label: 'Red LED'
+                              StaticText, 0x10a611180, {{66.0, -142.0}, {137.0, 14.5}}, label: 'Red light-emitting diode'
+                            Button, 0x10a610c80, {{16.0, -120.5}, {284.0, 44.0}}, label: 'Green LED, Green light-emitting diode'
+                              Image, 0x10a613e80, {{22.0, -112.5}, {36.0, 28.0}}
+                              StaticText, 0x10a6130c0, {{66.0, -115.5}, {75.5, 18.0}}, label: 'Green LED'
+                              StaticText, 0x10a612080, {{66.0, -96.0}, {149.0, 14.5}}, label: 'Green light-emitting diode'
+                            Button, 0x10a610dc0, {{16.0, -74.5}, {284.0, 44.0}}, label: 'Blue LED, Blue light-emitting diode'
+                              Image, 0x10a611e00, {{22.0, -66.5}, {36.0, 28.0}}
+                              StaticText, 0x10a6135c0, {{66.0, -69.5}, {64.0, 18.0}}, label: 'Blue LED'
+                              StaticText, 0x10a611cc0, {{66.0, -50.0}, {140.0, 14.5}}, label: 'Blue light-emitting diode'
+                            Button, 0x10a613ac0, {{16.0, -28.5}, {284.0, 44.0}}, label: 'Yellow LED, Yellow light-emitting diode'
+                              Image, 0x10a610f00, {{22.0, -20.5}, {36.0, 28.0}}
+                              StaticText, 0x10a6121c0, {{66.0, -23.5}, {78.5, 18.0}}, label: 'Yellow LED'
+                              StaticText, 0x10a611680, {{66.0, -4.0}, {151.0, 14.5}}, label: 'Yellow light-emitting diode'
+                            Button, 0x10a611400, {{16.0, 17.5}, {284.0, 44.0}}, label: 'White LED, White light-emitting diode'
+                              Image, 0x10a613840, {{22.0, 25.5}, {36.0, 28.0}}
+                              StaticText, 0x10a611540, {{66.0, 22.5}, {74.0, 18.0}}, label: 'White LED'
+                              StaticText, 0x10a613c00, {{66.0, 42.0}, {148.0, 14.5}}, label: 'White light-emitting diode'
+                            Button, 0x10a998b40, {{16.0, 63.5}, {284.0, 44.0}}, label: 'RGB LED (Common Cathode), 4-pin Red/Green/Blue LED'
+                              Image, 0x10a998500, {{22.0, 71.5}, {36.0, 28.0}}
+                              StaticText, 0x10a998640, {{66.0, 68.5}, {208.0, 18.0}}, label: 'RGB LED (Common Cathode)'
+                              StaticText, 0x10a998a00, {{66.0, 88.0}, {148.5, 14.5}}, label: '4-pin Red/Green/Blue LED'
+                            Button, 0x10a9983c0, {{16.0, 109.5}, {284.0, 44.0}}, label: '7-Segment Display, Common-cathode 7-segment numeric LED display'
+                              Image, 0x10a998280, {{22.0, 117.5}, {36.0, 28.0}}
+                              StaticText, 0x10a998780, {{66.0, 114.5}, {136.5, 18.0}}, label: '7-Segment Display'
+                              StaticText, 0x10a998000, {{66.0, 134.0}, {216.5, 14.5}}, label: 'Common-cathode 7-segment numeric LED display'
+                            Button, 0x10a998c80, {{16.0, 155.5}, {284.0, 44.0}}, label: '10-Segment LED Bar Graph, Ten independent LEDs'
+                              Image, 0x10a998140, {{22.0, 163.5}, {36.0, 28.0}}
+                              StaticText, 0x10a9988c0, {{66.0, 160.5}, {196.0, 18.0}}, label: '10-Segment LED Bar Graph'
+                              StaticText, 0x10a5bc000, {{66.0, 180.0}, {127.0, 14.5}}, label: 'Ten independent LEDs'
+                            Button, 0x10a5bcb40, {{16.0, 201.5}, {284.0, 44.0}}, label: 'WS2812B NeoPixel Strip (8), Eight addressable RGB LEDs powered from 5 V'
+                              Image, 0x10a5bd040, {{22.0, 209.5}, {36.0, 28.0}}
+                              StaticText, 0x10a5bc640, {{66.0, 206.5}, {200.0, 18.0}}, label: 'WS2812B NeoPixel Strip (8)'
+                              StaticText, 0x10a5bc3c0, {{66.0, 226.0}, {216.0, 14.5}}, label: 'Eight addressable RGB LEDs powered from 5 V'
+                            Button, 0x10a5bcc80, {{16.0, 247.5}, {284.0, 44.0}}, label: 'Bridge Rectifier (DB107), Four-pin full-wave rectifier package'
+                              Image, 0x10a5bcdc0, {{22.0, 255.5}, {36.0, 28.0}}
+                              StaticText, 0x10a5bcf00, {{66.0, 252.5}, {173.0, 18.0}}, label: 'Bridge Rectifier (DB107)'
+                              StaticText, 0x10a5bc780, {{66.0, 272.0}, {202.0, 14.5}}, label: 'Four-pin full-wave rectifier package'
+                            Button, 0x10a5bc140, {{16.0, 293.5}, {284.0, 44.0}}, label: 'Schottky Diode (1N5819), Fast rectifier'
+                              Image, 0x10a5bc500, {{22.0, 301.5}, {36.0, 28.0}}
+                              StaticText, 0x10a5bc8c0, {{66.0, 298.5}, {180.0, 18.0}}, label: 'Schottky Diode (1N5819)'
+                              StaticText, 0x10a5bc280, {{66.0, 318.0}, {71.5, 14.5}}, label: 'Fast rectifier'
+                            Button, 0x10a5bca00, {{16.0, 339.5}, {284.0, 44.0}}, label: 'Infrared LED, 940 nm emitter'
+                              Image, 0x113594000, {{22.0, 347.5}, {36.0, 28.0}}
+                              StaticText, 0x113594140, {{66.0, 344.5}, {89.0, 18.0}}, label: 'Infrared LED'
+                              StaticText, 0x113594280, {{66.0, 364.0}, {87.5, 14.5}}, label: '940 nm emitter'
+                            Button, 0x1135943c0, {{16.0, 385.5}, {284.0, 44.0}}, label: 'IR Photodiode Receiver, Reverse bias it'
+                              Image, 0x113594500, {{22.0, 393.5}, {36.0, 28.0}}
+                              StaticText, 0x113594640, {{66.0, 390.5}, {166.0, 18.0}}, label: 'IR Photodiode Receiver'
+                              StaticText, 0x113594780, {{66.0, 410.0}, {82.5, 14.5}}, label: 'Reverse bias it'
+                            Button, 0x1135948c0, {{16.0, 431.5}, {284.0, 44.0}}, label: 'Varactor Diode (BB112), 500 pF'
+                              Image, 0x113594a00, {{22.0, 439.5}, {36.0, 28.0}}
+                              StaticText, 0x113594b40, {{66.0, 436.5}, {166.0, 18.0}}, label: 'Varactor Diode (BB112)'
+                              StaticText, 0x113594c80, {{66.0, 456.0}, {40.5, 14.5}}, label: '500 pF'
+                            Button, 0x113594dc0, {{16.0, 477.5}, {284.0, 44.0}}, label: 'TVS Diode (P6KE6.8), Clamps voltage spikes above its breakdown voltage'
+                              Image, 0x113594f00, {{22.0, 485.5}, {36.0, 28.0}}
+                              StaticText, 0x113595040, {{66.0, 482.5}, {152.5, 18.0}}, label: 'TVS Diode (P6KE6.8)'
+                              StaticText, 0x113595180, {{66.0, 502.0}, {212.5, 14.5}}, label: 'Clamps voltage spikes above its breakdown voltage'
+                            Button, 0x1135952c0, {{16.0, 523.5}, {284.0, 44.0}}, label: 'Bidirectional TVS (P6KE6.8CA), Clamps surges of either polarity'
+                              Image, 0x113595400, {{22.0, 531.5}, {36.0, 28.0}}
+                              StaticText, 0x113595540, {{66.0, 528.5}, {218.0, 18.0}}, label: 'Bidirectional TVS (P6KE6.8CA)'
+                              StaticText, 0x113595680, {{66.0, 548.0}, {180.5, 14.5}}, label: 'Clamps surges of either polarity'
+                            Button, 0x1135957c0, {{16.0, 580.0}, {284.0, 44.0}}, label: 'Switches & Input, 13 items, collapsed'
+                              Image, 0x113595900, {{25.0, 598.0}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x113595a40, {{37.0, 594.8}, {100.0, 14.5}}, label: 'Switches & Input'
+                              StaticText, 0x113595b80, {{280.0, 595.2}, {14.0, 13.5}}, label: '13'
+                            Button, 0x113595cc0, {{16.0, 636.5}, {284.0, 44.0}}, label: 'Transistors & ICs, 50 items, collapsed'
+                              Image, 0x113595e00, {{25.0, 654.5}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x113595f40, {{37.0, 651.2}, {100.5, 14.5}}, label: 'Transistors & ICs'
+                              StaticText, 0x113596080, {{280.0, 651.8}, {14.0, 13.5}}, label: '50'
+                            Button, 0x1135961c0, {{16.0, 693.0}, {284.0, 44.0}}, label: 'Boards & MCUs, 9 items, collapsed'
+                              Image, 0x113596300, {{25.0, 711.0}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x113596440, {{37.0, 707.8}, {92.0, 14.5}}, label: 'Boards & MCUs'
+                              StaticText, 0x113596580, {{287.0, 708.2}, {7.0, 13.5}}, label: '9'
+                            Button, 0x1135966c0, {{16.0, 749.5}, {284.0, 44.0}}, label: 'Outputs & Probes, 14 items, collapsed'
+                              Image, 0x113596800, {{25.0, 767.5}, {5.0, 8.5}}, identifier: 'chevron.right', label: 'Forward'
+                              StaticText, 0x113596940, {{37.0, 764.2}, {104.5, 14.5}}, label: 'Outputs & Probes'
+                              StaticText, 0x113596a80, {{280.0, 764.8}, {14.0, 13.5}}, label: '14'
+                        Other, 0x113596bc0, {{8.0, 184.0}, {300.0, 622.0}}
+                          Other, 0x113596d00, {{8.0, 184.0}, {300.0, 90.0}}
+                        Other, 0x113596e40, {{8.0, 184.0}, {300.0, 622.0}}
+                          Other, 0x113596f80, {{8.0, 184.0}, {300.0, 90.0}}
+                        Other, 0x1135970c0, {{275.0, 234.0}, {30.0, 572.0}}, label: 'Vertical scroll bar, 6 pages', value: 100%
+                          Other, 0x113597200, {{302.0, 692.0}, {3.0, 111.0}}
+                        Other, 0x113597340, {{275.0, 234.0}, {30.0, 572.0}}, label: 'Vertical scroll bar, 6 pages', value: 100%
+                          Other, 0x113597480, {{302.0, 692.0}, {3.0, 111.0}}
+                      Button, 0x1135975c0, {{319.0, 229.0}, {44.0, 44.0}}, identifier: 'hand.raised', label: 'Pan'
+                      Button, 0x113597700, {{319.0, 273.0}, {44.0, 44.0}}, identifier: 'waveform.path.ecg', label: 'Probe'
+                      Button, 0x113597840, {{319.0, 321.5}, {44.0, 44.0}}, identifier: 'rotate.right', label: 'Rotate'
+                      Button, 0x113597980, {{319.0, 365.5}, {44.0, 44.0}}, identifier: 'arrow.left.and.right.righttriangle.left.righttriangle.right', label: 'Flip'
+                      Button, 0x113597ac0, {{319.0, 409.5}, {44.0, 44.0}}, identifier: 'trash', label: 'Delete'
+                      Button, 0x113597c00, {{530.5, 440.0}, {149.5, 20.5}}, label: 'Move Down Further'
+                      Button, 0x113597d40, {{532.5, 440.0}, {145.5, 20.5}}, label: 'Move Right Further'
+                      Button, 0x113597e80, {{536.5, 440.0}, {137.5, 20.5}}, label: 'Cancel Placement', Disabled
+                      Button, 0x10a60c000, {{537.5, 440.0}, {135.5, 20.5}}, label: 'Move Left Further'
+                      Button, 0x10a60c140, {{541.0, 440.0}, {128.0, 20.5}}, label: 'Move Up Further'
+                      Button, 0x10a60c280, {{542.0, 440.0}, {126.5, 20.5}}, label: 'Find Component'
+                      Button, 0x10a60c3c0, {{560.5, 440.0}, {89.5, 20.5}}, label: 'Move Down'
+                      Button, 0x10a60c500, {{562.0, 440.0}, {86.5, 20.5}}, label: '3D Preview'
+                      Button, 0x10a60c640, {{562.5, 440.0}, {85.5, 20.5}}, label: 'Move Right'
+                      Button, 0x10a60c780, {{567.5, 440.0}, {75.5, 20.5}}, label: 'Move Left'
+                      Button, 0x10a60c8c0, {{571.0, 440.0}, {68.0, 20.5}}, label: 'Move Up'
+                      Button, 0x10a60ca00, {{584.5, 440.0}, {41.5, 20.5}}, label: 'Undo'
+                      Button, 0x10a60cb40, {{585.5, 440.0}, {39.5, 20.5}}, label: 'Redo', Disabled
+                      Button, 0x10a60cc80, {{847.0, 607.0}, {44.0, 44.0}}, identifier: 'plus', label: 'Zoom In'
+                      Button, 0x10a60cdc0, {{847.0, 651.0}, {44.0, 44.0}}, identifier: 'minus', label: 'Zoom Out'
+                      Button, 0x10a60cf00, {{847.0, 695.0}, {44.0, 44.0}}, identifier: 'arrow.up.left.and.down.right.magnifyingglass', label: 'Zoom to Fit'
+                      Other, 0x10a60d040, {{467.0, 756.0}, {176.0, 44.0}}, label: 'Mode'
+                        Button, 0x10a60d180, {{470.0, 756.0}, {84.0, 44.0}}, label: 'Edit', Selected
+                        Button, 0x10a60d2c0, {{556.0, 756.0}, {84.0, 44.0}}, label: 'Simulate'
+                      Button, 0x10a60d400, {{651.0, 756.0}, {46.0, 44.0}}, label: 'Scope'
+                        Image, 0x10a60d540, {{665.5, 761.5}, {17.0, 18.0}}, identifier: 'waveform.path.ecg', label: 'Ecg Waveform Path'
+                        StaticText, 0x10a60d680, {{657.0, 782.2}, {34.0, 13.5}}, label: 'Scope'
+                      Button, 0x10a60d7c0, {{699.0, 756.0}, {44.0, 44.0}}, label: 'Meter'
+                        Image, 0x10a60d900, {{712.5, 761.5}, {17.5, 17.5}}, identifier: 'gauge.with.dots.needle.50percent', label: 'Gauge With Dots And Needle At 50 Percent'
+                        StaticText, 0x10a60da40, {{705.2, 782.2}, {31.5, 13.5}}, label: 'Meter'
+                  Other, 0x10a60db80, {{0.0, 0.0}, {1210.0, 834.0}}
+            Toolbar, 0x10a60dcc0, {{0.0, 0.0}, {1210.0, 834.0}}, identifier: 'Toolbar', label: 'Toolbar'
+              Other, 0x10a60de00, {{0.0, 0.0}, {1210.0, 834.0}}
+    Window, 0x10a60df40, {{0.0, 0.0}, {1210.0, 834.0}}
+      Other, 0x10a60e080, {{0.0, 0.0}, {1210.0, 834.0}}
+        Other, 0x10a60e1c0, {{0.0, 0.0}, {1210.0, 834.0}}
+Path to element:
+ →Application, 0x11333b700, pid: 17682, label: 'Breadboard Studio'
+Query chain:
+ →Find: Target Application 'com.breadboardstudio.app'
+  Output: {
+    Application, 0x10a60e300, pid: 17682, label: 'Breadboard Studio'
+  }
+)
