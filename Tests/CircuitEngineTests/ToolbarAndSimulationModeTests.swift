@@ -65,7 +65,7 @@ import Testing
         let allowed = toolbar.toolbarAllowedItemIdentifiers(toolbar.toolbar)
         #expect(!defaults.map(\.rawValue).contains("palette"))
         #expect(Set(allowed).count == allowed.count)
-        #expect(allowed.count > defaults.count)
+        #expect(allowed.count > Set(defaults).count)
         for identifier in allowed where ![.space, .flexibleSpace].contains(identifier) {
             let item = toolbar.toolbar(toolbar.toolbar, itemForItemIdentifier: identifier, willBeInsertedIntoToolbar: false)
             #expect(item?.paletteLabel.isEmpty == false, "\(identifier.rawValue)")
