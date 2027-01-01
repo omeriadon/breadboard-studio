@@ -1,0 +1,180 @@
+name: Screen tour
+
+# Pictures of every screen, for review by eye. Kept apart from the normal checks so they stay quick.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screens-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
+jobs:
+  mac:
+    name: Mac screens
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: Take the pictures
+        timeout-minutes: 30
+        run: |
+          status=0
+          swift test --skip-build --filter MacScreenTour > tour.log 2>&1 || status=$?
+          cat tour.log
+          echo "swift test exit status: $status"
+          if ! grep -q 'Test run with' tour.log; then
+            # The run stopped part way: show what macOS recorded about it.
+            sleep 30
+            for report in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do
+              [ -e "$report" ] || continue
+              echo "== $report"
+              head -c 20000 "$report"
+            done
+            exit 1
+          fi
+        env:
+          SCREEN_DIR: ${{ github.workspace }}/screens
+
+      - name: Shrink the pictures
+        if: always()
+        run: |
+          mkdir -p screens
+          for file in screens/*.png; do
+            [ -e "$file" ] || continue
+            sips -Z 1800 -s format jpeg -s formatOptions 70 "$file" --out "${file%.png}.jpg" > /dev/null && rm "$file"
+          done
+          grep 'SCREEN_TOUR' tour.log > screens/mac-log.txt || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-mac
+          path: screens
+          retention-days: 7
+
+  ios:
+    name: ${{ matrix.device }} screens
+    runs-on: xcode-27
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    env:
+      DEVICE_FAMILY: ${{ matrix.device }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Keep the Swift packages between runs
+        uses: actions/cache@v4
+        with:
+          path: SourcePackages
+          key: ios-packages-${{ hashFiles('Package.resolved', 'iOS/**/Package.resolved') }}
+
+      - name: Pick a simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -r --arg family "$DEVICE_FAMILY" '
+            [.devices | to_entries[]
+              | select(.key | contains("SimRuntime.iOS"))
+              | .key as $runtime
+              | .value[]
+              | select(.name | startswith($family))
+              # The fold-out phone sorts last and does not turn on its side.
+              | select(.name | test("Duo") | not)
+              | {udid, name, version: ($runtime | [scan("[0-9]+") | tonumber])}]
+            | sort_by(.version)
+            | last
+            | .udid // empty')
+          if [ -z "$udid" ]; then
+            echo "No available $DEVICE_FAMILY simulator"
+            exit 1
+          fi
+          xcrun simctl list devices available | grep "$udid"
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Build for testing
+        run: |
+          xcodebuild build-for-testing \
+            -project iOS/BreadboardStudioiOS.xcodeproj \
+            -scheme BreadboardStudioiOS \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath SourcePackages \
+            ARCHS=arm64
+
+      - name: Boot the simulator
+        run: xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+
+      - name: Take the pictures
+        timeout-minutes: 80
+        env:
+          TEST_RUNNER_SCREEN_TOUR: "1"
+          TEST_RUNNER_SCREEN_DIR: ${{ github.workspace }}/screens
+        run: |
+          mkdir -p screens
+          xctestrun=$(find DerivedData/Build/Products -maxdepth 1 -name '*.xctestrun' | head -n 1)
+          xcodebuild test-without-building \
+            -xctestrun "$xctestrun" \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -parallel-testing-enabled NO \
+            -collect-test-diagnostics never \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests \
+            2>&1 | tee tour.log
+
+      - name: Shrink the pictures
+        if: always()
+        run: |
+          mkdir -p screens
+          for file in screens/*.png; do
+            [ -e "$file" ] || continue
+            sips -Z 1600 -s format jpeg -s formatOptions 70 "$file" --out "${file%.png}.jpg" > /dev/null && rm "$file"
+          done
+          grep 'SCREEN_TOUR' tour.log > "screens/$DEVICE_FAMILY-log.txt" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.device }}
+          path: screens
+          retention-days: 7
+
+  # Session tools cannot download artifacts, so the pictures also go to a throwaway branch.
+  publish:
+    name: Publish to tmp/screens
+    needs: [mac, ios]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: screens-*
+          path: out
+          merge-multiple: true
+
+      - name: Push the pictures
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -qm "Screens from $GITHUB_SHA"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:refs/heads/tmp/screens
