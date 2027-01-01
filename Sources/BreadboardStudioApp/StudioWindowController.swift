@@ -153,6 +153,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let sidebarInset: CGFloat = 6
     private let playbackGap: CGFloat = 6
     private static let instrumentsHeight: CGFloat = 270
+    private static let playbackSlide: TimeInterval = 0.22
     /// How much of the canvas the pane docked along the bottom, and the gap above it, cover.
     private var drawerInset: CGFloat = 0
 
@@ -856,7 +857,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         if viewModel.isSplitView, !isSplitMinimised, splitWindow == nil {
             toastY = max(toastY, secondaryPane.headerBottom + 6)
         }
-        toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height)
+        place(toast: NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height))
         palette?.frame = bounds
         cheatSheet?.view.frame = bounds
 
@@ -873,6 +874,22 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             issuePill.frame = NSRect(x: maxX - pillWidth, y: pillY, width: pillWidth, height: IssuePillView.height)
         }
 
+    }
+
+    /// A toast already on screen slides when the playback pill comes or goes above it, on the
+    /// pill's own timing.
+    private func place(toast target: NSRect) {
+        let moves = !toastGlass.isHidden && toastGlass.frame.height > 0 && toastGlass.frame.minY != target.minY
+            && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard moves else {
+            toastGlass.frame = target
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.playbackSlide
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            toastGlass.animator().frame = target
+        }
     }
 
     // MARK: - Model → Views
@@ -1021,7 +1038,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             root.layoutSubtreeIfNeeded()
         }
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.22
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Self.playbackSlide
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             playbackTop.animator().constant = shown ? playbackGap : -20
             playbackPill.animator().alphaValue = shown ? 1 : 0
