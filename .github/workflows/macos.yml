@@ -11,6 +11,8 @@ concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: true
 
+# GitHub runs at most five macOS jobs at once. The two Mac jobs finish while the iOS app is
+# still building, which leaves all five free for the UI test shards.
 jobs:
   build-and-test:
     name: Build and test
@@ -51,26 +53,100 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      - name: Build and bundle the release app
-        run: ./scripts/bundle-app.sh
-
-  ios-ui-tests:
-    name: UI tests (${{ matrix.device }})
+  release-app:
+    name: Release app
+    # The package needs Swift 6.4 and the macOS 27 SDK; macos-latest is still macOS 26.
     runs-on: xcode-27
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [iPhone, iPad]
+    timeout-minutes: 45
     env:
+      # The runner defaults to an older Xcode; scripts/bundle-app.sh and the README use 27.3.
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-      DEVICE_FAMILY: ${{ matrix.device }}
     steps:
       - uses: actions/checkout@v6
         with:
           # The build number is the commit count.
           fetch-depth: 0
 
+      - name: Build and bundle the release app
+        run: ./scripts/bundle-app.sh
+
+  ios-build:
+    name: Build the iOS UI tests
+    # The package needs Swift 6.4 and the macOS 27 SDK; macos-latest is still macOS 26.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      # The runner defaults to an older Xcode; scripts/bundle-app.sh and the README use 27.3.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The build number is the commit count.
+          fetch-depth: 0
+
+      - name: Keep the Swift packages between runs
+        uses: actions/cache@v4
+        with:
+          path: SourcePackages
+          key: ios-packages-${{ hashFiles('Package.resolved', 'iOS/**/Package.resolved') }}
+
+      - name: Build for testing
+        run: |
+          xcodebuild build-for-testing \
+            -project iOS/BreadboardStudioiOS.xcodeproj \
+            -scheme BreadboardStudioiOS \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath SourcePackages \
+            ARCHS=arm64
+
+      # A tar keeps the permissions and links that an artifact on its own would drop.
+      - name: Pack the built tests
+        run: tar -czf ui-tests.tar.gz -C DerivedData/Build Products
+
+      - name: Hand the built tests to the shards
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-tests-build
+          path: ui-tests.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  ios-ui-tests:
+    name: UI tests (${{ matrix.device }} ${{ matrix.shard }})
+    needs: ios-build
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Balanced by how long each test took. The last shard of each device names no tests of
+        # its own: it runs whatever the others skip, so a new test can never be left out.
+        include:
+          - device: iPhone
+            shard: 1
+            only: "BreadboardStudioiOSUITests/QALaunchUITests/testColdLaunchTime BreadboardStudioiOSUITests/QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen BreadboardStudioiOSUITests/QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice BreadboardStudioiOSUITests/QAEditorUITests/testTemplateOpensAndCanRun BreadboardStudioiOSUITests/QAEditorUITests/testPanelsOpenAndClose BreadboardStudioiOSUITests/QALaunchUITests/testAccessibilityAuditOfTheLaunchScreen"
+            skip: ""
+          - device: iPhone
+            shard: 2
+            only: ""
+            skip: "BreadboardStudioiOSUITests/QALaunchUITests/testColdLaunchTime BreadboardStudioiOSUITests/QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen BreadboardStudioiOSUITests/QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice BreadboardStudioiOSUITests/QAEditorUITests/testTemplateOpensAndCanRun BreadboardStudioiOSUITests/QAEditorUITests/testPanelsOpenAndClose BreadboardStudioiOSUITests/QALaunchUITests/testAccessibilityAuditOfTheLaunchScreen"
+          - device: iPad
+            shard: 1
+            only: "BreadboardStudioiOSUITests/QALaunchUITests/testColdLaunchTime BreadboardStudioiOSUITests/QAEditorUITests/testEveryToolbarButtonIsHittableInBothOrientations BreadboardStudioiOSUITests/QAEditorUITests/testPanelsOpenAndClose BreadboardStudioiOSUITests/QAEditorUITests/testSettingsSheetOpensAndCloses BreadboardStudioiOSUITests/QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice"
+            skip: ""
+          - device: iPad
+            shard: 2
+            only: "BreadboardStudioiOSUITests/QAEditorUITests/testTemplateOpensAndCanRun BreadboardStudioiOSUITests/QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen BreadboardStudioiOSUITests/QAEditorUITests/testSimulationSpeedPresetsAndDrag BreadboardStudioiOSUITests/QAEditorUITests/testSimulateThenEdit BreadboardStudioiOSUITests/QAEditorUITests/testNothingIsUndoableInAFreshCircuit BreadboardStudioiOSUITests/QAEditorUITests/testEditorDoesNotStartSimulatingByItself"
+            skip: ""
+          - device: iPad
+            shard: 3
+            only: ""
+            skip: "BreadboardStudioiOSUITests/QALaunchUITests/testColdLaunchTime BreadboardStudioiOSUITests/QAEditorUITests/testEveryToolbarButtonIsHittableInBothOrientations BreadboardStudioiOSUITests/QAEditorUITests/testPanelsOpenAndClose BreadboardStudioiOSUITests/QAEditorUITests/testSettingsSheetOpensAndCloses BreadboardStudioiOSUITests/QAEditorUITests/testNewCircuitShowsTheControlsForThisDevice BreadboardStudioiOSUITests/QAEditorUITests/testTemplateOpensAndCanRun BreadboardStudioiOSUITests/QAEditorUITests/testClosingACircuitReturnsToTheLaunchScreen BreadboardStudioiOSUITests/QAEditorUITests/testSimulationSpeedPresetsAndDrag BreadboardStudioiOSUITests/QAEditorUITests/testSimulateThenEdit BreadboardStudioiOSUITests/QAEditorUITests/testNothingIsUndoableInAFreshCircuit BreadboardStudioiOSUITests/QAEditorUITests/testEditorDoesNotStartSimulatingByItself"
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      DEVICE_FAMILY: ${{ matrix.device }}
+    steps:
       - name: Pick a simulator
         run: |
           xcrun simctl list runtimes
@@ -95,19 +171,32 @@ jobs:
       - name: Boot the simulator
         run: xcrun simctl bootstatus "$SIMULATOR_UDID" -b
 
+      - name: Fetch the built tests
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-ui-tests-build
+
       - name: Run the UI tests
+        env:
+          ONLY: ${{ matrix.only }}
+          SKIP: ${{ matrix.skip }}
         run: |
-          xcodebuild test \
-            -project iOS/BreadboardStudioiOS.xcodeproj \
-            -scheme BreadboardStudioiOS \
+          tar -xzf ui-tests.tar.gz
+          xctestrun=$(find Products -maxdepth 1 -name '*.xctestrun' | head -n 1)
+          selection=()
+          for test in $ONLY; do selection+=("-only-testing:$test"); done
+          for test in $SKIP; do selection+=("-skip-testing:$test"); done
+          xcodebuild test-without-building \
+            -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
-            -resultBundlePath TestResults.xcresult
+            -resultBundlePath TestResults.xcresult \
+            "${selection[@]}"
 
       - name: Keep the test results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-test-results-${{ matrix.device }}
+          name: ui-test-results-${{ matrix.device }}-${{ matrix.shard }}
           path: TestResults.xcresult
           retention-days: 7
