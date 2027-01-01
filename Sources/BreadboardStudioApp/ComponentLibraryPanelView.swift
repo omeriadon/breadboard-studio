@@ -48,8 +48,8 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     private let headerIcon = UI.image("cpu", size: 13, color: .labelColor)
     private let table = LibraryTableView()
     private var rows: [RowItem] = []
-    /// Open sections. The two groups every circuit starts from are open to begin with.
-    private var openSections: Set<String> = [ComponentCategory.power.rawValue, ComponentCategory.passives.rawValue]
+    /// Sections the user has opened; every group starts closed.
+    private var openSections: Set<String> = []
     private var builtKey = ""
 
     private let categories: [ComponentCategory] = [.power, .passives, .diodesLEDs, .switches, .semiconductors, .boards, .outputs]
