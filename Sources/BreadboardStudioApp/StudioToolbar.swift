@@ -283,7 +283,9 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         button.showsBorderOnlyWhileMouseInside = true
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleNone
-        button.contentTintColor = .tertiaryLabelColor
+        button.contentTintColor = .secondaryLabelColor
+        // The toolbar draws borderless button glyphs at full strength whatever their tint.
+        button.alphaValue = 0.5
         button.setAccessibilityLabel(title)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.widthAnchor.constraint(equalToConstant: 16).isActive = true
