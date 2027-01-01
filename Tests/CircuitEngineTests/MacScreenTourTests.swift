@@ -3,7 +3,7 @@ import CircuitCanvas
 import CircuitCore
 import CircuitEngine
 import Foundation
-import Testing
+import XCTest
 @testable import BreadboardStudioApp
 @testable import CircuitSync
 
@@ -12,10 +12,110 @@ import Testing
 /// Run with `SCREEN_DIR=<folder> swift test --filter MacScreenTour`. Lines starting
 /// `SCREEN_TOUR MISSED` name screens that could not be shown. Menus come last: see `MenuCamera`.
 @MainActor
-@Suite("Mac screen tour", .serialized, .enabled(if: screenTourDirectory != nil))
-struct MacScreenTourTests {
+final class MacScreenTourTests: XCTestCase {
+    // XCTest rather than Swift Testing: AppKit's waits for events leave stops queued on the
+    // run loop, which end a Swift Testing run but only wake XCTest's waiter.
+    // Numbered so that the menus run last.
+
+    func test01StartWindowsLight() async throws {
+        try await startWindows(look: .light)
+    }
+
+    func test01StartWindowsDark() async throws {
+        try await startWindows(look: .dark)
+    }
+
+    func test02SettingsPagesLight() async throws {
+        try await settingsPages(look: .light)
+    }
+
+    func test02SettingsPagesDark() async throws {
+        try await settingsPages(look: .dark)
+    }
+
+    func test03StudioViewsLight() async throws {
+        try await studioViews(look: .light)
+    }
+
+    func test03StudioViewsDark() async throws {
+        try await studioViews(look: .dark)
+    }
+
+    func test04SidebarsLight() async throws {
+        try await sidebars(look: .light)
+    }
+
+    func test04SidebarsDark() async throws {
+        try await sidebars(look: .dark)
+    }
+
+    func test05SimulationLight() async throws {
+        try await simulation(look: .light)
+    }
+
+    func test05SimulationDark() async throws {
+        try await simulation(look: .dark)
+    }
+
+    func test06AnalyzerLight() async throws {
+        try await analyzer(look: .light)
+    }
+
+    func test06AnalyzerDark() async throws {
+        try await analyzer(look: .dark)
+    }
+
+    func test07BoardLayoutLight() async throws {
+        try await boardLayout(look: .light)
+    }
+
+    func test07BoardLayoutDark() async throws {
+        try await boardLayout(look: .dark)
+    }
+
+    func test08SheetsLight() async throws {
+        try await sheets(look: .light)
+    }
+
+    func test08SheetsDark() async throws {
+        try await sheets(look: .dark)
+    }
+
+    func test09PopoversLight() async throws {
+        try await popovers(look: .light)
+    }
+
+    func test09PopoversDark() async throws {
+        try await popovers(look: .dark)
+    }
+
+    func test10OverlaysLight() async throws {
+        try await overlays(look: .light)
+    }
+
+    func test10OverlaysDark() async throws {
+        try await overlays(look: .dark)
+    }
+
+    func test11BoardPreviewLight() async throws {
+        try await boardPreview(look: .light)
+    }
+
+    func test11BoardPreviewDark() async throws {
+        try await boardPreview(look: .dark)
+    }
+
+    func test12MenusLight() async throws {
+        try await menus(look: .light)
+    }
+
+    func test12MenusDark() async throws {
+        try await menus(look: .dark)
+    }
+
     /// Runs part of the tour. Single screens may be missed, but not all of them.
     private func tour(_ look: TourLook, _ visit: @MainActor (ScreenTour) async throws -> Void) async throws {
+        try XCTSkipIf(screenTourDirectory == nil, "the screen tour runs only on request")
         let tour = try ScreenTour(look)
         do {
             try await visit(tour)
@@ -23,7 +123,7 @@ struct MacScreenTourTests {
             ScreenTour.missed("mac-\(look.rawValue), the rest of this group", "\(error)")
         }
         tour.finish()
-        #expect(tour.savedCount > 0, "No pictures were taken")
+        XCTAssertGreaterThan(tour.savedCount, 0, "No pictures were taken")
     }
 
     /// One screen in a studio window of its own.
@@ -47,8 +147,7 @@ struct MacScreenTourTests {
 
     // MARK: - 01–09 Start, About and shortcuts
 
-    @Test(arguments: TourLook.allCases)
-    func startWindows(look: TourLook) async throws {
+    private func startWindows(look: TourLook) async throws {
         try await tour(look) { tour in
             UserDefaults.standard.removeObject(forKey: "recentCircuitPaths")
             let empty = WelcomeWindowController { _ in }
@@ -102,8 +201,7 @@ struct MacScreenTourTests {
 
     // MARK: - 10–24 Settings
 
-    @Test(arguments: TourLook.allCases)
-    func settingsPages(look: TourLook) async throws {
+    private func settingsPages(look: TourLook) async throws {
         try await tour(look) { tour in
             let settings = try tour.makeSettings()
             let controller = SettingsWindowController(settings: settings)
@@ -132,8 +230,7 @@ struct MacScreenTourTests {
 
     // MARK: - 25–49 The studio window
 
-    @Test(arguments: TourLook.allCases)
-    func studioViews(look: TourLook) async throws {
+    private func studioViews(look: TourLook) async throws {
         try await tour(look) { tour in
             await studioScreen(tour, 25, "studio-empty", circuit: CircuitDocument(id: UUID())) { [$0.window] }
             await studioScreen(tour, 26, "studio-blank-breadboard", circuit: try TourCircuits.template("blank_breadboard")) {
@@ -251,8 +348,7 @@ struct MacScreenTourTests {
 
     // MARK: - 50–69 Sidebars
 
-    @Test(arguments: TourLook.allCases)
-    func sidebars(look: TourLook) async throws {
+    private func sidebars(look: TourLook) async throws {
         try await tour(look) { tour in
             @MainActor func search(_ text: String, in studio: TourStudio) async throws -> [NSWindow] {
                 studio.controller.focusComponentSearch()
@@ -435,8 +531,7 @@ struct MacScreenTourTests {
 
     // MARK: - 70–89 Simulation and instruments
 
-    @Test(arguments: TourLook.allCases)
-    func simulation(look: TourLook) async throws {
+    private func simulation(look: TourLook) async throws {
         try await tour(look) { tour in
             let charging = try TourCircuits.template("rc_charging")
             let divider = try TourCircuits.template("voltage_divider")
@@ -577,8 +672,7 @@ struct MacScreenTourTests {
 
     // MARK: - 90–99 Circuit Analyzer
 
-    @Test(arguments: TourLook.allCases)
-    func analyzer(look: TourLook) async throws {
+    private func analyzer(look: TourLook) async throws {
         try await tour(look) { tour in
             let pages: [(tab: String, circuit: String, run: String)] = [
                 ("DC Sweep", "voltage_divider", "Run Sweep"),
@@ -623,8 +717,7 @@ struct MacScreenTourTests {
 
     // MARK: - 100–109 Board layout
 
-    @Test(arguments: TourLook.allCases)
-    func boardLayout(look: TourLook) async throws {
+    private func boardLayout(look: TourLook) async throws {
         try await tour(look) { tour in
             let circuit = try TourCircuits.template("regulated_5v_supply")
             await studioScreen(tour, 100, "pcb-new-board", circuit: circuit) {
@@ -687,8 +780,7 @@ struct MacScreenTourTests {
 
     // MARK: - 110–129 Sheets
 
-    @Test(arguments: TourLook.allCases)
-    func sheets(look: TourLook) async throws {
+    private func sheets(look: TourLook) async throws {
         try await tour(look) { tour in
             let circuit = try TourCircuits.template("voltage_divider")
             for (number, name, tab) in [(110, "templates", "Templates"), (111, "guided-labs", "Guided Labs")] {
@@ -755,8 +847,7 @@ struct MacScreenTourTests {
 
     // MARK: - 120–129 Popovers
 
-    @Test(arguments: TourLook.allCases)
-    func popovers(look: TourLook) async throws {
+    private func popovers(look: TourLook) async throws {
         try await tour(look) { tour in
             let circuit = try TourCircuits.template("voltage_divider")
             await studioScreen(tour, 120, "popover-rename-document", circuit: circuit) {
@@ -861,8 +952,7 @@ struct MacScreenTourTests {
 
     // MARK: - 130–149 Overlays and the guided tour
 
-    @Test(arguments: TourLook.allCases)
-    func overlays(look: TourLook) async throws {
+    private func overlays(look: TourLook) async throws {
         try await tour(look) { tour in
             let circuit = try TourCircuits.labelled()
             await studioScreen(tour, 130, "command-palette", circuit: circuit) {
@@ -934,8 +1024,7 @@ struct MacScreenTourTests {
 
     // MARK: - 150–152 3D board preview
 
-    @Test(arguments: TourLook.allCases)
-    func boardPreview(look: TourLook) async throws {
+    private func boardPreview(look: TourLook) async throws {
         try await tour(look) { tour in
             let model = StudioViewModel(
                 settings: try tour.makeSettings(), document: try TourCircuits.template("ne555_blinker_pcb")
@@ -958,8 +1047,7 @@ struct MacScreenTourTests {
 
     // MARK: - 160 and up: menus, always last
 
-    @Test(arguments: TourLook.allCases)
-    func menus(look: TourLook) async throws {
+    private func menus(look: TourLook) async throws {
         try await tour(look) { tour in
             let studio = try TourStudio(tour, try TourCircuits.labelled())
             await studio.open(tour)
