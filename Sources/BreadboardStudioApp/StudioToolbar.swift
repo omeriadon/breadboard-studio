@@ -15,14 +15,15 @@ private extension NSToolbarItem.Identifier {
     static let zoom = Self("zoom")
     static let inspector = Self("inspector")
     static let liveSync = Self("liveSync")
+    static let undoRedo = Self("undoRedo")
+    static let quickAdd = Self("quickAdd")
+    static let arrange = Self("arrange")
+    static let rulesCheck = Self("rulesCheck")
+    static let preview3D = Self("preview3D")
     // Offered in Customize Toolbar, not shown by default.
     static let newTab = Self("newTab")
     static let save = Self("save")
     static let export = Self("export")
-    static let undoRedo = Self("undoRedo")
-    static let quickAdd = Self("quickAdd")
-    static let rulesCheck = Self("rulesCheck")
-    static let preview3D = Self("preview3D")
     static let updateBoard = Self("updateBoard")
     static let checkBoard = Self("checkBoard")
 }
@@ -30,7 +31,7 @@ private extension NSToolbarItem.Identifier {
 /// The window's native unified toolbar.
 @MainActor
 final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate {
-    let toolbar = NSToolbar(identifier: "StudioToolbar")
+    let toolbar = NSToolbar(identifier: "StudioToolbar.2")
 
     private let viewModel: StudioViewModel
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
@@ -38,7 +39,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     private let boardMenu = NSMenu()
     private let zoomMenu = NSMenu()
     private let exportMenu = NSMenu()
-    private weak var zoomControl: NSSegmentedControl?
+    private weak var zoomControl: NSButton?
 
     var onNewTab: (() -> Void)?
     var onShowDocumentPopover: (() -> Void)?
@@ -53,6 +54,22 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     static func zoomText(_ percentage: Int) -> String {
         String(format: "%03d%%", percentage)
     }
+
+    private static let zoomFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+
+    private static func setZoomTitle(_ percentage: Int, on button: NSButton) {
+        button.attributedTitle = NSAttributedString(
+            string: zoomText(percentage),
+            attributes: [.font: zoomFont, .foregroundColor: NSColor.labelColor]
+        )
+        button.setAccessibilityValue(zoomText(percentage))
+    }
+
+    private static let arrangeSymbols: [(title: String, symbol: String, keys: String)] = [
+        ("Rotate", "rotate.right", "R"),
+        ("Flip", "arrow.left.and.right.righttriangle.left.righttriangle.right", "X"),
+        ("Delete", "trash", "⌘⌫"),
+    ]
 
     private var settings: StudioSettings { viewModel.settings }
 
@@ -79,17 +96,16 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         // Anything that can turn prominent sits between spaces, so AppKit never merges it into a
         // neighbour's glass capsule. The document item follows the navigational ones; the flexible
         // space after it keeps it there instead of beside the add button.
-        [.library, .documentMenu, .flexibleSpace,
-         .addBoard, .viewMode, .splitView,
+        [.library, .documentMenu, .space, .undoRedo, .flexibleSpace,
+         .quickAdd, .addBoard, .space, .arrange, .space, .viewMode, .splitView, .preview3D,
          .flexibleSpace, .simulate, .flexibleSpace,
-         .liveSync, .space, .scope, .space, .analyzer, .space,
+         .liveSync, .space, .scope, .space, .analyzer, .space, .rulesCheck, .space,
          .zoom, .space, .inspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar)
-            + [.multimeter, .newTab, .save, .export, .undoRedo, .quickAdd, .rulesCheck, .preview3D,
-               .updateBoard, .checkBoard]
+            + [.multimeter, .newTab, .save, .export, .updateBoard, .checkBoard]
     }
 
     func toolbar(
@@ -163,6 +179,21 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             group.subitems.last?.toolTip = "Redo (⇧⌘Z)"
             group.subitems.forEach { $0.autovalidates = false }
             item = group
+        case .arrange:
+            let group = NSToolbarItemGroup(
+                itemIdentifier: identifier,
+                images: Self.arrangeSymbols.map { StudioTheme.symbol($0.symbol, size: 14, description: $0.title) },
+                selectionMode: .momentary,
+                labels: Self.arrangeSymbols.map(\.title),
+                target: self,
+                action: #selector(arrangeSelection)
+            )
+            group.label = "Arrange"
+            for (subitem, entry) in zip(group.subitems, Self.arrangeSymbols) {
+                subitem.toolTip = "\(entry.title) (\(entry.keys))"
+                subitem.autovalidates = false
+            }
+            item = group
         case .quickAdd:
             item = button(identifier, "Add Component", "plus.circle", "Quick Add Component (A)", #selector(quickAdd))
         case .rulesCheck:
@@ -197,23 +228,29 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 
     /// Zoom to Fit and the percentage, which opens the zoom menu, as one control.
     private func zoomItem(_ identifier: NSToolbarItem.Identifier, inToolbar: Bool) -> NSToolbarItem {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        let control = NSSegmentedControl()
-        control.segmentCount = 2
-        control.trackingMode = .momentary
-        control.font = font
-        control.setImage(StudioTheme.symbol(
-            "arrow.up.left.and.arrow.down.right", size: 13, description: "Zoom to Fit"
-        ), forSegment: 0)
-        control.setToolTip("Zoom to Fit (⌘9)", forSegment: 0)
-        control.setLabel(Self.zoomText(viewModel.canvasController.zoomPercentage), forSegment: 1)
-        control.setToolTip("Zoom", forSegment: 1)
+        let fit = NSButton(
+            image: StudioTheme.symbol("arrow.up.left.and.arrow.down.right", size: 13, description: "Zoom to Fit"),
+            target: self,
+            action: #selector(zoomToFit)
+        )
+        fit.bezelStyle = .toolbar
+        fit.toolTip = "Zoom to Fit (⌘9)"
+        fit.setAccessibilityLabel("Zoom to Fit")
+
+        // A segmented control draws its labels in the system font whatever it is told, so the
+        // readout is a button of its own.
+        let percentage = NSButton(title: "", target: self, action: #selector(showZoomMenu))
+        percentage.bezelStyle = .toolbar
+        percentage.toolTip = "Zoom"
+        percentage.setAccessibilityLabel("Zoom")
+        Self.setZoomTitle(viewModel.canvasController.zoomPercentage, on: percentage)
+        percentage.translatesAutoresizingMaskIntoConstraints = false
         // Room for four digits.
-        control.setWidth(ceil(("0000%" as NSString).size(withAttributes: [.font: font]).width) + 16, forSegment: 1)
-        control.setWidth(34, forSegment: 0)
-        control.target = self
-        control.action = #selector(pickZoom)
-        control.setAccessibilityLabel("Zoom")
+        let width = ceil(("0000%" as NSString).size(withAttributes: [.font: Self.zoomFont]).width) + 16
+        percentage.widthAnchor.constraint(equalToConstant: width).isActive = true
+
+        let control = UI.stack([fit, percentage], spacing: 0)
+        control.setHuggingPriority(.required, for: .horizontal)
 
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.label = "Zoom"
@@ -221,7 +258,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         let overflow = NSMenuItem(title: "Zoom", action: nil, keyEquivalent: "")
         overflow.submenu = zoomMenu.copy() as? NSMenu
         item.menuFormRepresentation = overflow
-        if inToolbar { zoomControl = control }
+        if inToolbar { zoomControl = percentage }
         return item
     }
 
@@ -335,7 +372,15 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         updateLiveSync(liveSyncStatus)
         highlight(.multimeter, viewModel.showMultimeter, symbol: StudioTheme.multimeterSymbol)
         highlight(.scope, viewModel.showOscilloscopeDrawer, symbol: StudioTheme.oscilloscopeSymbol)
-        zoomControl?.setLabel(Self.zoomText(viewModel.canvasController.zoomPercentage), forSegment: 1)
+        if let zoomControl {
+            Self.setZoomTitle(viewModel.canvasController.zoomPercentage, on: zoomControl)
+        }
+        if let group = items[.arrange] as? NSToolbarItemGroup {
+            let canArrange = !viewModel.selection.componentIDs.isEmpty
+            for (subitem, entry) in zip(group.subitems, Self.arrangeSymbols) {
+                subitem.isEnabled = entry.title == "Delete" ? viewModel.hasSelection : canArrange
+            }
+        }
     }
 
     /// Prominent while its sidebar is open, and says so to VoiceOver.
@@ -432,10 +477,15 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     @objc private func showAnalyzer() { viewModel.showCircuitAnalyzer() }
     @objc private func toggleMeter() { viewModel.setMultimeterVisible(!viewModel.showMultimeter) }
     @objc private func toggleScope() { viewModel.showOscilloscopeDrawer.toggle() }
-    @objc private func pickZoom(_ control: NSSegmentedControl) {
-        guard control.selectedSegment == 1 else { return zoomToFit() }
-        zoomMenu.popUp(positioning: nil, at: NSPoint(x: control.width(forSegment: 0), y: control.bounds.maxY + 6),
-                       in: control)
+    @objc private func showZoomMenu(_ button: NSButton) {
+        zoomMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 6), in: button)
+    }
+    @objc private func arrangeSelection(_ group: NSToolbarItemGroup) {
+        switch group.selectedIndex {
+        case 0: viewModel.rotateSelected(clockwise: true)
+        case 1: viewModel.flipSelected(horizontal: true)
+        default: viewModel.deleteSelected()
+        }
     }
     @objc private func newTab() { onNewTab?() }
     @objc private func save() { viewModel.saveDocument() }
