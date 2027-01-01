@@ -1,0 +1,70 @@
+Optional(Attributes: Application, 0x106e13980, pid: 17491, label: 'Breadboard Studio'
+Element subtree:
+ →Application, 0x106e13980, pid: 17491, label: 'Breadboard Studio'
+    Window (Main), 0x106e13ac0, {{0.0, 0.0}, {466.0, 678.0}}
+      Other, 0x106e13c00, {{0.0, 0.0}, {466.0, 678.0}}
+        Other, 0x106e13d40, {{0.0, 0.0}, {466.0, 678.0}}
+          Other, 0x106e13e80, {{0.0, 0.0}, {466.0, 678.0}}
+            Toolbar, 0x106e11540, {{0.0, 0.0}, {466.0, 678.0}}, identifier: 'Toolbar', label: 'Toolbar'
+              Other, 0x106e11400, {{0.0, 0.0}, {466.0, 678.0}}
+            Other, 0x106fa9040, {{0.0, 0.0}, {466.0, 678.0}}
+              Other, 0x106fa9180, {{0.0, 0.0}, {466.0, 678.0}}
+                Other, 0x106fa9540, {{0.0, 0.0}, {466.0, 678.0}}
+                  Other, 0x106fa9680, {{0.0, 0.0}, {466.0, 678.0}}
+                    Other, 0x106fa9a40, {{0.0, 0.0}, {466.0, 678.0}}
+                      Other, 0x106fa97c0, {{0.0, 0.0}, {466.0, 678.0}}
+                    Other, 0x106fa9cc0, {{0.0, 0.0}, {466.0, 678.0}}
+                      Other, 0x106fa9b80, {{0.0, 0.0}, {466.0, 678.0}}
+                        Other, 0x106faa080, {{0.0, 0.0}, {466.0, 678.0}}
+                        Other, 0x106faa300, {{0.0, 0.0}, {466.0, 678.0}}
+                          Other, 0x106faa580, {{0.0, 4.0}, {382.0, 120.0}}
+                            Other, 0x106faa1c0, {{57.0, 10.0}, {268.0, 108.0}}
+                              Other, 0x106faa440, {{163.0, 10.0}, {56.0, 56.0}}
+                                Other, 0x106faa6c0, {{163.0, 10.0}, {56.0, 56.0}}
+                                  Other, 0x106faa940, {{163.0, 10.0}, {56.0, 56.0}}
+                                    Other, 0x106faaa80, {{163.0, 10.0}, {56.0, 56.0}}
+                              Other, 0x106faa800, {{57.0, 76.0}, {268.0, 42.0}}
+                                Other, 0x106faabc0, {{57.0, 76.0}, {174.0, 42.0}}, label: 'Breadboard'
+                                Other, 0x106faae40, {{241.0, 85.0}, {84.0, 24.0}}
+                                  Other, 0x106faaf80, {{250.0, 94.3}, {5.3, 5.3}}
+                                  StaticText, 0x106faad00, {{261.3, 90.0}, {54.7, 14.0}}, label: 'STUDIO'
+                            Button, 0x106fab0c0, {{322.0, 4.0}, {44.0, 44.0}}, label: 'Join a Circuit'
+                        Other, 0x106fab340, {{0.0, 17.0}, {382.0, 644.0}}
+                          Other, 0x106fab480, {{0.0, 17.0}, {382.0, 644.0}}
+                            Button, 0x106fab200, {{20.0, 87.3}, {342.0, 50.7}}, label: 'New Circuit'
+                              StaticText, 0x106fab5c0, {{145.0, 102.3}, {92.0, 20.3}}, label: 'New Circuit'
+                            Button, 0x106fab840, {{20.0, 149.7}, {342.0, 50.7}}, label: 'Starter Templates'
+                              StaticText, 0x106fab980, {{119.7, 164.7}, {142.3, 20.3}}, label: 'Starter Templates'
+                          Other, 0x106fab700, {{0.0, 17.0}, {382.0, 644.0}}
+                            Other, 0x106fabac0, {{0.0, 17.0}, {382.0, 644.0}}
+                              Other, 0x106fabd40, {{0.0, 17.0}, {382.0, 644.0}}
+                                Other, 0x106fabe80, {{0.0, 17.0}, {382.0, 644.0}}
+                                  Other, 0x106fabc00, {{0.0, 17.0}, {382.0, 644.0}}
+                                    Other, 0x106fa8c80, {{0.0, 17.0}, {382.0, 644.0}}
+                                Other, 0x106fa8dc0, {{0.0, 17.0}, {382.0, 644.0}}
+                                  Other, 0x10adbc000, {{0.0, 17.0}, {382.0, 644.0}}
+                      Other, 0x10adbc140, {{0.0, 0.0}, {466.0, 678.0}}
+                        Other, 0x10adbc280, {{-466.0, -678.0}, {1398.0, 2034.0}}
+                        Other, 0x10adbc3c0, {{8.0, 280.0}, {450.0, 390.0}}
+                          Other, 0x10adbc500, {{8.0, 280.0}, {450.0, 390.0}}
+                            Other, 0x10adbc640, {{8.0, 280.0}, {450.0, 390.0}}
+                              Other, 0x10adbc780, {{8.0, 280.0}, {450.0, 390.0}}
+                          Other, 0x10adbc8c0, {{8.0, 280.0}, {450.0, 390.0}}
+                            Other, 0x10adbca00, {{8.0, 280.0}, {450.0, 390.0}}
+                              Other, 0x10adbcb40, {{8.0, 280.0}, {450.0, 390.0}}
+                                Other, 0x10adbcc80, {{8.0, 280.0}, {450.0, 390.0}}
+                                  Other, 0x10adbcdc0, {{8.0, 280.0}, {450.0, 390.0}}
+                                    Other, 0x10adbcf00, {{8.0, 280.0}, {450.0, 390.0}}
+                                Other, 0x10adbd040, {{8.0, 280.0}, {450.0, 390.0}}
+                                  Other, 0x10adbd180, {{8.0, 280.0}, {450.0, 390.0}}
+    Window, 0x10adbd2c0, {{0.0, 0.0}, {466.0, 678.0}}
+      Other, 0x10adbd400, {{0.0, 0.0}, {466.0, 678.0}}
+        Other, 0x10adbd540, {{0.0, 0.0}, {466.0, 678.0}}
+Path to element:
+ →Application, 0x106e13980, pid: 17491, label: 'Breadboard Studio'
+Query chain:
+ →Find: Target Application 'com.breadboardstudio.app'
+  Output: {
+    Application, 0x10adbd680, pid: 17491, label: 'Breadboard Studio'
+  }
+)

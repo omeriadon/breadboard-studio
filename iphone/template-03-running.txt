@@ -1,0 +1,106 @@
+Optional(Attributes: Application, 0x108d24dc0, pid: 19004, label: 'Breadboard Studio'
+Element subtree:
+ →Application, 0x108d24dc0, pid: 19004, label: 'Breadboard Studio'
+    Window (Main), 0x108d25040, {{0.0, 0.0}, {466.0, 678.0}}
+      Other, 0x108d25400, {{0.0, 0.0}, {466.0, 678.0}}
+        Other, 0x108d24c80, {{0.0, 0.0}, {466.0, 678.0}}
+          Other, 0x108d24b40, {{0.0, 0.0}, {466.0, 678.0}}
+            Toolbar, 0x108d24a00, {{0.0, 0.0}, {466.0, 678.0}}, identifier: 'Toolbar', label: 'Toolbar'
+              Other, 0x108d25540, {{0.0, 0.0}, {466.0, 678.0}}
+                Other, 0x108d25680, {{0.0, 0.0}, {466.0, 678.0}}
+                  Other, 0x108d257c0, {{0.0, 0.0}, {466.0, 678.0}}
+                    Other, 0x108d26bc0, {{0.0, 0.0}, {0.0, 0.0}}
+                      Other, 0x108d27e80, {{394.0, 174.0}, {48.0, 48.0}}
+                        Other, 0x108d27480, {{394.0, 174.0}, {48.0, 48.0}}
+                          Other, 0x108d25b80, {{399.0, 179.0}, {38.0, 38.0}}
+                            Other, 0x108d27340, {{399.0, 179.0}, {38.0, 38.0}}
+                              Button, 0x108d26f80, {{399.0, 179.0}, {38.0, 38.0}}, identifier: 'BackButton'
+                      Other, 0x108d27700, {{394.0, 234.0}, {48.0, 152.0}}
+                        Other, 0x108d27840, {{394.0, 234.0}, {48.0, 48.0}}
+                          Other, 0x108d27980, {{399.0, 239.0}, {38.0, 38.0}}
+                            Other, 0x108d27ac0, {{399.0, 239.0}, {38.0, 38.0}}
+                              Button, 0x108d27c00, {{399.0, 239.0}, {38.0, 38.0}}, label: 'Panels'
+                        Other, 0x108d27d40, {{394.0, 286.0}, {48.0, 48.0}}
+                          Other, 0x108d270c0, {{399.0, 291.0}, {38.0, 38.0}}
+                            Other, 0x108d275c0, {{399.0, 291.0}, {38.0, 38.0}}
+                              Button, 0x108d27200, {{399.0, 291.0}, {38.0, 38.0}}, label: 'Live Share'
+                        Other, 0x108d25e00, {{394.0, 338.0}, {48.0, 48.0}}
+                          Other, 0x108d25f40, {{399.0, 343.0}, {38.0, 38.0}}
+                            Other, 0x108d26e40, {{399.0, 343.0}, {38.0, 38.0}}
+                              Button, 0x108d26080, {{399.0, 343.0}, {38.0, 38.0}}, label: 'Settings'
+            NavigationBar, 0x108d266c0, {{0.0, 24.0}, {466.0, 58.0}}, identifier: 'Breadboard LED & Switch'
+              Button, 0x108d26940, {{20.0, 37.7}, {203.7, 20.7}}, label: 'Breadboard LED & Switch, Actions Menu'
+            Other, 0x108d26d00, {{0.0, 0.0}, {466.0, 678.0}}
+              Other, 0x108d26a80, {{0.0, 0.0}, {466.0, 678.0}}
+                Other, 0x108d26800, {{0.0, 0.0}, {466.0, 678.0}}
+                  Other, 0x108d261c0, {{0.0, 0.0}, {466.0, 678.0}}
+                    Other, 0x108d26300, {{0.0, 0.0}, {466.0, 678.0}}
+                      Other, 0x108d26440, {{0.0, 0.0}, {466.0, 678.0}}
+                      Other, 0x108d26580, {{8.0, 82.0}, {366.0, 44.0}}, label: 'View'
+                        Button, 0x108d25cc0, {{11.0, 82.0}, {90.7, 44.0}}, label: 'Breadboard', Selected
+                        Button, 0x108d25900, {{103.7, 82.0}, {90.3, 44.0}}, label: 'Schematic'
+                        Button, 0x108d25a40, {{196.0, 82.0}, {90.7, 44.0}}, label: 'PCB'
+                        Button, 0x108d25180, {{288.7, 82.0}, {90.3, 44.0}}, label: '3D'
+                      Button, 0x108d252c0, {{116.3, 353.0}, {149.3, 20.3}}, label: 'Move Down Further', Disabled
+                        StaticText, 0x108d24f00, {{116.3, 353.0}, {149.3, 20.3}}, label: 'Move Down Further', Disabled
+                      Button, 0x104a13d40, {{118.3, 353.0}, {145.7, 20.3}}, label: 'Move Right Further', Disabled
+                        StaticText, 0x108d96e40, {{118.3, 353.0}, {145.7, 20.3}}, label: 'Move Right Further', Disabled
+                      Button, 0x108d96d00, {{122.3, 353.0}, {137.3, 20.3}}, label: 'Cancel Placement', Disabled
+                        StaticText, 0x108d96580, {{122.3, 353.0}, {137.3, 20.3}}, label: 'Cancel Placement', Disabled
+                      Button, 0x108d966c0, {{123.3, 353.0}, {135.3, 20.3}}, label: 'Move Left Further', Disabled
+                        StaticText, 0x108d96300, {{123.3, 353.0}, {135.3, 20.3}}, label: 'Move Left Further', Disabled
+                      Button, 0x108d94280, {{127.0, 353.0}, {128.0, 20.3}}, label: 'Move Up Further', Disabled
+                        StaticText, 0x108d94000, {{127.0, 353.0}, {128.0, 20.3}}, label: 'Move Up Further', Disabled
+                      Button, 0x108d94140, {{128.0, 353.0}, {126.3, 20.3}}, label: 'Find Component', Disabled
+                        StaticText, 0x108d948c0, {{128.0, 353.0}, {126.3, 20.3}}, label: 'Find Component', Disabled
+                      Button, 0x108d943c0, {{146.3, 353.0}, {89.3, 20.3}}, label: 'Move Down', Disabled
+                        StaticText, 0x108d94500, {{146.3, 353.0}, {89.3, 20.3}}, label: 'Move Down', Disabled
+                      Button, 0x108d94780, {{147.7, 353.0}, {86.7, 20.3}}, label: '3D Preview'
+                        StaticText, 0x108d94f00, {{147.7, 353.0}, {86.7, 20.3}}, label: '3D Preview'
+                      Button, 0x108d95040, {{148.3, 353.0}, {85.7, 20.3}}, label: 'Move Right', Disabled
+                        StaticText, 0x108d95180, {{148.3, 353.0}, {85.7, 20.3}}, label: 'Move Right', Disabled
+                      Button, 0x108d952c0, {{153.3, 353.0}, {75.7, 20.3}}, label: 'Move Left', Disabled
+                        StaticText, 0x108d94dc0, {{153.3, 353.0}, {75.7, 20.3}}, label: 'Move Left', Disabled
+                      Button, 0x108d94c80, {{157.0, 353.0}, {68.0, 20.3}}, label: 'Move Up', Disabled
+                        StaticText, 0x108d94b40, {{157.0, 353.0}, {68.0, 20.3}}, label: 'Move Up', Disabled
+                      Button, 0x108d94a00, {{170.3, 353.0}, {41.3, 20.3}}, label: 'Undo', Disabled
+                        StaticText, 0x108d94640, {{170.3, 353.0}, {41.3, 20.3}}, label: 'Undo', Disabled
+                      Button, 0x108d95400, {{171.3, 353.0}, {39.3, 20.3}}, label: 'Redo', Disabled
+                        StaticText, 0x108d957c0, {{171.3, 353.0}, {39.3, 20.3}}, label: 'Redo', Disabled
+                      Button, 0x108d95680, {{335.0, 389.0}, {44.0, 44.0}}, identifier: 'plus', label: 'Zoom In'
+                      Button, 0x108d95e00, {{335.0, 433.0}, {44.0, 44.0}}, identifier: 'minus', label: 'Zoom Out'
+                      Button, 0x108d95f40, {{335.0, 477.0}, {44.0, 44.0}}, identifier: 'arrow.up.left.and.down.right.magnifyingglass', label: 'Zoom to Fit'
+                      Other, 0x108d96080, {{14.0, 538.0}, {176.0, 44.0}}, label: 'Mode'
+                        Button, 0x108d95900, {{17.0, 538.0}, {84.0, 44.0}}, label: 'View'
+                        Button, 0x108d961c0, {{103.0, 538.0}, {84.0, 44.0}}, label: 'Simulate', Selected
+                      Button, 0x108d95cc0, {{194.0, 538.0}, {44.0, 44.0}}, identifier: 'pause.fill', label: 'Pause', Selected
+                      Button, 0x108d95b80, {{240.0, 538.0}, {44.0, 44.0}}, identifier: 'forward.frame.fill', label: 'Step'
+                      Button, 0x108d95a40, {{286.0, 538.0}, {44.0, 44.0}}, identifier: 'arrow.counterclockwise', label: 'Reset'
+                      Button, 0x108d95540, {{332.0, 538.0}, {44.0, 44.0}}, label: 'Simulation Speed', value: 1×
+                        Button, 0x108d970c0, {{332.0, 538.0}, {44.0, 44.0}}
+                          StaticText, 0x108d96f80, {{332.0, 538.0}, {44.0, 44.0}}, label: '1×'
+                      Button, 0x108d97840, {{60.0, 586.0}, {53.0, 44.0}}, label: 'Current', Selected
+                        Image, 0x108d96800, {{77.7, 591.7}, {17.3, 17.3}}, identifier: 'arrow.forward.circle', label: 'Forward Arrow In A Circle'
+                        StaticText, 0x108d96940, {{65.8, 612.3}, {41.0, 13.3}}, label: 'Current'
+                      Button, 0x108d96a80, {{115.0, 586.0}, {53.0, 44.0}}, label: 'Voltage'
+                        Image, 0x108d96bc0, {{132.7, 591.7}, {17.3, 17.3}}, identifier: 'v.circle', label: 'Letter V In A Circle'
+                        StaticText, 0x108d97340, {{120.8, 612.3}, {41.0, 13.3}}, label: 'Voltage'
+                      Button, 0x108d97480, {{172.0, 586.0}, {45.7, 44.0}}, label: 'Scope'
+                        Image, 0x108d97200, {{186.3, 591.7}, {17.0, 17.7}}, identifier: 'waveform.path.ecg', label: 'Ecg Waveform Path'
+                        StaticText, 0x108d96440, {{177.8, 612.3}, {33.7, 13.3}}, label: 'Scope'
+                      Button, 0x108d97980, {{219.7, 586.0}, {44.0, 44.0}}, label: 'Meter'
+                        Image, 0x108d97ac0, {{233.0, 591.7}, {17.3, 17.3}}, identifier: 'gauge.with.dots.needle.50percent', label: 'Gauge With Dots And Needle At 50 Percent'
+                        StaticText, 0x108d975c0, {{225.7, 612.3}, {31.7, 13.3}}, label: 'Meter'
+                      StaticText, 0x108d97700, {{271.5, 600.8}, {54.7, 14.3}}, label: 't = 1.15 s'
+                  Other, 0x111d4ed00, {{0.0, 0.0}, {466.0, 678.0}}
+    Window, 0x111d4ee40, {{0.0, 0.0}, {466.0, 678.0}}
+      Other, 0x111d4ef80, {{0.0, 0.0}, {466.0, 678.0}}
+        Other, 0x111d4f0c0, {{0.0, 0.0}, {466.0, 678.0}}
+Path to element:
+ →Application, 0x108d24dc0, pid: 19004, label: 'Breadboard Studio'
+Query chain:
+ →Find: Target Application 'com.breadboardstudio.app'
+  Output: {
+    Application, 0x111d4e940, pid: 19004, label: 'Breadboard Studio'
+  }
+)

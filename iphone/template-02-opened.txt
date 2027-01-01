@@ -1,0 +1,80 @@
+Optional(Attributes: Application, 0x107855a40, pid: 19004, label: 'Breadboard Studio'
+Element subtree:
+ →Application, 0x107855a40, pid: 19004, label: 'Breadboard Studio'
+    Window (Main), 0x107856bc0, {{0.0, 0.0}, {466.0, 678.0}}
+      Other, 0x107857200, {{0.0, 0.0}, {466.0, 678.0}}
+        Other, 0x107856800, {{0.0, 0.0}, {466.0, 678.0}}
+          Other, 0x107855f40, {{0.0, 0.0}, {466.0, 678.0}}
+            Toolbar, 0x107857480, {{0.0, 0.0}, {466.0, 678.0}}, identifier: 'Toolbar', label: 'Toolbar'
+              Other, 0x107855b80, {{0.0, 0.0}, {466.0, 678.0}}
+                Other, 0x107857840, {{0.0, 0.0}, {466.0, 678.0}}
+                  Other, 0x1078557c0, {{0.0, 0.0}, {466.0, 678.0}}
+                    Other, 0x107855cc0, {{0.0, 0.0}, {0.0, 0.0}}
+                      Other, 0x107857980, {{394.0, 174.0}, {48.0, 48.0}}
+                        Other, 0x1078552c0, {{394.0, 174.0}, {48.0, 48.0}}
+                          Other, 0x107856440, {{399.0, 179.0}, {38.0, 38.0}}
+                            Other, 0x107855540, {{399.0, 179.0}, {38.0, 38.0}}
+                              Button, 0x107855e00, {{399.0, 179.0}, {38.0, 38.0}}, identifier: 'BackButton'
+                      Other, 0x107856940, {{394.0, 234.0}, {48.0, 152.0}}
+                        Other, 0x107854f00, {{394.0, 234.0}, {48.0, 48.0}}
+                          Other, 0x107856d00, {{399.0, 239.0}, {38.0, 38.0}}
+                            Other, 0x107856580, {{399.0, 239.0}, {38.0, 38.0}}
+                              Button, 0x107854c80, {{399.0, 239.0}, {38.0, 38.0}}, label: 'Panels'
+                        Other, 0x108d24780, {{394.0, 286.0}, {48.0, 48.0}}
+                          Other, 0x108d24140, {{399.0, 291.0}, {38.0, 38.0}}
+                            Other, 0x108d24000, {{399.0, 291.0}, {38.0, 38.0}}
+                              Button, 0x108d24280, {{399.0, 291.0}, {38.0, 38.0}}, label: 'Live Share'
+                        Other, 0x108d248c0, {{394.0, 338.0}, {48.0, 48.0}}
+                          Other, 0x108d24500, {{399.0, 343.0}, {38.0, 38.0}}
+                            Other, 0x108d243c0, {{399.0, 343.0}, {38.0, 38.0}}
+                              Button, 0x108d24640, {{399.0, 343.0}, {38.0, 38.0}}, label: 'Settings'
+            NavigationBar, 0x104a11a40, {{0.0, 24.0}, {466.0, 58.0}}, identifier: 'Breadboard LED & Switch'
+              Button, 0x104a11900, {{20.0, 37.7}, {203.7, 20.7}}, label: 'Breadboard LED & Switch, Actions Menu'
+            Other, 0x104a13e80, {{0.0, 0.0}, {466.0, 678.0}}
+              Other, 0x108d97d40, {{0.0, 0.0}, {466.0, 678.0}}
+                Other, 0x108d97e80, {{0.0, 0.0}, {466.0, 678.0}}
+                  Other, 0x108d97c00, {{0.0, 0.0}, {466.0, 678.0}}
+                    Other, 0x111d4c000, {{0.0, 0.0}, {466.0, 678.0}}
+                      Other, 0x111d4c140, {{0.0, 0.0}, {466.0, 678.0}}
+                      Other, 0x111d4c280, {{8.0, 82.0}, {366.0, 44.0}}, label: 'View'
+                        Button, 0x111d4c3c0, {{11.0, 82.0}, {88.7, 44.0}}, label: 'Breadboard', Selected
+                        Button, 0x111d4c500, {{101.7, 82.0}, {88.3, 44.0}}, label: 'Schematic'
+                        Button, 0x111d4c640, {{192.0, 82.0}, {88.7, 44.0}}, label: 'PCB'
+                        Button, 0x111d4c780, {{282.7, 82.0}, {88.3, 44.0}}, label: '3D'
+                      Button, 0x111d4c8c0, {{116.3, 353.0}, {149.3, 20.3}}, label: 'Move Down Further', Disabled
+                      Button, 0x111d4ca00, {{118.3, 353.0}, {145.7, 20.3}}, label: 'Move Right Further', Disabled
+                      Button, 0x111d4cb40, {{122.3, 353.0}, {137.3, 20.3}}, label: 'Cancel Placement', Disabled
+                      Button, 0x111d4cc80, {{123.3, 353.0}, {135.3, 20.3}}, label: 'Move Left Further', Disabled
+                      Button, 0x111d4cdc0, {{127.0, 353.0}, {128.0, 20.3}}, label: 'Move Up Further', Disabled
+                      Button, 0x111d4cf00, {{128.0, 353.0}, {126.3, 20.3}}, label: 'Find Component', Disabled
+                      Button, 0x111d4d040, {{146.3, 353.0}, {89.3, 20.3}}, label: 'Move Down', Disabled
+                      Button, 0x111d4d180, {{147.7, 353.0}, {86.7, 20.3}}, label: '3D Preview'
+                      Button, 0x111d4d2c0, {{148.3, 353.0}, {85.7, 20.3}}, label: 'Move Right', Disabled
+                      Button, 0x111d4d400, {{153.3, 353.0}, {75.7, 20.3}}, label: 'Move Left', Disabled
+                      Button, 0x111d4d540, {{157.0, 353.0}, {68.0, 20.3}}, label: 'Move Up', Disabled
+                      Button, 0x111d4d680, {{170.3, 353.0}, {41.3, 20.3}}, label: 'Undo', Disabled
+                      Button, 0x111d4d7c0, {{171.3, 353.0}, {39.3, 20.3}}, label: 'Redo', Disabled
+                      Button, 0x111d4d900, {{327.0, 437.0}, {44.0, 44.0}}, identifier: 'plus', label: 'Zoom In'
+                      Button, 0x111d4da40, {{327.0, 481.0}, {44.0, 44.0}}, identifier: 'minus', label: 'Zoom Out'
+                      Button, 0x111d4db80, {{327.0, 525.0}, {44.0, 44.0}}, identifier: 'arrow.up.left.and.down.right.magnifyingglass', label: 'Zoom to Fit'
+                      Other, 0x111d4dcc0, {{53.3, 586.0}, {176.0, 44.0}}, label: 'Mode'
+                        Button, 0x111d4de00, {{56.3, 586.0}, {84.0, 44.0}}, label: 'View', Selected
+                        Button, 0x111d4df40, {{142.3, 586.0}, {84.0, 44.0}}, label: 'Simulate'
+                      Button, 0x111d4e080, {{237.3, 586.0}, {45.7, 44.0}}, label: 'Scope'
+                        Image, 0x111d4e1c0, {{251.7, 591.7}, {17.0, 17.7}}, identifier: 'waveform.path.ecg', label: 'Ecg Waveform Path'
+                        StaticText, 0x111d4e300, {{243.3, 612.3}, {33.7, 13.3}}, label: 'Scope'
+                      Button, 0x111d4e440, {{285.0, 586.0}, {44.0, 44.0}}, label: 'Meter'
+                        Image, 0x111d4e580, {{298.3, 591.7}, {17.3, 17.3}}, identifier: 'gauge.with.dots.needle.50percent', label: 'Gauge With Dots And Needle At 50 Percent'
+                        StaticText, 0x111d4e6c0, {{291.2, 612.3}, {31.7, 13.3}}, label: 'Meter'
+                  Other, 0x111d4e800, {{0.0, 0.0}, {466.0, 678.0}}
+    Window, 0x111d4e940, {{0.0, 0.0}, {466.0, 678.0}}
+      Other, 0x111d4ea80, {{0.0, 0.0}, {466.0, 678.0}}
+        Other, 0x111d4ebc0, {{0.0, 0.0}, {466.0, 678.0}}
+Path to element:
+ →Application, 0x107855a40, pid: 19004, label: 'Breadboard Studio'
+Query chain:
+ →Find: Target Application 'com.breadboardstudio.app'
+  Output: {
+    Application, 0x111d4ed00, pid: 19004, label: 'Breadboard Studio'
+  }
+)
