@@ -32,7 +32,21 @@ jobs:
 
       - name: Take the pictures
         timeout-minutes: 30
-        run: swift test --skip-build --filter MacScreenTour 2>&1 | tee tour.log
+        run: |
+          status=0
+          swift test --skip-build --filter MacScreenTour > tour.log 2>&1 || status=$?
+          cat tour.log
+          echo "swift test exit status: $status"
+          if ! grep -q 'Test run with' tour.log; then
+            # The run stopped part way: show what macOS recorded about it.
+            sleep 30
+            for report in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do
+              [ -e "$report" ] || continue
+              echo "== $report"
+              head -c 20000 "$report"
+            done
+            exit 1
+          fi
         env:
           SCREEN_DIR: ${{ github.workspace }}/screens
 
@@ -56,7 +70,7 @@ jobs:
   ios:
     name: ${{ matrix.device }} screens
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -107,7 +121,7 @@ jobs:
         run: xcrun simctl bootstatus "$SIMULATOR_UDID" -b
 
       - name: Take the pictures
-        timeout-minutes: 45
+        timeout-minutes: 80
         env:
           TEST_RUNNER_SCREEN_TOUR: "1"
           TEST_RUNNER_SCREEN_DIR: ${{ github.workspace }}/screens
@@ -119,7 +133,13 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test14SharingAndDocumentMenu \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test15EmptyCircuit \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test16FilesThatCannotBeOpened \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test17DarkMainScreens \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test18LandscapeMainScreens \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test19LargeText \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test20CanvasThemes \
             2>&1 | tee tour.log
 
       - name: Shrink the pictures

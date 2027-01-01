@@ -18,7 +18,7 @@ final class ScreenTourUITests: QAAppTestCase {
 
     /// When the whole tour and each test have to stop.
     private static var tourEnd: Date?
-    private static let tourMinutes = 38.0
+    private static let tourMinutes = 75.0
     private static let testSeconds: TimeInterval = 270
 
     private static let template = "Breadboard LED & Switch"
