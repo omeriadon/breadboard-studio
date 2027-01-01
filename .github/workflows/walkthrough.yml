@@ -1,0 +1,101 @@
+name: Walkthrough screenshots
+
+on:
+  push:
+    branches: [tmp/walkthrough]
+
+# Only this temporary branch's workflow writes, to park the pictures where they can be read.
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    name: Walk through (${{ matrix.device }})
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      DEVICE_FAMILY: ${{ matrix.device }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Pick and boot a simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -r --arg family "$DEVICE_FAMILY" '
+            [.devices | to_entries[]
+              | select(.key | contains("SimRuntime.iOS"))
+              | .key as $runtime
+              | .value[]
+              | select(.name | startswith($family))
+              | {udid, name, version: ($runtime | [scan("[0-9]+") | tonumber])}]
+            | sort_by(.version)
+            | last
+            | .udid // empty')
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Walk through
+        continue-on-error: true
+        run: |
+          xcodebuild test \
+            -project iOS/BreadboardStudioiOS.xcodeproj \
+            -scheme BreadboardStudioiOS \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -parallel-testing-enabled NO \
+            -only-testing:BreadboardStudioiOSUITests/WalkthroughUITests
+
+      - name: Park the pictures
+        if: always()
+        run: |
+          cd /tmp/walkthrough
+          for picture in */*.png; do sips -Z 1400 "$picture" >/dev/null; done
+          git init -q
+          git checkout -q -b shots
+          git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Walkthrough pictures"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" shots:tmp/walkthrough-shots-${{ matrix.device }}
+
+  mac:
+    name: Walk through (Mac)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Bundle the app
+        run: ./scripts/bundle-app.sh
+
+      - name: Photograph it
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/walkthrough/mac
+          app=$(find . -maxdepth 4 -name '*.app' -type d | head -1)
+          shot() { sleep 6; screencapture -x "/tmp/walkthrough/mac/$1.png"; }
+          key() { osascript -e "tell application \"System Events\" to $1" || true; }
+          open "$app"; shot 01-launch
+          key 'keystroke "n" using command down'; shot 02-new
+          key 'keystroke "f" using command down'; shot 03-find-part
+          key 'keystroke "resistor"'; shot 04-typed
+          key 'key code 36'; shot 05-return
+
+      - name: Park the pictures
+        if: always()
+        run: |
+          cd /tmp/walkthrough
+          for picture in */*.png; do sips -Z 1600 "$picture" >/dev/null; done
+          git init -q
+          git checkout -q -b shots
+          git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Walkthrough pictures"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" shots:tmp/walkthrough-shots-Mac
