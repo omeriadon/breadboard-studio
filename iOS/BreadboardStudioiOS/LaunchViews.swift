@@ -757,7 +757,7 @@ private final class GradientTitleLabel: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func updateStyle(isRegular: Bool, isDark: Bool) {
-        let pointSize: CGFloat = isRegular ? 40 : 33
+        let pointSize: CGFloat = isRegular ? 40 : 28
         let baseFont = UIFont.systemFont(ofSize: pointSize, weight: .bold)
         let font: UIFont
         if let rounded = baseFont.fontDescriptor.withDesign(.rounded) {
@@ -827,6 +827,9 @@ private final class StudioBadgeView: UIView {
         addSubview(dotView)
 
         label.translatesAutoresizingMaskIntoConstraints = false
+        // The badge has no size of its own, so the word has to refuse to shrink.
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        label.setContentHuggingPriority(.required, for: .horizontal)
         addSubview(label)
 
         NSLayoutConstraint.activate([
