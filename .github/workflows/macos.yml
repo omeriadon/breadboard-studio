@@ -7,27 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  renders:
-    name: Print the Mac renders
-    runs-on: xcode-27
-    timeout-minutes: 45
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - name: Render
-        run: swift test --filter RenderSnapshotTests
-        env:
-          RENDER_DIR: ${{ github.workspace }}/renders
-      - name: Print small copies
-        if: always()
-        run: |
-          for f in renders/parts/*.png renders/window/*.png; do
-            sips -Z 1200 -s format jpeg -s formatOptions 60 "$f" --out /tmp/s.jpg >/dev/null
-            echo "BBSHOT $(basename "$f" .png) $(base64 -i /tmp/s.jpg)"
-          done
   debug:
     name: Debug ${{ matrix.device }}
     strategy:
