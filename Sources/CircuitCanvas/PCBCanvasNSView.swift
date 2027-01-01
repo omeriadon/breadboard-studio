@@ -112,6 +112,10 @@ public final class PCBCanvasNSView: NSView {
     private var route: PCBRouteDraft?
     private var hover = PCBPointMM(x: 0, y: 0)
     private var isSpaceHeld = false
+    /// Where a footprint drag has got to, and the lines it shares, so each is felt once.
+    private var feltDelta = PCBPointMM(x: 0, y: 0)
+    private var feltLines: Set<String> = []
+    private var feltPad: PCBPointMM?
 
     public var isRouting: Bool { route != nil }
 
@@ -155,6 +159,7 @@ public final class PCBCanvasNSView: NSView {
         let anchor = anchor ?? CGPoint(x: bounds.midX, y: bounds.midY)
         let next = max(0.25, min(20, zoom * factor))
         let scale = next / zoom
+        if next != zoom, next == 0.25 || next == 20 { haptic(.limit) }
         zoom = next
         pan = CGPoint(x: anchor.x - (anchor.x - pan.x) * scale, y: anchor.y - (anchor.y - pan.y) * scale)
     }
@@ -402,7 +407,12 @@ public final class PCBCanvasNSView: NSView {
             return
         }
         hover = millimetres(at: eventPoint(event))
-        if route != nil { needsDisplay = true }
+        if route != nil {
+            needsDisplay = true
+            let pad = routeTarget(at: hover).pad != nil ? routeTarget(at: hover).point : nil
+            if pad != nil, pad != feltPad { haptic(.snapPin) }
+            feltPad = pad
+        }
         hovered = tool == .select && !isSpaceHeld ? target(at: hover) : nil
     }
 
@@ -467,6 +477,8 @@ public final class PCBCanvasNSView: NSView {
             uniquingKeysWith: { first, _ in first }
         )
         drag = .footprints(start: point, origins: origins, began: false)
+        feltDelta = PCBPointMM(x: 0, y: 0)
+        feltLines = alignedLines(of: picked)
     }
 
     public override func mouseDragged(with event: NSEvent) {
@@ -495,7 +507,42 @@ public final class PCBCanvasNSView: NSView {
             }
             document = updated
             callbacks.onDocumentChange(updated, false)
+            feelMove(to: delta, footprints: Set(origins.keys))
         }
+    }
+
+    // MARK: - Haptics
+
+    private func haptic(_ event: HapticEvent) {
+        guard theme.hapticFeedback else { return }
+        Haptics.play(event)
+    }
+
+    /// A tick for each grid step, and a firmer one where a footprint comes level with another.
+    private func feelMove(to delta: PCBPointMM, footprints: Set<UUID>) {
+        guard delta != feltDelta else { return }
+        feltDelta = delta
+        let lines = alignedLines(of: footprints)
+        haptic(lines.subtracting(feltLines).isEmpty ? .gridStep : .align)
+        feltLines = lines
+    }
+
+    /// The columns and rows that moving footprints share with ones standing still.
+    private func alignedLines(of moving: Set<UUID>) -> Set<String> {
+        func key(_ axis: String, _ value: Double) -> String {
+            "\(axis)\(Int((value * 100).rounded()))"
+        }
+        var movingKeys: Set<String> = []
+        var stillKeys: Set<String> = []
+        for placement in document.pcbFootprints {
+            let keys = [key("x", placement.positionMM.x), key("y", placement.positionMM.y)]
+            if moving.contains(placement.componentID) {
+                movingKeys.formUnion(keys)
+            } else {
+                stillKeys.formUnion(keys)
+            }
+        }
+        return movingKeys.intersection(stillKeys)
     }
 
     public override func mouseUp(with event: NSEvent) {
@@ -515,6 +562,7 @@ public final class PCBCanvasNSView: NSView {
                 return
             }
             route = PCBRouteDraft(start: target.point, layer: activeLayer, netName: name)
+            haptic(.tap)
             needsDisplay = true
             return
         }
@@ -527,6 +575,7 @@ public final class PCBCanvasNSView: NSView {
         }
         draft.extend(to: target.point)
         route = draft
+        haptic(.tap)
         // Landing on a pad, or on copper already on this net, completes the track.
         let joins = target.pad != nil
             || (!draft.netName.isEmpty && trace(at: target.point)?.netName == draft.netName)
@@ -545,6 +594,7 @@ public final class PCBCanvasNSView: NSView {
         guard updated != document else { return }
         document = updated
         callbacks.onDocumentChange(updated, true)
+        haptic(.connect)
     }
 
     public override func scrollWheel(with event: NSEvent) {
@@ -621,6 +671,7 @@ public final class PCBCanvasNSView: NSView {
         guard updated != document else { return }
         document = updated
         callbacks.onDocumentChange(updated, true)
+        haptic(.rotate)
     }
 
     /// Moves the picked footprints by whole grid squares, as one undo step.
@@ -637,6 +688,7 @@ public final class PCBCanvasNSView: NSView {
         guard updated != document else { return }
         document = updated
         callbacks.onDocumentChange(updated, true)
+        haptic(.gridStep)
     }
 
     /// Removes picked traces and vias. Footprints follow the schematic, so they stay.
@@ -648,6 +700,7 @@ public final class PCBCanvasNSView: NSView {
         document = updated
         select(components: selectedComponentIDs, traces: [], vias: [])
         callbacks.onDocumentChange(updated, true)
+        haptic(.delete)
     }
 }
 #endif

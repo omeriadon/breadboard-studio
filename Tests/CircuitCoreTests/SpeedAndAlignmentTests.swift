@@ -70,3 +70,17 @@ struct PartAlignmentTests {
         #expect(PartAlignment.lines(moving: [only.id], in: document).isEmpty)
     }
 }
+
+@Suite("Searching the parts list")
+struct ComponentSearchRankingTests {
+    @Test func searchingResistorPutsTheResistorFirst() {
+        #expect(ComponentCatalog.shared.search("resistor").first?.typeID == "resistor")
+    }
+
+    @Test func partsThatOnlyMentionTheWordComeAfterPartsNamedForIt() throws {
+        let results = ComponentCatalog.shared.search("resistor")
+        let regulator = try #require(results.firstIndex { $0.typeID == "regulator_lm317" })
+        let resistor = try #require(results.firstIndex { $0.typeID == "resistor" })
+        #expect(resistor < regulator)
+    }
+}

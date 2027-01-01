@@ -20,10 +20,23 @@ final class StudioWindows {
     private var deviceNameSetting: AnyCancellable?
     private var quitObserver: AnyCancellable?
 
+    private static let sharingUsedKey = "studio.sync.hasBeenUsed"
+
+    /// Call when the user opens Live Share or joins a circuit.
+    func noteSharingUsed() {
+        guard !paneDefaults.bool(forKey: Self.sharingUsedKey) else { return }
+        paneDefaults.set(true, forKey: Self.sharingUsedKey)
+        liveSync.startWaiting()
+    }
+
     init(liveSync: LiveSyncManager? = nil, settings: StudioSettings = .shared, paneDefaults: UserDefaults = .standard,
          showSettings: @escaping () -> Void) {
+        let isOwnManager = liveSync == nil
         let liveSync = liveSync ?? LiveSyncManager(isEnabled: settings.liveLANSync)
         self.liveSync = liveSync
+        if isOwnManager {
+            liveSync.allowsHosting = { paneDefaults.bool(forKey: Self.sharingUsedKey) }
+        }
         self.paneDefaults = paneDefaults
         self.showSettings = showSettings
 
@@ -35,7 +48,10 @@ final class StudioWindows {
             self?.controller(showing: viewModel)?.offerRevert(to: lastGood)
         }
         // The host's circuit opens in a tab of its own.
-        liveSync.onJoinedSession = { [weak self] session in self?.open(joined: session) }
+        liveSync.onJoinedSession = { [weak self] session in
+            self?.noteSharingUsed()
+            self?.open(joined: session)
+        }
         liveSyncSetting = settings.$liveLANSync.dropFirst().sink { [weak liveSync] enabled in
             liveSync?.setEnabled(enabled)
         }

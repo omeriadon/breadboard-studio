@@ -181,7 +181,15 @@ struct AdaptiveWorkspaceView: View {
                 }
             }
             .overlay(alignment: .top) {
-                if model.placement != nil { placementBanner }
+                if model.placement != nil {
+                    placementBanner
+                } else if let notice = model.notice {
+                    Label(notice, systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .glassSurface(Capsule())
+                }
             }
             .overlay(alignment: .bottomTrailing) {
                 if model.primaryView != .board3D || isSplit { ZoomControls(handle: handle) }
