@@ -694,10 +694,10 @@ final class ScreenTourUITests: QAAppTestCase {
 
     func test17DarkMainScreens() {
         begin(17)
+        use(.dark)
         guard openTemplate(Self.template) else {
             return
         }
-        use(.dark)
         shootMainScreens()
     }
 
@@ -709,6 +709,10 @@ final class ScreenTourUITests: QAAppTestCase {
         rotate(toLandscape: true)
         shootMainScreens()
         use(.dark)
+        app.terminate()
+        guard openTemplate(Self.template) else {
+            return
+        }
         shootViews()
     }
 
@@ -816,7 +820,8 @@ final class ScreenTourUITests: QAAppTestCase {
     private func launch(_ arguments: [String] = []) {
         app.launchArguments = [
             "-studio.renderStyle", "physical",
-            "-studio.theme", "system",
+            // The simulator's appearance does not always reach the app, so dark is asked for here too.
+            "-studio.theme", appearance == .dark ? "dark" : "system",
             "-studio.themePreset", "xcode_blue",
         ] + arguments
         app.launch()

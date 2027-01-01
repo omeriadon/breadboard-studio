@@ -96,6 +96,8 @@ jobs:
               | .key as $runtime
               | .value[]
               | select(.name | startswith($family))
+              # The fold-out phone sorts last and does not turn on its side.
+              | select(.name | test("Duo") | not)
               | {udid, name, version: ($runtime | [scan("[0-9]+") | tonumber])}]
             | sort_by(.version)
             | last
@@ -133,13 +135,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test14SharingAndDocumentMenu \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test15EmptyCircuit \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test16FilesThatCannotBeOpened \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test17DarkMainScreens \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test18LandscapeMainScreens \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test19LargeText \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test20CanvasThemes \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests \
             2>&1 | tee tour.log
 
       - name: Shrink the pictures

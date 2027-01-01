@@ -29,6 +29,19 @@ struct TourMiss: Error, CustomStringConvertible {
     }
 }
 
+/// Closing the tour's windows must not end the test process.
+@MainActor
+final class TourAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        ScreenTour.log("INFO: something asked the app to quit\n\(Thread.callStackSymbols.joined(separator: "\n"))")
+        return .terminateCancel
+    }
+}
+
 // MARK: - The tour
 
 /// Shows screens one at a time and writes a picture of each straight away, so a later crash
@@ -46,6 +59,7 @@ final class ScreenTour {
         "NSWindow Frame StudioWindow", "NSWindow Frame Settings", "studio.meterMode", "recentCircuitPaths",
     ]
     private static var isPrepared = false
+    private static let stayOpen = TourAppDelegate()
 
     init(_ look: TourLook) throws {
         guard let screenTourDirectory else { throw TourMiss("SCREEN_DIR is not set") }
@@ -82,6 +96,14 @@ final class ScreenTour {
         guard !isPrepared else { return }
         isPrepared = true
         let app = NSApplication.shared
+        // The run has been seen to end part way with status 0, so say who asked for that.
+        atexit {
+            let stack = Thread.callStackSymbols.joined(separator: "\n")
+            FileHandle.standardOutput.write(Data("SCREEN_TOUR EXIT:\n\(stack)\n".utf8))
+        }
+        ProcessInfo.processInfo.disableAutomaticTermination("screen tour")
+        ProcessInfo.processInfo.disableSuddenTermination()
+        app.delegate = stayOpen
         app.setActivationPolicy(.regular)
         app.finishLaunching()
         app.activate()
