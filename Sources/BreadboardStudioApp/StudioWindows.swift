@@ -55,6 +55,11 @@ final class StudioWindows {
         controllers.first { $0.window === window && window != nil }
     }
 
+    /// The controller whose torn-off split view this is.
+    func owner(ofSplitWindow window: NSWindow?) -> StudioWindowController? {
+        controllers.first { $0.splitWindow?.window === window && window != nil }
+    }
+
     func controller(showing viewModel: StudioViewModel) -> StudioWindowController? {
         controllers.first { $0.activeViewModel === viewModel }
     }

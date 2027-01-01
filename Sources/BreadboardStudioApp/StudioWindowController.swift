@@ -117,6 +117,15 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var analyzer: CircuitAnalyzerPanelView?
     /// The split view's second pane, minimised to a bar.
     private var isSplitMinimised = false
+    /// The second pane's own window, while it is torn off.
+    private(set) var splitWindow: SplitPaneWindow?
+    private(set) var isSplitFloating = false
+    private var splitBarOnLeft = false
+    private var splitDrag: (pointer: NSPoint, origin: NSPoint, moved: Bool)?
+    private var isHiddenTab = false
+    private static let splitFloatingKey = "studio.pane.split.floating"
+    private static let splitFrameKey = "studio.pane.split.frame"
+    private let splitDefaults: UserDefaults
     private let splitHeader = PaneHeaderView(title: "Split View", symbol: "rectangle.split.2x1")
     private let splitBar: any GlassSurface
     private var isMainClosed = false
@@ -209,6 +218,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             defaults: paneDefaults, onClose: { closeAnalyzer() }
         )
         splitBar = StudioTheme.glass(splitHeader)
+        splitDefaults = paneDefaults
+        isSplitFloating = paneDefaults.bool(forKey: Self.splitFloatingKey)
 
         let toast = UI.stack([toastIcon, toastLabel], spacing: 7, insets: NSEdgeInsets(top: 7, left: 12, bottom: 7, right: 12))
         toastGlass = StudioTheme.glass(toast, radius: StudioTheme.cardRadius, interactive: false)
@@ -520,6 +531,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         instrumentsPane.isSuspended = isMainClosed || isHiddenTab
         meterPane.isSuspended = isMainClosed || isHiddenTab
         analyzerPane.isSuspended = isMainClosed || isHiddenTab
+        self.isHiddenTab = isHiddenTab
+        splitWindow?.setShown(!isMainClosed && !isHiddenTab)
         if isHiddenTab { liveSyncPopover?.close() }
     }
 
@@ -746,7 +759,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         splitBar.isHidden = !(viewModel.isSplitView && isSplitMinimised)
         if !splitBar.isHidden {
             let size = splitHeader.fittingSize
-            var frame = CGRect(x: rest.maxX - size.width, y: rest.maxY - PaneHeaderView.height,
+            var frame = CGRect(x: splitBarOnLeft ? rest.minX : rest.maxX - size.width,
+                               y: rest.maxY - PaneHeaderView.height,
                                width: size.width, height: PaneHeaderView.height)
             while let other = frames.first(where: { $0.intersects(frame) }), other.minY - frame.height - 6 >= area.minY {
                 frame.origin.y = other.minY - frame.height - 6
@@ -825,7 +839,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
             ? visibleTop + playbackGap + SimulationPlaybackPillView.height + 14
             : top
         // Below the split view's top bar rather than across it.
-        if viewModel.isSplitView, !isSplitMinimised {
+        if viewModel.isSplitView, !isSplitMinimised, splitWindow == nil {
             toastY = max(toastY, secondaryPane.headerBottom + 6)
         }
         toastGlass.frame = NSRect(x: (minX + (width - toastWidth) / 2).rounded(), y: toastY, width: toastWidth, height: toastSize.height)
@@ -1039,6 +1053,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         layoutObservation = nil
         isMainClosed = true
         updateTabVisibility()
+        closeSplitWindow()
         liveSyncPopover?.close()
         documentPopover?.close()
         inlineValuePopover.dismiss()
@@ -1055,7 +1070,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private func updateOcclusion() {
         guard !isClosed else { return }
         let occluded = isWindowOccluded && !instrumentsPane.isFloatingVisible && !meterPane.isFloatingVisible
-            && !analyzerPane.isFloatingVisible
+            && !analyzerPane.isFloatingVisible && splitWindow?.isVisible != true
         if viewModel.isWindowOccluded != occluded { viewModel.isWindowOccluded = occluded }
     }
 
@@ -1113,6 +1128,13 @@ extension StudioWindowController {
         secondaryPane.onPickMode = { [weak self] mode in self?.activeViewModel.setSecondaryViewMode(mode) }
         secondaryPane.onClose = { [weak self] in self?.activeViewModel.toggleSplitView() }
         secondaryPane.onMinimise = { [weak self] in self?.setSplitMinimised(true) }
+        secondaryPane.paneHeader?.onToggleFloating = { [weak self] in
+            guard let self else { return }
+            setSplitFloating(!isSplitFloating)
+        }
+        secondaryPane.paneHeader?.onDragBegan = { [weak self] in self?.beginSplitDrag(at: $0) }
+        secondaryPane.paneHeader?.onDragMoved = { [weak self] in self?.dragSplit(to: $0) }
+        secondaryPane.paneHeader?.onDragEnded = { [weak self] in self?.endSplitDrag(at: $0) }
         for pane in [primaryPane, secondaryPane] {
             pane.pcbBar.onPickLayer = { [weak self] layer in self?.activeViewModel.pcbRouteLayer = layer }
             pane.pcbBar.onAction = { [weak self] action in
@@ -1131,7 +1153,116 @@ extension StudioWindowController {
         }
     }
 
+    // MARK: - Split view in its own window
+
+    func setSplitFloating(_ floating: Bool) {
+        guard floating != isSplitFloating else { return }
+        if !floating {
+            rememberSplitFrame()
+        }
+        isSplitFloating = floating
+        splitDefaults.set(floating, forKey: Self.splitFloatingKey)
+        refresh()
+        root.needsLayout = true
+    }
+
+    /// Puts the second pane in its window or back beside the first, as the state asks.
+    private func placeSplitPane() {
+        let isSplit = viewModel.isSplitView
+        let floats = isSplit && isSplitFloating && !isSplitMinimised && !isClosed
+        secondaryPane.paneHeader?.isFloating = floats
+
+        if floats, splitWindow == nil {
+            secondaryPane.removeFromSuperview()
+            canvasSplit.adjustSubviews()
+            let host = SplitPaneWindow(content: secondaryPane, frame: splitWindowFrame())
+            host.onClose = { [weak self] in self?.setSplitFloating(false) }
+            host.onBecomeKey = { [weak self] in
+                guard let self else { return }
+                windows.becameMain(self)
+            }
+            host.onChange = { [weak self] in self?.updateOcclusion() }
+            splitWindow = host
+            host.setShown(!isMainClosed && !isHiddenTab)
+        } else if !floats {
+            closeSplitWindow()
+        }
+
+        if isSplit, !floats, secondaryPane.superview == nil {
+            secondaryPane.autoresizingMask = []
+            secondaryPane.frame = NSRect(x: root.bounds.midX, y: 0, width: root.bounds.midX, height: root.bounds.height)
+            canvasSplit.addArrangedSubview(secondaryPane)
+        } else if !isSplit, secondaryPane.superview != nil {
+            secondaryPane.content = nil
+            secondaryPane.removeFromSuperview()
+            canvasSplit.adjustSubviews()
+        } else if !isSplit {
+            secondaryPane.content = nil
+        }
+    }
+
+    private func closeSplitWindow() {
+        guard let host = splitWindow else { return }
+        rememberSplitFrame()
+        splitWindow = nil
+        host.close()
+    }
+
+    private func rememberSplitFrame() {
+        guard let frame = splitWindow?.window.frame else { return }
+        splitDefaults.set(NSStringFromRect(frame), forKey: Self.splitFrameKey)
+    }
+
+    private func splitWindowFrame() -> NSRect {
+        let main = window?.frame ?? NSScreen.main?.visibleFrame ?? .zero
+        let stored = splitDefaults.string(forKey: Self.splitFrameKey).map(NSRectFromString)
+        let frame = stored.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
+            ?? NSRect(x: main.midX, y: main.minY + 40,
+                      width: max(420, main.width / 2), height: max(320, main.height - 80))
+        return PaneGeometry.onScreen(frame, screens: NSScreen.screens.map(\.visibleFrame))
+    }
+
+    private func beginSplitDrag(at point: NSPoint) {
+        splitDrag = (point, splitWindow?.window.frame.origin ?? .zero, false)
+    }
+
+    private func dragSplit(to point: NSPoint) {
+        guard var drag = splitDrag else { return }
+        if !drag.moved, hypot(point.x - drag.pointer.x, point.y - drag.pointer.y) < 3 { return }
+        drag.moved = true
+        if splitWindow == nil, let main = window, !main.frame.contains(point) {
+            setSplitFloating(true)
+            if let torn = splitWindow?.window {
+                torn.setFrameTopLeftPoint(NSPoint(x: point.x - 80, y: point.y + 40))
+                drag.pointer = point
+                drag.origin = torn.frame.origin
+            }
+        }
+        splitDrag = drag
+        splitWindow?.window.setFrameOrigin(NSPoint(x: drag.origin.x + point.x - drag.pointer.x,
+                                                   y: drag.origin.y + point.y - drag.pointer.y))
+    }
+
+    private func endSplitDrag(at point: NSPoint) {
+        guard let drag = splitDrag else { return }
+        splitDrag = nil
+        guard drag.moved, splitWindow != nil else { return }
+        if let main = window, main.frame.contains(point) {
+            setSplitFloating(false)
+        } else {
+            rememberSplitFrame()
+        }
+    }
+
     func setSplitMinimised(_ minimised: Bool) {
+        // The bar goes to the edge the pane was nearest.
+        if minimised {
+            if let torn = splitWindow?.window, let main = window {
+                splitBarOnLeft = torn.frame.midX < main.frame.midX
+            } else {
+                splitBarOnLeft = false
+            }
+        }
         isSplitMinimised = minimised
         secondaryPane.isHidden = minimised
         // Commands follow the focused pane, which must be one on screen.
@@ -1147,7 +1278,7 @@ extension StudioWindowController {
     }
 
     private func layoutCanvases(leftInset: CGFloat, rightInset: CGFloat) {
-        let split = viewModel.isSplitView && !isSplitMinimised
+        let split = viewModel.isSplitView && !isSplitMinimised && splitWindow == nil
         // Clear of the playback and issue pills, which float at the same height.
         let pills = isPlaybackShown || !issuePill.isHidden
         let top = root.safeAreaInsets.top + 6 + (split && pills ? 40 : 0)
@@ -1164,20 +1295,19 @@ extension StudioWindowController {
             canvasSplit.needsDisplay = true
         }
         primaryPane.layoutContent()
-        if split { secondaryPane.layoutContent() }
+        if split {
+            secondaryPane.layoutContent()
+        } else if splitWindow != nil {
+            // In its own window nothing floats over the pane.
+            secondaryPane.setInsets(left: 0, right: 0, top: 0, bottom: 0)
+            secondaryPane.needsLayout = true
+        }
     }
 
     private func syncCanvas() {
         let isSplit = viewModel.isSplitView
         secondaryPane.isHidden = isSplitMinimised
-        if isSplit, secondaryPane.superview == nil {
-            secondaryPane.frame = NSRect(x: root.bounds.midX, y: 0, width: root.bounds.midX, height: root.bounds.height)
-            canvasSplit.addArrangedSubview(secondaryPane)
-        } else if !isSplit, secondaryPane.superview != nil {
-            secondaryPane.content = nil
-            secondaryPane.removeFromSuperview()
-            canvasSplit.adjustSubviews()
-        }
+        placeSplitPane()
         let highlight = isSplitMinimised ? nil : viewModel.crossProbeHighlight()
         sync(primaryPane, mode: viewModel.viewMode, highlight: highlight)
         if isSplit { sync(secondaryPane, mode: viewModel.secondaryViewMode, highlight: highlight) }
@@ -1187,7 +1317,7 @@ extension StudioWindowController {
 
     /// Refits when a pane appears, goes, or changes drawing, once it has its new size.
     private func refitPanesIfRearranged() {
-        let arrangement = "\(viewModel.isSplitView && !isSplitMinimised)|\(viewModel.isSplitView ? viewModel.secondaryViewMode.rawValue : "")"
+        let arrangement = "\(splitWindow != nil)|\(viewModel.isSplitView && !isSplitMinimised)|\(viewModel.isSplitView ? viewModel.secondaryViewMode.rawValue : "")"
         let previous = shownArrangement
         shownArrangement = arrangement
         guard let previous, previous != arrangement else { return }
