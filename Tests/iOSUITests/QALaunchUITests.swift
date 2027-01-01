@@ -54,7 +54,10 @@ final class QALaunchUITests: QAAppTestCase {
     }
 
     func testColdLaunchTime() {
-        measure(metrics: [XCTApplicationLaunchMetric()]) {
+        // There is no baseline to compare with, so one measured launch is enough to report.
+        let options = XCTMeasureOptions()
+        options.iterationCount = 1
+        measure(metrics: [XCTApplicationLaunchMetric()], options: options) {
             XCUIApplication().launch()
         }
     }

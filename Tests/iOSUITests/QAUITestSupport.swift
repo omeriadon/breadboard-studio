@@ -72,7 +72,9 @@ class QAAppTestCase: XCTestCase {
 
     /// A slow hosted simulator can drop a tap while the file browser is still loading, so it waits and retries.
     func tapOnLaunchScreen(_ title: String, expecting next: String) {
-        _ = button("Recents").waitForExistence(timeout: 20)
+        // The browser draws its Recents title late, and not as a button on every system.
+        let recents = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Recents"))
+        _ = recents.firstMatch.waitForExistence(timeout: 10)
         tap(title)
         for _ in 0..<2 {
             if button(next).waitForExistence(timeout: 30) { return }
