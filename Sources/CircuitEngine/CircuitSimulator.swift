@@ -25,6 +25,8 @@ public final class CircuitSimulator {
     private var lastProperties: [UUID: [String: PropertyValue]] = [:]
     /// The next step must not rely on the previous current through capacitors and inductors.
     private var isDiscontinuous = true
+    /// The slopes of the integrated values over the last substep, which the next call carries on from.
+    private var lastRates: [String: Double] = [:]
     /// The stamps of the last solution, kept for small-signal analysis.
     private(set) var linearization: Linearization?
 
@@ -48,6 +50,7 @@ public final class CircuitSimulator {
         history = []
         lastProperties = [:]
         isDiscontinuous = true
+        lastRates = [:]
         preparedNetlist = nil
     }
 
@@ -607,8 +610,9 @@ public final class CircuitSimulator {
             }
 
             let localise = hasEvent && step > max(minimum, dt / 4_096) * 2
-            // Accuracy alone never shrinks a step far below what the waveforms need.
-            let isInaccurate = error > 1 && step > longest / 16
+            // Accuracy alone never shrinks a step far below what the waveforms need, unless the value
+            // landed wildly elsewhere: something stopped or started conducting part way through.
+            let isInaccurate = error > 1 && step > longest / (error > 20 ? 256 : 16)
             if canRefine && (!result.converged || isInaccurate || localise) {
                 elements = saved
                 voltages = savedVoltages
@@ -646,10 +650,14 @@ public final class CircuitSimulator {
             if !crossesEdge && error < 0.25 {
                 h = min(max(h, step) * 2, longest)
             } else if crossesEdge {
-                h = longest
+                h = opening
+            }
+            if hasEvent || attempt.switched {
+                h = opening
             }
         }
         time = end
+        lastRates = previousRates
     }
 
     /// Advances every part's temperature over an accepted substep.
