@@ -649,7 +649,7 @@ public struct BuiltInSemiconductorsPack: ComponentPack {
                 displayName: "Op-Amp (LM741)",
                 shortPrefix: "U",
                 category: .semiconductors,
-                summary: "Operational amplifier with differential inputs and rail-clamped output.",
+                summary: "Operational amplifier: swings to within 1–2 V of its rails and gives up to 25 mA.",
                 bodySize: GridSize(width: 4, height: 4),
                 pins: [
                     PinDefinition(id: "inPos", label: "+", offset: GridPoint(x: 0, y: 1), role: .input),
@@ -659,7 +659,7 @@ public struct BuiltInSemiconductorsPack: ComponentPack {
                     PinDefinition(id: "vee", label: "V−", offset: GridPoint(x: 2, y: 4), role: .ground)
                 ],
                 properties: [
-                    PropertySpec(key: "openLoopGain", label: "Gain", defaultValue: .double(10_000.0), control: .numeric(min: 100.0, max: 1_000_000.0, step: 1000.0, unit: ""))
+                    PropertySpec(key: "openLoopGain", label: "Gain", defaultValue: .double(200_000.0), control: .numeric(min: 100.0, max: 1_000_000.0, step: 1000.0, unit: ""))
                 ],
                 symbolKind: .opAmp,
                 simulationModelID: "op_amp"

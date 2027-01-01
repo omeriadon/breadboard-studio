@@ -162,7 +162,7 @@ private func npnStage(input: Double, baseOhms: Double) throws -> (snapshot: Simu
         }
     }
 
-    @Test(arguments: [(2.0, 3.0, 12.0), (3.0, 2.0, 0.0)])
+    @Test(arguments: [(2.0, 3.0, 11.27), (3.0, 2.0, 0.73)])
     func opAmpComparatorSwingsToTheRails(minus: Double, plus: Double, expected: Double) throws {
         let supply = dc("V+", 12, 0)
         let vp = dc("VP", plus, 1)
@@ -177,8 +177,8 @@ private func npnStage(input: Double, baseOhms: Double) throws -> (snapshot: Simu
         #expect(abs(try reading(snapshot, u).voltageDrop - expected) < 1e-3)
     }
 
-    /// Gain −Rf/Rin on ±12 V rails, clipping once the ideal output passes a rail.
-    @Test(arguments: [(0.5, -5.0), (-0.8, 8.0), (3.0, -12.0), (-3.0, 12.0)])
+    /// Gain −Rf/Rin on ±12 V rails. An LM741 clips about 1 V short of a rail into this feedback load.
+    @Test(arguments: [(0.5, -5.0), (-0.8, 8.0), (3.0, -11.02), (-3.0, 11.02)])
     func invertingAmplifierHasGainMinusTenAndClips(input: Double, expected: Double) throws {
         let vPlus = dc("V+", 12, 0)
         let vMinus = dc("V-", 12, 1)
@@ -195,7 +195,7 @@ private func npnStage(input: Double, baseOhms: Double) throws -> (snapshot: Simu
         ])
         let out = try reading(snapshot, u).voltageDrop
         #expect(snapshot.isConverged)
-        // 1 % covers finite open-loop gain; clipped outputs sag slightly across the 75 Ω output.
+        // 1 % covers finite open-loop gain.
         #expect(abs(out - expected) < abs(expected) * 0.01, "out = \(out)")
     }
 
