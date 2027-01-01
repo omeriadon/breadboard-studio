@@ -69,6 +69,51 @@ import CircuitCore
         #expect(abs(crossed / expected - 1) < 0.02, "width \(crossed), expected \(expected)")
     }
 
+    /// Typical `VOH` and `VOL` from the NE555 datasheet.
+    @Test(arguments: [
+        (15.0, true, 0.1, 13.3), (5.0, true, 0.1, 3.3), (15.0, true, 0.2, 12.5),
+        (15.0, false, 0.01, 0.1), (15.0, false, 0.05, 0.4), (15.0, false, 0.1, 2.0), (15.0, false, 0.2, 2.5)
+    ])
+    func timerOutputMatchesItsDatasheet(supply: Double, isHigh: Bool, amps: Double, volts: Double) {
+        var bench = SpiceBench()
+        bench.source("vcc", "0", supply, ohms: 0.001)
+        // THR high holds the output low; TRIG low holds it high.
+        bench.part("timer_555", ["vcc": "vcc", "rst": "vcc", "gnd": "0", "trig": isHigh ? "0" : "vcc", "thr": isHigh ? "0" : "vcc", "out": "out"])
+        let load = isHigh ? volts / amps : (supply - volts) / amps
+        bench.resistor("out", isHigh ? "0" : "vcc", load)
+        let snapshot = CircuitSimulator().solveDC(document: bench.document())
+        #expect(snapshot.isConverged)
+        #expect(abs(bench.voltage("out", in: snapshot) - volts) < 0.05, "\(bench.voltage("out", in: snapshot)) V")
+    }
+
+    /// The LM741 datasheet's typical swing at ±15 V, and its short-circuit current into 10 ohms.
+    @Test(arguments: [(10_000.0, 14.0), (2_000.0, 13.0), (10.0, 0.25)])
+    func opAmpSwingMatchesItsDatasheet(load: Double, volts: Double) {
+        var bench = SpiceBench()
+        bench.source("p", "0", 15)
+        bench.source("n", "0", -15)
+        bench.source("in", "0", 1)
+        bench.resistor("out", "0", load)
+        bench.part("op_amp", ["inPos": "in", "inNeg": "0", "out": "out", "vcc": "p", "vee": "n"])
+        let snapshot = CircuitSimulator().solveDC(document: bench.document())
+        #expect(snapshot.isConverged)
+        #expect(abs(bench.voltage("out", in: snapshot) - volts) < 0.05, "\(bench.voltage("out", in: snapshot)) V")
+    }
+
+    /// The TIP120 blocks 60 V from collector to emitter.
+    @Test
+    func darlingtonBreaksDownAtItsCollectorRating() {
+        var bench = SpiceBench()
+        bench.source("vcc", "0", 40)
+        bench.source("up", "vcc", 40)
+        bench.resistor("up", "c", 10_000)
+        bench.resistor("b", "0", 1_000)
+        bench.part("darlington_npn", ["collector": "c", "base": "b", "emitter": "0"])
+        let snapshot = CircuitSimulator().solveDC(document: bench.document())
+        #expect(snapshot.isConverged)
+        #expect(abs(bench.voltage("c", in: snapshot) - 60) < 0.5, "\(bench.voltage("c", in: snapshot)) V")
+    }
+
     @Test(arguments: ["ic_74hc08", "ic_74hc32", "ic_74hc86", "ic_74hc02"])
     func gateDrivesAnLEDPerItsTruthTable(type: String) {
         for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {

@@ -234,7 +234,7 @@ extension SpiceCase {
                 $0.source("in", "0", input)
                 $0.resistor("in", "inv", 1_000)
                 $0.resistor("inv", "out", 10_000)
-                $0.opAmp(plus: "0", minus: "inv", out: "out", vcc: "p", vee: "n")
+                $0.opAmp(plus: "0", minus: "inv", out: "out", vcc: "p", vee: "n", clipped: abs(input) > 2)
             })
         }
         cases.append(.op("non inverting amp x11", ["out"]) {
@@ -248,7 +248,7 @@ extension SpiceCase {
             rails(&$0)
             $0.source("in", "0", 3)
             $0.resistor("out", "0", 100)
-            $0.opAmp(plus: "in", minus: "out", out: "out", vcc: "p", vee: "n")
+            $0.opAmp(plus: "in", minus: "out", out: "out", vcc: "p", vee: "n", currentLimit: true)
         })
         cases.append(.op("difference amplifier", ["out"]) {
             rails(&$0)
@@ -266,7 +266,7 @@ extension SpiceCase {
             $0.resistor("p", "ref", 10_000)
             $0.resistor("ref", "0", 10_000)
             $0.resistor("out", "0", 10_000)
-            $0.opAmp(plus: "a", minus: "ref", out: "out", vcc: "p", vee: "0")
+            $0.opAmp(plus: "a", minus: "ref", out: "out", vcc: "p", vee: "0", clipped: true)
         })
         cases.append(.op("two stage amp", ["o1", "o2"]) {
             rails(&$0)
@@ -511,6 +511,54 @@ extension SpiceCase {
 
 extension SpiceCase {
     static let further: [SpiceCase] = [
+        .op("op amp into a short circuit current limit", ["out"]) {
+            $0.source("p", "0", 15)
+            $0.source("n", "0", -15)
+            $0.source("in", "0", 5)
+            $0.resistor("out", "0", 100)
+            $0.opAmp(plus: "in", minus: "out", out: "out", vcc: "p", vee: "n", currentLimit: true)
+        },
+        .op("op amp clipped into 2k", ["out"]) {
+            $0.source("p", "0", 15)
+            $0.source("n", "0", -15)
+            $0.source("in", "0", 1)
+            $0.resistor("out", "0", 2_000)
+            $0.opAmp(plus: "in", minus: "0", out: "out", vcc: "p", vee: "n", clipped: true)
+        },
+        .op("op amp clipped low into 10k", ["out"]) {
+            $0.source("p", "0", 15)
+            $0.source("n", "0", -15)
+            $0.source("in", "0", -1)
+            $0.resistor("out", "0", 10_000)
+            $0.opAmp(plus: "in", minus: "0", out: "out", vcc: "p", vee: "n", clipped: true)
+        },
+        .op("transistor past its collector rating", ["c"]) {
+            $0.source("vcc", "0", 30)
+            $0.source("up", "vcc", 30)
+            $0.resistor("up", "c", 10_000)
+            $0.resistor("b", "0", 10_000)
+            $0.bjt(c: "c", b: "b", e: "0")
+        },
+        .op("transistor with its base driven backwards", ["b"]) {
+            $0.source("vcc", "0", 9)
+            $0.source("neg", "0", -12)
+            $0.resistor("neg", "b", 1_000)
+            $0.resistor("vcc", "c", 1_000)
+            $0.bjt(c: "c", b: "b", e: "0")
+        },
+        .op("PNP past its collector rating", ["c"]) {
+            $0.source("n", "0", -30)
+            $0.source("up", "n", -30)
+            $0.resistor("up", "c", 10_000)
+            $0.resistor("b", "0", 10_000)
+            $0.bjt(pnp: true, c: "c", b: "b", e: "0")
+        },
+        .op("P-MOSFET past its rating", ["d"]) {
+            $0.source("n", "0", -30)
+            $0.source("up", "n", -30)
+            $0.resistor("up", "d", 1_000)
+            $0.mosfet(pChannel: true, d: "d", g: "0", s: "0", kp: 0.5)
+        },
         .op("transistor switching an LED", ["b", "c", "l"]) {
             $0.source("vcc", "0", 5)
             $0.resistor("vcc", "b", 10_000)

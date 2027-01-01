@@ -115,6 +115,12 @@ struct SpiceBench {
         let p = part(pnp ? "pnp_bjt" : "npn_bjt", ["collector": c, "base": b, "emitter": e], ["beta": .double(beta)])
         lines.append("Q\(p.name) \(c) \(b) \(e) M\(p.name)")
         lines.append(".model M\(p.name) \(pnp ? "PNP" : "NPN")(IS=1e-14 BF=\(beta) BR=2)")
+        // Datasheet breakdown voltages: collector to emitter, emitter to base, collector to base.
+        let (ceo, ebo, cbo) = pnp ? (40, 5, 40) : (40, 6, 75)
+        let pairs = pnp ? [(e, c, ceo), (b, e, ebo), (b, c, cbo)] : [(c, e, ceo), (e, b, ebo), (c, b, cbo)]
+        for (index, (high, low, rating)) in pairs.enumerated() {
+            lines.append("Bz\(p.name)\(index) \(high) \(low) I=0.005*exp(min((V(\(high))-V(\(low))-\(rating))/0.051704,60))")
+        }
     }
 
     mutating func mosfet(pChannel: Bool = false, d: String, g: String, s: String, threshold: Double = 2, kp: Double, lambda: Double = 0.01) {
@@ -128,14 +134,26 @@ struct SpiceBench {
         let cathode = pChannel ? s : d
         let emission = (0.8 - 0.02 * 0.05) / (Self.thermalVoltage * log(0.02 / 1e-12 + 1))
         lines.append("Db\(p.name) \(anode) \(cathode) Mb\(p.name)")
-        lines.append(".model Mb\(p.name) D(IS=1e-12 N=\(emission) RS=0.05 BV=60 IBV=0.005 NBV=2)")
+        lines.append(".model Mb\(p.name) D(IS=1e-12 N=\(emission) RS=0.05 BV=\(pChannel ? 45 : 60) IBV=0.005 NBV=2)")
         lines.append("Rl\(p.name) \(d) \(s) 1G")
     }
 
-    mutating func opAmp(plus: String, minus: String, out: String, vcc: String, vee: String, gain: Double = 10_000) {
+    mutating func opAmp(plus: String, minus: String, out: String, vcc: String, vee: String, gain: Double = 10_000, currentLimit: Bool = false, clipped: Bool = false) {
         let p = part("op_amp", ["inPos": plus, "inNeg": minus, "out": out, "vcc": vcc, "vee": vee], ["openLoopGain": .double(gain)])
-        lines.append("B\(p.name) \(p.name)i 0 V=max(V(\(vee)), min(V(\(vcc)), \(gain)*(V(\(plus))-V(\(minus)))))")
-        lines.append("R\(p.name) \(p.name)i \(out) 75")
+        // LM741: 0.73 V of headroom, 75 ohm out (196 once clipped) and 25 mA at most.
+        // The headroom shrinks with the supply, so the limits never cross while ngspice ramps the rails up.
+        let headroom = "max(0, min(0.73, (V(\(vcc))-V(\(vee)))/2))"
+        let high = vcc == "0" ? "V(\(vcc))" : "(V(\(vcc))-\(headroom))"
+        let low = vee == "0" ? "V(\(vee))" : "(V(\(vee))+\(headroom))"
+        // A case whose output stays clipped asks for 196 ohm. Switching between the two inside one
+        // netlist stops ngspice converging in feedback loops.
+        var source = "max(\(low), min(\(high), \(gain)*(V(\(plus))-V(\(minus)))))"
+        // The 25 mA limit is 1.875 V across 75 ohm.
+        if currentLimit {
+            source = "max(V(\(out))-1.875, min(V(\(out))+1.875, \(source)))"
+        }
+        lines.append("B\(p.name) \(p.name)i 0 V=\(source)")
+        lines.append("R\(p.name) \(p.name)i \(out) \(clipped ? 196 : 75)")
     }
 
     mutating func potentiometer(_ a: String, _ wiper: String, _ b: String, _ ohms: Double, at position: Double) {
