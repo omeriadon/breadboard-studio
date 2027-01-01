@@ -5052,7 +5052,7 @@ public final class CircuitCanvasNSView: NSView {
         }
 
         feltMoveDelta = .zero
-        feltAlignments = PartAlignment.lines(moving: Set(origComps.keys), in: document)
+        feltAlignments = PartAlignment.lines(moving: movingComps, in: document)
         return MoveDragState(
             startWorld: startWorld,
             startGrid: startGrid,
