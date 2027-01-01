@@ -35,7 +35,8 @@ jobs:
         run: |
           swift=$(xcrun --find swift)
           helper="$(dirname "$swift")/../libexec/swift/pm/swiftpm-testing-helper"
-          bundle=$(find .build -name 'BreadboardStudioPackageTests' -type f -path '*.xctest/Contents/MacOS/*' | head -n 1)
+          bundle=$(find "$(swift build --show-bin-path)" -path '*.xctest/Contents/MacOS/*' -type f -not -path '*.dSYM*' | head -n 1)
+          find .build -maxdepth 4 -name '*.xctest'
           echo "$helper $bundle"
           SCREEN_DIR="$PWD/debug-screens" lldb --batch \
             -o 'breakpoint set -n CFRunLoopStop -C "bt 40" -G true' \
