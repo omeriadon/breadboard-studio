@@ -41,10 +41,10 @@ final class ZZDebugUITests: QAAppTestCase {
         Thread.sleep(forTimeInterval: 2)
         button("Wire").tap()
         let banner = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "TAP", "shorted"))
-        centre.withOffset(CGVector(dx: 56, dy: -12)).tap()
+        centre.withOffset(CGVector(dx: 36, dy: -12)).tap()
         print("ZZ first: \(banner.allElementsBoundByIndex.map(\.label))")
         Thread.sleep(forTimeInterval: 2)
-        centre.withOffset(CGVector(dx: -56, dy: -12)).tap()
+        centre.withOffset(CGVector(dx: -52, dy: -12)).tap()
         print("ZZ second: \(banner.allElementsBoundByIndex.map(\.label))")
         let warning = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "shorted")).firstMatch
         print("ZZ warning exists: \(warning.waitForExistence(timeout: 2))")

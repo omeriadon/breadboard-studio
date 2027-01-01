@@ -253,10 +253,16 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             // The appearance in use, so a tap follows corners and crossing hops as they are drawn.
             CircuitScene.hitTest(point, in: document, tolerance: reach / zoom, appearance: model.settings.wireAppearance)
         }
+        // A Pencil is precise; a finger covers about 44 points.
+        let reach: CGFloat = usingPencil ? 9 : 22
+        // A finger lands just inside a part's body as often as on its leg, so while wiring or
+        // probing, a pin or hole within reach wins over the body.
+        let needsEndpoint = (model.canEdit && model.tool == .wire)
+            || (model.showsMeter && model.multimeter.placementMode != .none)
+        if needsEndpoint, let near = test(reach), near.endpoint != nil { return near }
         let exact = test(5)
         if let exact, !exact.isBoard { return exact }
-        // A Pencil is precise; a finger covers about 44 points.
-        let near = test(usingPencil ? 9 : 22)
+        let near = test(reach)
         if let near, !near.isBoard { return near }
         return exact ?? near
     }
@@ -315,7 +321,6 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         // An edit made here shouldn't move the view under the finger.
         if model.canEdit { followsContent = false }
 
-        model.notice = "TAP \(Int(point.x)),\(Int(point.y)) start=\(wireStart != nil) \(String(describing: target))"
         model.focusedMode = mode
         if model.showsMeter, model.multimeter.placementMode != .none {
             if let endpoint = target?.endpoint { model.placeMeterProbe(on: endpoint, drawnIn: mode) }
