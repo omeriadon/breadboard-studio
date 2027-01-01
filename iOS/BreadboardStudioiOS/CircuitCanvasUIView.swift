@@ -35,7 +35,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     }
     private var drag: Drag?
     private var feltEndpoint: PinEndpoint?
-    private lazy var canvasFeedback = UICanvasFeedbackGenerator(view: self)
+    /// A `UICanvasFeedbackGenerator`, held untyped because it needs iOS 17.5.
+    private var canvasFeedback: Any?
     private var touchStart = CGPoint.zero
     private var usingPencil = false
     /// First end of a wire made with two taps.
@@ -425,8 +426,10 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     /// Reaches Apple Pencil Pro and a Magic Keyboard trackpad, which the impact generators do not.
     private func pencilFeedback(at location: CGPoint) {
-        guard model.settings.hapticFeedback else { return }
-        canvasFeedback.alignmentOccurred(at: location)
+        guard model.settings.hapticFeedback, #available(iOS 17.5, *) else { return }
+        let generator = canvasFeedback as? UICanvasFeedbackGenerator ?? UICanvasFeedbackGenerator(view: self)
+        canvasFeedback = generator
+        generator.alignmentOccurred(at: location)
     }
 
     private func beginDrag(from start: CGPoint, isScroll: Bool) -> Drag {
