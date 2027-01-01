@@ -183,8 +183,17 @@ final class CircuitAnalyzerPanelView: NSView, NSTableViewDataSource, NSTableView
         button.bezelColor = StudioTheme.accent
         button.keyEquivalent = "\r"
         let fields = UI.stack(lines, .vertical, spacing: 8)
-        let row = UI.stack([fields, UI.spacer(), button], spacing: StudioMetrics.spaceLG, insets: NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16))
-        return StudioTheme.glass(row, radius: StudioMetrics.paneRadius)
+        let row = UI.stack([fields, UI.spacer(), button], spacing: StudioMetrics.spaceLG)
+        // Pinned rather than set as stack insets, which a horizontal stack drops above and below
+        // when glass sizes itself to the content.
+        let padded = NSView()
+        UI.pin(row, to: padded, insets: NSEdgeInsets(
+            top: StudioMetrics.spaceLG,
+            left: StudioMetrics.spaceXL,
+            bottom: StudioMetrics.spaceLG,
+            right: StudioMetrics.spaceXL
+        ))
+        return StudioTheme.glass(padded, radius: StudioMetrics.paneRadius)
     }
 
     private func page(_ card: NSView, _ main: NSView, _ summary: NSTextField) -> NSView {
