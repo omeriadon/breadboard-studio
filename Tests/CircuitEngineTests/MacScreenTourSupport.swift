@@ -166,8 +166,20 @@ final class ScreenTour {
                 NSApp.sendEvent(event)
             }
             NSApp.updateWindows()
+            drainStops()
             try? await Task.sleep(for: .milliseconds(40))
         } while ContinuousClock.now < end
+    }
+
+    /// AppKit ends its own waits for events by queueing a stop on the run loop. One left over
+    /// would run while the test is suspended, stop the loop the whole test run waits in, and
+    /// end the process. Running the loop here, nested, lets it stop only this pass.
+    private func drainStops() {
+        for _ in 0..<5 {
+            if CFRunLoopRunInMode(.defaultMode, 0.01, false) != .stopped {
+                return
+            }
+        }
     }
 
     /// Waits for `condition`, and returns whether it came true.

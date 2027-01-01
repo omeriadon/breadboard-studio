@@ -30,22 +30,6 @@ jobs:
       - name: Build
         run: swift build --build-tests
 
-      - name: Find what stops the run loop
-        timeout-minutes: 10
-        run: |
-          swift=$(xcrun --find swift)
-          helper="$(dirname "$swift")/../libexec/swift/pm/swiftpm-testing-helper"
-          bundle=$(find "$(swift build --show-bin-path)" -path '*.xctest/Contents/MacOS/*' -type f -not -path '*.dSYM*' | head -n 1)
-          find .build -maxdepth 4 -name '*.xctest'
-          echo "$helper $bundle"
-          platform="$(xcrun --sdk macosx --show-sdk-platform-path)/Developer"
-          frameworks="$platform/Library/Frameworks:$platform/Library/PrivateFrameworks"
-          SCREEN_DIR="$PWD/debug-screens" lldb --batch \
-            -o "settings set target.env-vars DYLD_FRAMEWORK_PATH=$frameworks DYLD_LIBRARY_PATH=$platform/usr/lib" \
-            -o 'breakpoint set -n CFRunLoopStop -C "bt 40" -G true' \
-            -o run \
-            -- "$helper" --test-bundle-path "$bundle" --filter MacScreenTour "$bundle" --testing-library swift-testing 2>&1 | head -n 600
-
       - name: Take the pictures
         timeout-minutes: 30
         run: |
