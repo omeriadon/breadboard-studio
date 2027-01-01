@@ -2028,6 +2028,48 @@ public final class CircuitCanvasNSView: NSView {
         needsDisplay = true
     }
 
+    // MARK: - Arrow Keys
+
+    private var hasNudgeableSelection: Bool {
+        !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty
+            || !selection.labelIDs.isEmpty || !selection.netLabelIDs.isEmpty
+    }
+
+    /// Moves the selection by whole grid squares, as one undo step, with its wires following.
+    public func nudgeSelection(dx: Int, dy: Int) {
+        guard grab == nil, case .none = dragMode, hasNudgeableSelection else { return }
+        let move = collectMoveDragState(
+            startWorld: .zero,
+            startGrid: .zero,
+            componentIDs: selection.componentIDs,
+            breadboardIDs: selection.breadboardIDs,
+            labelIDs: selection.labelIDs,
+            netLabelIDs: selection.netLabelIDs
+        )
+        let original = document
+        applyMovedPositions(state: move, dx: dx, dy: dy)
+        if !displayOptions.allowFreeFormPlacement && !document.breadboards.isEmpty && move.originalBreadboards.isEmpty {
+            guard let snap = resolveMovedComponentsBreadboardSnap(state: move, dx: dx, dy: dy) else {
+                document = original
+                callbacks.onDocumentChange(original, false)
+                callbacks.onCancelUndoGroup?()
+                callbacks.onEndUndoGroup?()
+                didRecordUndoForDrag = false
+                showFreeFormDisabledFeedback()
+                return
+            }
+            if snap != .zero {
+                applyMovedPositions(state: move, dx: dx + snap.x, dy: dy + snap.y)
+            }
+        }
+        simplifyModifiedOrthogonalWires(wireIDs: Set(move.originalWireWaypoints.keys))
+        callbacks.onDocumentChange(document, false)
+        callbacks.onEndUndoGroup?()
+        didRecordUndoForDrag = false
+        triggerHaptic()
+        needsDisplay = true
+    }
+
     /// The heat-map scale, beside the mini-map. Its range covers the recent samples, so an AC
     /// signal does not make the numbers flicker.
     private func drawVoltageLegend(in ctx: CGContext, theme: CanvasTheme) {
@@ -4363,8 +4405,6 @@ public final class CircuitCanvasNSView: NSView {
                 window?.invalidateCursorRects(for: self)
                 updateCursor()
                 needsDisplay = true
-            } else if wiringStart != nil, !wiringWaypoints.isEmpty {
-                commitWireAtLastWaypoint()
             } else if tool == .wire {
                 cancelWiring()
                 callbacks.onToolChange?(.select)
@@ -4384,6 +4424,16 @@ public final class CircuitCanvasNSView: NSView {
                 }
             } else {
                 deleteSelection()
+            }
+        case 123, 124, 125, 126: // Arrows
+            if wiringStart == nil, hasNudgeableSelection,
+               event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
+                let step = event.modifierFlags.contains(.shift) ? 5 : 1
+                let dx = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
+                let dy = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
+                nudgeSelection(dx: dx, dy: dy)
+            } else {
+                super.keyDown(with: event)
             }
         case 48: // Tab
             if wiringStart != nil {

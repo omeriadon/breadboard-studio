@@ -577,6 +577,15 @@ public final class PCBCanvasNSView: NSView {
             }
         case 51, 117:
             deleteSelectedCopper()
+        case 123, 124, 125, 126:
+            guard !selectedComponentIDs.isEmpty,
+                  event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else {
+                return super.keyDown(with: event)
+            }
+            let step = event.modifierFlags.contains(.shift) ? 5 : 1
+            let dx = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
+            let dy = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
+            nudgeSelected(dx: dx, dy: dy)
         case 49:
             isSpaceHeld = true
             window?.invalidateCursorRects(for: self)
@@ -609,6 +618,22 @@ public final class PCBCanvasNSView: NSView {
     public func rotateSelected(clockwise: Bool) {
         var updated = document
         PCBEditing.rotateFootprints(componentIDs: selectedComponentIDs, clockwise: clockwise, in: &updated)
+        guard updated != document else { return }
+        document = updated
+        callbacks.onDocumentChange(updated, true)
+    }
+
+    /// Moves the picked footprints by whole grid squares, as one undo step.
+    public func nudgeSelected(dx: Int, dy: Int) {
+        var updated = document
+        let pitch = PCBGeometry.millimetresPerGridUnit
+        for placement in document.pcbFootprints where selectedComponentIDs.contains(placement.componentID) {
+            PCBEditing.moveFootprint(
+                componentID: placement.componentID,
+                to: PCBPointMM(x: placement.positionMM.x + Double(dx) * pitch, y: placement.positionMM.y + Double(dy) * pitch),
+                in: &updated
+            )
+        }
         guard updated != document else { return }
         document = updated
         callbacks.onDocumentChange(updated, true)

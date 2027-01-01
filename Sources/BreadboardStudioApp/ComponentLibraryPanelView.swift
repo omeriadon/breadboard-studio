@@ -102,6 +102,10 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
         search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    func focusSearch() {
+        window?.makeFirstResponder(search)
+    }
+
     func controlTextDidChange(_ notification: Notification) { update() }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

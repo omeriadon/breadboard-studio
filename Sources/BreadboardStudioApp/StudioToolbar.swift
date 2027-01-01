@@ -329,11 +329,27 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             group.subitems[1].isEnabled = viewModel.canRedo
         }
         highlight(.splitView, viewModel.isSplitView, symbol: "rectangle.split.2x1")
+        highlightSidebar(.library, viewModel.showLeftSidebar, name: "Component Library", symbol: "sidebar.left", keys: "⌘1")
+        highlightSidebar(.inspector, viewModel.showRightSidebar, name: "Inspector", symbol: "sidebar.right", keys: "⌘2")
 
         updateLiveSync(liveSyncStatus)
         highlight(.multimeter, viewModel.showMultimeter, symbol: StudioTheme.multimeterSymbol)
         highlight(.scope, viewModel.showOscilloscopeDrawer, symbol: StudioTheme.oscilloscopeSymbol)
         zoomControl?.setLabel(Self.zoomText(viewModel.canvasController.zoomPercentage), forSegment: 1)
+    }
+
+    /// Prominent while its sidebar is open, and says so to VoiceOver.
+    private func highlightSidebar(
+        _ identifier: NSToolbarItem.Identifier,
+        _ isOpen: Bool,
+        name: String,
+        symbol: String,
+        keys: String
+    ) {
+        guard let item = items[identifier] else { return }
+        item.image = StudioTheme.symbol(symbol, size: 14, description: "\(name), \(isOpen ? "shown" : "hidden")")
+        item.toolTip = "\(isOpen ? "Hide" : "Show") \(name) (\(keys))"
+        highlight(identifier, isOpen, symbol: symbol)
     }
 
     private func highlight(_ identifier: NSToolbarItem.Identifier, _ on: Bool, symbol: String) {
