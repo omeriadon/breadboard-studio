@@ -19,8 +19,16 @@ final class TrackpadActuator {
 
     private var actuators: [CFTypeRef] = []
     private var actuate: Actuate?
+    private var lastSearch: TimeInterval = 0
 
     private init() {
+        findActuators()
+    }
+
+    /// Looks for trackpads again, since one can be connected or wake from sleep at any time.
+    private func findActuators() {
+        lastSearch = ProcessInfo.processInfo.systemUptime
+        actuators = []
         let path = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport"
         guard let framework = dlopen(path, RTLD_NOW) else { return }
         func symbol<T>(_ name: String, as type: T.Type) -> T? {
@@ -62,13 +70,21 @@ final class TrackpadActuator {
 
     /// Returns false when there is no actuator to drive, so the caller can fall back.
     func play(_ event: HapticEvent) -> Bool {
+        if drive(event) { return true }
+        // Every actuator refused, so the ones held may be stale. Search at most every five seconds.
+        guard ProcessInfo.processInfo.systemUptime - lastSearch > 5 else { return false }
+        findActuators()
+        return drive(event)
+    }
+
+    private func drive(_ event: HapticEvent) -> Bool {
         guard let actuate, !actuators.isEmpty else { return false }
         var played = false
         for (index, waveform) in waveforms(for: event).enumerated() {
             for actuator in actuators {
                 if index == 0 {
                     played = actuate(actuator, waveform, 0, 0, 0) == kIOReturnSuccess || played
-                } else {
+                } else if played {
                     // The second beat of a double click follows close behind the first.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.07 * Double(index)) {
                         MainActor.assumeIsolated { _ = actuate(actuator, waveform, 0, 0, 0) }

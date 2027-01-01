@@ -40,11 +40,15 @@ public enum HapticEvent: CaseIterable, Sendable {
 @MainActor
 public enum Haptics {
     private static var lastPlayed: [HapticEvent: TimeInterval] = [:]
+    private static var lastAny: TimeInterval = 0
 
     public static func play(_ event: HapticEvent) {
         let now = ProcessInfo.processInfo.systemUptime
         if let last = lastPlayed[event], now - last < event.minimumInterval { return }
+        // A passing tick never piles onto something that has just been felt.
+        if event == .gridStep || event == .valueTick, now - lastAny < 0.03 { return }
         lastPlayed[event] = now
+        lastAny = now
         #if os(macOS)
         playOnTrackpad(event)
         #elseif os(iOS)

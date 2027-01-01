@@ -4753,6 +4753,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     private func showFreeFormDisabledFeedback() {
+        haptic(.limit)
         hoverTooltip = freeFormDisabledHint
         reportHover(freeFormDisabledHint)
         needsDisplay = true

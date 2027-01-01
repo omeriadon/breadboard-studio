@@ -427,8 +427,9 @@ struct LuminareSettingsView: View {
                          words: "scroll pan zoom") { $0 ? "Zooms" : "Scrolls" },
                 toggle("Reverse zoom direction", $settings.invertScrollZoom, setting: .invertScrollZoom,
                        hint: "Swaps which way of scrolling zooms in.", words: "invert scroll"),
-                toggle("Trackpad taps when snapping", $settings.hapticFeedback, setting: .hapticFeedback,
-                       hint: "A small tap when a part or wire lands on a pin or hole.", words: "haptic feedback vibration"),
+                toggle("Trackpad haptics", $settings.hapticFeedback, setting: .hapticFeedback,
+                       hint: "Feel grid steps, alignment, wire snaps, connections and limits.",
+                       words: "haptic feedback vibration tap snapping"),
             ]),
             SettingGroup(title: "Selecting", items: [
                 segments("A selection box picks up", $settings.boxSelection, Array(BoxSelectionRule.allCases),
