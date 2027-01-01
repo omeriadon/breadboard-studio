@@ -448,6 +448,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     func showLiveShare() { showLiveShare(from: toolbarController.liveShareItem) }
 
     private func showLiveShare(from item: NSToolbarItem?) {
+        windows.noteSharingUsed()
         liveSyncPopover?.close()
         let popover = LiveSyncPopoverController(manager: liveSync, viewModel: viewModel)
         liveSyncPopover = popover

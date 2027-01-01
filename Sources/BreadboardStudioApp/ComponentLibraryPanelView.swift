@@ -48,8 +48,8 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     private let headerIcon = UI.image("cpu", size: 13, color: .labelColor)
     private let table = LibraryTableView()
     private var rows: [RowItem] = []
-    /// Sections the user has opened; every group starts closed.
-    private var openSections: Set<String> = []
+    /// Open sections. The two groups every circuit starts from are open to begin with.
+    private var openSections: Set<String> = [ComponentCategory.power.rawValue, ComponentCategory.passives.rawValue]
     private var builtKey = ""
 
     private let categories: [ComponentCategory] = [.power, .passives, .diodesLEDs, .switches, .semiconductors, .boards, .outputs]
@@ -109,10 +109,15 @@ final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearc
     func controlTextDidChange(_ notification: Notification) { update() }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        // Return places the first match.
-        guard selector == #selector(NSResponder.insertNewline(_:)), !query.isEmpty,
-              let first = rows.lazy.compactMap(\.placeable).first else { return false }
-        first.place(in: viewModel)
+        // Return places the best match, which need not be the first one listed.
+        guard selector == #selector(NSResponder.insertNewline(_:)), !query.isEmpty else { return false }
+        if let best = ComponentCatalog.shared.search(query).first {
+            LibraryItem.component(best).place(in: viewModel)
+        } else if let first = rows.lazy.compactMap(\.placeable).first {
+            first.place(in: viewModel)
+        } else {
+            return false
+        }
         return true
     }
 

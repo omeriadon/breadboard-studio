@@ -117,6 +117,14 @@ final class LiveSyncManager {
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Announcing on the network makes macOS ask for permission, so it waits until this says yes.
+    var allowsHosting: () -> Bool = { true }
+
+    /// Starts every circuit that was waiting to be shared.
+    func startWaiting() {
+        links.values.forEach(start)
+    }
+
     /// - Parameter makeSession: replaces both kinds of session, for tests.
     init(isEnabled: Bool, makeSession: SessionFactory? = nil) {
         self.isEnabled = isEnabled
@@ -329,7 +337,7 @@ final class LiveSyncManager {
     // MARK: - Sessions
 
     private func start(_ link: Link) {
-        guard isEnabled, !link.isPaused, link.session == nil, !link.isStarting,
+        guard isEnabled, allowsHosting(), !link.isPaused, link.session == nil, !link.isStarting,
               let viewModel = link.viewModel, !viewModel.isUntouched else { return }
         link.isStarting = true
         defer { link.isStarting = false }

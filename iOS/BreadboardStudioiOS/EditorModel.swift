@@ -69,6 +69,8 @@ final class EditorModel: ObservableObject {
         didSet { if oldValue != tool { previousTool = oldValue } }
     }
     @Published var placement: Placement?
+    /// A short warning shown over the canvas.
+    @Published var notice: String?
     /// Set by ⌘F until the component search field has taken the keyboard.
     @Published var wantsComponentSearch = false
     private var feltMoveDelta = GridPoint.zero
@@ -645,6 +647,7 @@ final class EditorModel: ObservableObject {
     }
 
     func addWire(from start: PinEndpoint, to end: PinEndpoint, in mode: CanvasViewMode) {
+        warnIfShorting(from: start, to: end)
         let options = displayOptions
         edit(in: mode) { updated in
             guard start != end,
@@ -725,6 +728,22 @@ final class EditorModel: ObservableObject {
     func haptic(_ event: HapticEvent) {
         guard settings.hapticFeedback else { return }
         Haptics.play(event)
+    }
+
+    /// A wire from one leg of a two-leg part to the other leaves the part doing nothing.
+    private func warnIfShorting(from start: PinEndpoint, to end: PinEndpoint) {
+        guard case .componentPin(let first, let firstPin) = start,
+              case .componentPin(let second, let secondPin) = end,
+              first == second, firstPin != secondPin,
+              let component = document.component(id: first),
+              document.descriptor(for: component.typeID)?.pins.count == 2 else { return }
+        let message = "\(component.label) is shorted: the wire joins both of its pins."
+        notice = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if self?.notice == message { self?.notice = nil }
+        }
     }
 
     func rotateSelection() {

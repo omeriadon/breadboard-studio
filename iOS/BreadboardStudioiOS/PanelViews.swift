@@ -9,8 +9,11 @@ struct ComponentLibraryView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var store: SyncedSettingsStore
     @State private var query = ""
-    /// Groups start closed, as on the Mac.
-    @State private var openSections: Set<String> = []
+    /// The two groups every circuit starts from are open to begin with, as on the Mac.
+    @State private var openSections: Set<String> = [
+        ComponentCategory.power.rawValue,
+        ComponentCategory.passives.rawValue,
+    ]
     @FocusState private var isSearching: Bool
 
     private var trimmedQuery: String {

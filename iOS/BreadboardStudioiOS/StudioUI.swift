@@ -37,7 +37,9 @@ extension View {
         if #available(iOS 26.0, *) {
             self
                 .safeAreaBar(edge: .top, spacing: 0, content: content)
-                .scrollEdgeEffectStyle(.soft, for: .all)
+                // A soft top edge lets rows show through the controls pinned there.
+                .scrollEdgeEffectStyle(.hard, for: .top)
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
         } else {
             self.safeAreaInset(edge: .top, spacing: 0, content: content)
         }
