@@ -138,7 +138,10 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         backgroundConfig.customView = LaunchBlueprintBackgroundView()
         options.background = backgroundConfig
 
-        options.foregroundAccessoryView = LaunchHeroLockupView()
+        // The launch screen covers the browser's bar, so joining needs a button of its own.
+        let hero = LaunchHeroLockupView()
+        hero.onJoin = { [weak self] in self?.presentJoinNetwork(from: nil) }
+        options.foregroundAccessoryView = hero
 
         self.launchOptions = options
     }
@@ -306,20 +309,18 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             isEnabled: Bool = true,
             action: @escaping () -> Void
         ) -> UIBarButtonItem {
-            // UIKit draws image bar items under 40 points tall, so the button is sized here.
-            let button = UIButton(type: .system, primaryAction: UIAction { _ in action() })
-            button.setImage(UIImage(systemName: symbol), for: .normal)
-            button.isEnabled = isEnabled
-            button.isSelected = isOn
-            button.tintColor = isOn ? activeTint : .label
-            button.accessibilityLabel = title
-            button.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
-                button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
-            ])
-            let item = UIBarButtonItem(customView: button)
-            item.title = title
+            let item = UIBarButtonItem(
+                image: UIImage(systemName: symbol),
+                primaryAction: UIAction(title: title) { _ in action() }
+            )
+            item.isEnabled = isEnabled
+            item.tintColor = isOn ? activeTint : nil
+            item.accessibilityLabel = title
+            // Setting traits replaces the ones UIKit derives, so a disabled button has to say so itself.
+            var traits: UIAccessibilityTraits = [.button]
+            if isOn { traits.insert(.selected) }
+            if !isEnabled { traits.insert(.notEnabled) }
+            item.accessibilityTraits = traits
             return item
         }
 
@@ -328,10 +329,14 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             : model.sync.isRunning
                 ? "antenna.radiowaves.left.and.right"
                 : "antenna.radiowaves.left.and.right.slash"
-        let sync = item("Live Share", syncSymbol, isOn: model.sync.isActive) { [weak self] in self?.presentLiveShare() }
+        let sync = item("Live Share", syncSymbol) { [weak self] in self?.presentLiveShare() }
         if model.sync.errorMessage != nil {
-            sync.customView?.tintColor = .systemOrange
+            sync.tintColor = .systemOrange
+        } else if model.sync.isActive {
+            if #available(iOS 26.0, *) { sync.style = .prominent }
+            sync.tintColor = activeTint
         }
+        sync.isSelected = model.sync.isActive
         let settings = item("Settings", "gearshape") { [weak self] in self?.presentSettings() }
         syncItem = sync
         settingsItem = settings
@@ -374,7 +379,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         host.overrideUserInterfaceStyle = overrideUserInterfaceStyle
         let present = { [weak self] in
             guard let self else { return }
-            if let item {
+            if let item, item.image != nil {
                 host.modalPresentationStyle = .popover
                 host.popoverPresentationController?.sourceItem = item
             } else {
@@ -524,7 +529,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     // MARK: - Join Network
 
     private func joinNetworkItem() -> UIBarButtonItem {
-        // With a title alone the file browser folds this into its overflow menu, out of sight.
+        // With a title alone the file browser folds this into its overflow menu.
         let item = UIBarButtonItem(
             title: "Join a Circuit",
             image: UIImage(systemName: "person.2.wave.2"),
