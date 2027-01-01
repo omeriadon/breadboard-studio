@@ -29,30 +29,6 @@ final class ZZDebugUITests: QAAppTestCase {
         return true
     }
 
-    func testDebugChrome() {
-        openNewCircuit()
-        dump("editor")
-        if tapIfThere("Simulate") {
-            dump("simulate")
-            _ = tapIfThere("Edit")
-        }
-        if tapIfThere(pad ? "Library" : "Panels") {
-            dump("panels")
-            _ = tapIfThere(pad ? "Library" : "Close")
-        }
-        if tapIfThere("Inspector") {
-            dump("inspector")
-            _ = tapIfThere("Inspector")
-        }
-        if tapIfThere("Meter") {
-            dump("meter")
-            _ = tapIfThere("Meter")
-        }
-        if tapIfThere("Settings") {
-            dump("settings")
-        }
-    }
-
     func testDebugShort() throws {
         try XCTSkipUnless(pad)
         openNewCircuit()
@@ -64,9 +40,12 @@ final class ZZDebugUITests: QAAppTestCase {
         centre.tap()
         Thread.sleep(forTimeInterval: 2)
         button("Wire").tap()
+        let banner = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "TAP", "shorted"))
         centre.withOffset(CGVector(dx: 56, dy: -12)).tap()
+        print("ZZ first: \(banner.allElementsBoundByIndex.map(\.label))")
         Thread.sleep(forTimeInterval: 2)
         centre.withOffset(CGVector(dx: -56, dy: -12)).tap()
+        print("ZZ second: \(banner.allElementsBoundByIndex.map(\.label))")
         let warning = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "shorted")).firstMatch
         print("ZZ warning exists: \(warning.waitForExistence(timeout: 2))")
         dump("shorted")
@@ -76,5 +55,7 @@ final class ZZDebugUITests: QAAppTestCase {
         Thread.sleep(forTimeInterval: 2)
         print("ZZ undo enabled: \(app.buttons["Undo"].firstMatch.isEnabled)")
         dump("after-move")
+        app.buttons["Inspector"].firstMatch.tap()
+        dump("inspector-after")
     }
 }

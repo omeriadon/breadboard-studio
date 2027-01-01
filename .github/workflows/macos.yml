@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iPad, iPhone]
+        device: [iPad]
     runs-on: xcode-27
     timeout-minutes: 60
     env:

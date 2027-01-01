@@ -315,7 +315,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         // An edit made here shouldn't move the view under the finger.
         if model.canEdit { followsContent = false }
 
-        NSLog("BBDEBUG tap %@ world %@ target %@ tool %@ start %@", "\(location)", "\(point)", "\(String(describing: target))", "\(model.tool)", "\(String(describing: wireStart))")
+        model.notice = "TAP \(Int(point.x)),\(Int(point.y)) start=\(wireStart != nil) \(String(describing: target))"
         model.focusedMode = mode
         if model.showsMeter, model.multimeter.placementMode != .none {
             if let endpoint = target?.endpoint { model.placeMeterProbe(on: endpoint, drawnIn: mode) }
