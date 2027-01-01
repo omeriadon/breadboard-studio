@@ -12,6 +12,7 @@
 		BB1050000000000000000007 /* CircuitCanvas in Frameworks */ = {isa = PBXBuildFile; productRef = BB1050000000000000000006 /* CircuitCanvas */; };
 		BB1050000000000000000009 /* CircuitSync in Frameworks */ = {isa = PBXBuildFile; productRef = BB1050000000000000000008 /* CircuitSync */; };
 		BB105000000000000000000B /* StudioSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB105000000000000000000A /* StudioSettings.swift */; };
+		BB105000000000000000F01B /* SimulationSpeedControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB105000000000000000F01A /* SimulationSpeedControl.swift */; };
 		BB105000000000000000000D /* SyncedSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB105000000000000000000C /* SyncedSettingsStore.swift */; };
 		BB1050000000000000000021 /* SettingsVisualPickers.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1050000000000000000020 /* SettingsVisualPickers.swift */; };
 		BB1050000000000000000025 /* WiringPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1050000000000000000024 /* WiringPreviews.swift */; };
@@ -29,6 +30,7 @@
 
 /* Begin PBXFileReference section */
 		BB105000000000000000000A /* StudioSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSettings.swift; sourceTree = "<group>"; };
+		BB105000000000000000F01A /* SimulationSpeedControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulationSpeedControl.swift; sourceTree = "<group>"; };
 		BB105000000000000000000C /* SyncedSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncedSettingsStore.swift; sourceTree = "<group>"; };
 		BB105000000000000000000E /* BreadboardStudioiOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BreadboardStudioiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB105000000000000000000F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -79,6 +81,7 @@
 			isa = PBXGroup;
 			children = (
 				BB105000000000000000000A /* StudioSettings.swift */,
+				BB105000000000000000F01A /* SimulationSpeedControl.swift */,
 				BB105000000000000000000C /* SyncedSettingsStore.swift */,
 				BB1050000000000000000020 /* SettingsVisualPickers.swift */,
 				BB1050000000000000000024 /* WiringPreviews.swift */,
@@ -228,6 +231,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BB105000000000000000000B /* StudioSettings.swift in Sources */,
+				BB105000000000000000F01B /* SimulationSpeedControl.swift in Sources */,
 				BB105000000000000000000D /* SyncedSettingsStore.swift in Sources */,
 				BB1050000000000000000021 /* SettingsVisualPickers.swift in Sources */,
 				BB1050000000000000000025 /* WiringPreviews.swift in Sources */,

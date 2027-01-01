@@ -670,7 +670,9 @@ final class EditorModel: ObservableObject {
 
     /// Moves the selection `delta` squares from where `original` had it. It works on the current
     /// document, so edits arriving from another device survive the move.
-    func moveSelection(from original: CircuitDocument, by delta: GridPoint, in mode: CanvasViewMode) {
+    /// Returns what the move felt like, if it reached a new square.
+    @discardableResult
+    func moveSelection(from original: CircuitDocument, by delta: GridPoint, in mode: CanvasViewMode) -> HapticEvent? {
         var componentIDs = selection.componentIDs
         // Parts plugged into a moving board ride along.
         for board in original.breadboards where selection.breadboardIDs.contains(board.id) {
@@ -704,15 +706,17 @@ final class EditorModel: ObservableObject {
                 }
             }
         }
-        guard delta != feltMoveDelta else { return }
+        guard delta != feltMoveDelta else { return nil }
         // At the start of a move, what already lines up is not news.
         if feltMoveDelta == .zero {
             feltAlignments = PartAlignment.lines(moving: componentIDs, in: original)
         }
         feltMoveDelta = delta
         let alignments = PartAlignment.lines(moving: componentIDs, in: drawnDocument(in: mode))
-        haptic(alignments.subtracting(feltAlignments).isEmpty ? .gridStep : .align)
+        let event: HapticEvent = alignments.subtracting(feltAlignments).isEmpty ? .gridStep : .align
+        haptic(event)
         feltAlignments = alignments
+        return event
     }
 
     /// Moves the selection by whole grid squares, as one undo step.
