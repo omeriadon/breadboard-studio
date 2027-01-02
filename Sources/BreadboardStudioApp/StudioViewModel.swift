@@ -65,8 +65,12 @@ public final class StudioViewModel: ObservableObject {
     }
     /// The main pane shows the board layout; otherwise `settings.renderStyle` picks the view.
     @Published var isPCBView = false
-    @Published public internal(set) var isSplitView = false
-    @Published public internal(set) var secondaryViewMode: CanvasViewMode = .schematic
+    @Published public internal(set) var isSplitView = false {
+        didSet { settings.defaults.set(isSplitView, forKey: SessionKey.splitActive) }
+    }
+    @Published public internal(set) var secondaryViewMode: CanvasViewMode = .schematic {
+        didSet { settings.defaults.set(secondaryViewMode.rawValue, forKey: SessionKey.splitSecondaryMode) }
+    }
     @Published var pcbTraceSelection: Set<UUID> = []
     @Published var pcbViaSelection: Set<UUID> = []
     @Published var pcbRouteLayer: PCBCopperLayer = .frontCopper
@@ -218,6 +222,11 @@ public final class StudioViewModel: ObservableObject {
         _showOscilloscopeDrawer = Published(initialValue: settings.defaults.bool(forKey: SessionKey.scope))
         _showMultimeter = Published(initialValue: settings.defaults.bool(forKey: SessionKey.meter))
         _showCircuitAnalyzerPane = Published(initialValue: settings.defaults.bool(forKey: SessionKey.analyzer))
+        _isSplitView = Published(initialValue: settings.defaults.bool(forKey: SessionKey.splitActive))
+        _secondaryViewMode = Published(
+            initialValue: settings.defaults.string(forKey: SessionKey.splitSecondaryMode)
+                .flatMap(CanvasViewMode.init(rawValue:)) ?? .schematic
+        )
         _recentComponentIDs = Published(initialValue: settings.defaults.stringArray(forKey: SessionKey.recents) ?? [])
         let initial = document ?? Self.blankDocument(settings.newDocumentKind, settings: settings)
         self.document = initial
@@ -837,6 +846,8 @@ public final class StudioViewModel: ObservableObject {
         static let analyzer = "studio.session.circuitAnalyzer"
         static let recents = "studio.session.recentParts"
         static let probes = "studio.session.probes."
+        static let splitActive = "studio.pane.split.active"
+        static let splitSecondaryMode = "studio.pane.split.secondaryMode"
     }
 
     /// Scope probes are remembered against the circuit's file, not written into it.
@@ -1318,7 +1329,7 @@ public final class StudioViewModel: ObservableObject {
     public func revertToSaved() {
         guard canRevert, syncFileLocation() != nil else { return }
         let alert = NSAlert()
-        alert.messageText = "Revert to the saved version of “\(document.title)”?"
+        alert.messageText = "Revert to the saved version of “\(LabelMarkup.plainText(document.title))”?"
         alert.informativeText = "Your unsaved changes will be lost."
         alert.addButton(withTitle: "Revert").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
@@ -1887,7 +1898,7 @@ public final class StudioViewModel: ObservableObject {
         // With autosave on, a circuit with a file needs no question, as long as writing is safe.
         if settings.autosave, currentFileURL != nil, autosaver.run() == .saved { return true }
         let alert = NSAlert()
-        alert.messageText = "Save changes to “\(document.title)” before \(actionTitle)?"
+        alert.messageText = "Save changes to “\(LabelMarkup.plainText(document.title))” before \(actionTitle)?"
         alert.informativeText = "Your changes will be lost if you don’t save them."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Don't Save").hasDestructiveAction = true
@@ -2082,6 +2093,7 @@ public final class StudioViewModel: ObservableObject {
         diskData = data
         // Reassigned even when unchanged: an atomic write is a new file for the tracker to follow.
         currentFileURL = url
+        saveProbes()
         savedDocument = document
         hasUnsavedChanges = false
         autosaver.discardRecovery()
@@ -2216,7 +2228,10 @@ public final class StudioViewModel: ObservableObject {
 
     func sanitizedFilename(_ raw: String) -> String {
         let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|")
-        let cleaned = raw.components(separatedBy: invalid).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = LabelMarkup.plainText(raw)
+            .components(separatedBy: invalid)
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return cleaned.isEmpty ? "Circuit" : cleaned
     }
 

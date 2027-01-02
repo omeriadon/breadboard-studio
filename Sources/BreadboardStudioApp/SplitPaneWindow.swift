@@ -8,6 +8,7 @@ final class SplitPaneWindow: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
     var onBecomeKey: (() -> Void)?
     var onChange: (() -> Void)?
+    var onFrameChange: (() -> Void)?
 
     init(content: NSView, frame: NSRect) {
         window = NSWindow(
@@ -58,5 +59,13 @@ final class SplitPaneWindow: NSObject, NSWindowDelegate {
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
         onChange?()
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        onFrameChange?()
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        onFrameChange?()
     }
 }

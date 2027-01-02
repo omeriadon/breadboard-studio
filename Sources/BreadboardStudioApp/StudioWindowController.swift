@@ -77,7 +77,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var layoutObservation: NSKeyValueObservation?
     private var isWindowOccluded = false
     /// The main pane's share of the room between the sidebars.
-    private var splitFraction: CGFloat = 0.5
+    private(set) var splitFraction: CGFloat = 0.5
     private var shownArrangement: String?
 
     private let root = StudioRootView()
@@ -116,11 +116,11 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     let analyzerPane: DockablePane
     private var analyzer: CircuitAnalyzerPanelView?
     /// The split view's second pane, minimised to a bar.
-    private var isSplitMinimised = false
+    private(set) var isSplitMinimised = false
     /// The second pane's own window, while it is torn off.
     private(set) var splitWindow: SplitPaneWindow?
     private(set) var isSplitFloating = false
-    private var splitBarOnLeft = false
+    private(set) var splitBarOnLeft = false
     private var shownSidebars: (left: Bool, right: Bool)?
     private var isSlidingLeft = false
     private var isSlidingRight = false
@@ -128,6 +128,9 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private var isHiddenTab = false
     private static let splitFloatingKey = "studio.pane.split.floating"
     private static let splitFrameKey = "studio.pane.split.frame"
+    private static let splitMinimisedKey = "studio.pane.split.minimised"
+    private static let splitBarOnLeftKey = "studio.pane.split.barOnLeft"
+    private static let splitFractionKey = "studio.pane.split.fraction"
     private let splitDefaults: UserDefaults
     private let splitHeader = PaneHeaderView(title: "Split View", symbol: "rectangle.split.2x1")
     private let splitBar: any GlassSurface
@@ -223,6 +226,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         splitBar = StudioTheme.glass(splitHeader)
         splitDefaults = paneDefaults
         isSplitFloating = paneDefaults.bool(forKey: Self.splitFloatingKey)
+        isSplitMinimised = paneDefaults.bool(forKey: Self.splitMinimisedKey)
+        splitBarOnLeft = paneDefaults.bool(forKey: Self.splitBarOnLeftKey)
+        if let storedFraction = (paneDefaults.object(forKey: Self.splitFractionKey) as? NSNumber)?.doubleValue,
+           storedFraction.isFinite {
+            splitFraction = min(0.8, max(0.2, CGFloat(storedFraction)))
+        }
 
         let toast = UI.stack([toastIcon, toastLabel], spacing: 7, insets: NSEdgeInsets(top: 7, left: 12, bottom: 7, right: 12))
         toastGlass = StudioTheme.glass(toast, radius: StudioTheme.cardRadius, interactive: false)
@@ -427,7 +436,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         windows.reveal(self)
         let alert = NSAlert()
         alert.messageText = "Live Share stopped"
-        alert.informativeText = "“\(viewModel.documentDisplayName)” couldn’t be kept the same on all your devices."
+        alert.informativeText = "“\(LabelMarkup.plainText(viewModel.documentDisplayName))” couldn’t be kept the same on all your devices."
         alert.addButton(withTitle: "Revert to Last Good Version")
         alert.addButton(withTitle: "Keep Current").keyEquivalent = "\u{1b}"
         window.makeKeyAndOrderFront(nil)
@@ -543,7 +552,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     /// What the tab says beside its title: simulating, and unsaved changes.
     private func updateTabMarks() {
         let marks = [viewModel.isSimulating, viewModel.hasUnsavedChanges]
-        window?.tab.toolTip = viewModel.currentFileURL?.path ?? viewModel.documentDisplayName
+        window?.tab.toolTip = viewModel.currentFileURL?.path ?? LabelMarkup.plainText(viewModel.documentDisplayName)
         guard marks != tabMarks else { return }
         tabMarks = marks
         let text = NSMutableAttributedString()
@@ -916,7 +925,10 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         instrumentsPane.isShown = viewModel.showOscilloscopeDrawer
         meterPane.isShown = viewModel.showMultimeter
         analyzerPane.isShown = viewModel.showCircuitAnalyzerPane
-        if !viewModel.isSplitView { isSplitMinimised = false }
+        if !viewModel.isSplitView, isSplitMinimised {
+            isSplitMinimised = false
+            splitDefaults.set(false, forKey: Self.splitMinimisedKey)
+        }
         toastGlass.isHidden = viewModel.statusToast == nil
         toastLabel.stringValue = viewModel.statusToast ?? ""
         toastIcon.contentTintColor = settings.accentColor
@@ -1211,6 +1223,7 @@ extension StudioWindowController {
             guard span.width > 0 else { return proposed }
             let half = canvasSplit.dividerThickness / 2
             splitFraction = min(0.8, max(0.2, (proposed + half - span.minX) / span.width))
+            splitDefaults.set(Double(splitFraction), forKey: Self.splitFractionKey)
             root.needsLayout = true
             return (span.minX + span.width * splitFraction - half).rounded()
         }
@@ -1271,6 +1284,10 @@ extension StudioWindowController {
                 windows.becameMain(self)
             }
             host.onChange = { [weak self] in self?.updateOcclusion() }
+            host.onFrameChange = { [weak self] in
+                guard let self, splitDrag == nil else { return }
+                rememberSplitFrame()
+            }
             splitWindow = host
             host.setShown(!isMainClosed && !isHiddenTab)
         } else if !floats {
@@ -1351,8 +1368,10 @@ extension StudioWindowController {
             } else {
                 splitBarOnLeft = false
             }
+            splitDefaults.set(splitBarOnLeft, forKey: Self.splitBarOnLeftKey)
         }
         isSplitMinimised = minimised
+        splitDefaults.set(minimised, forKey: Self.splitMinimisedKey)
         secondaryPane.isHidden = minimised
         // Commands follow the focused pane, which must be one on screen.
         if minimised { window?.makeFirstResponder(primaryContent) }

@@ -35,7 +35,7 @@ final class PCB3DPreviewWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "3D PCB Preview — \(viewModel.documentDisplayName)"
+        window.title = "3D PCB Preview — \(LabelMarkup.plainText(viewModel.documentDisplayName))"
         window.minSize = NSSize(width: 520, height: 360)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed

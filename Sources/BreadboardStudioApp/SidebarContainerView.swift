@@ -7,20 +7,24 @@ import SwiftUI
 /// made, hidden pages stay alive.
 final class SidebarContainerView: NSView {
     private let glass: any GlassSurface
-    private let strip: SidebarTabStrip
+    private let strip: GlassSegmentedControl
     private var pages: [NSView?]
     private var holders: [NSView] = []
+    private var shownPage = 0
     var onSelectPage: ((Int) -> Void)?
     /// Supplies a page that was left `nil`.
     var makePage: ((Int) -> NSView)?
 
-    var selectedPage: Int { strip.selectedIndex }
+    var selectedPage: Int { shownPage }
     /// The strip's equal gaps above and beside it, which keep its ends concentric with ours.
     private var stripMargins: [NSLayoutConstraint] = []
 
     init(_ pages: [(symbol: String, title: String, view: NSView?)]) {
         self.pages = pages.map(\.view)
-        strip = SidebarTabStrip(pages.map { ($0.symbol, $0.title) })
+        strip = GlassSegmentedControl(
+            pages.map { .init(symbol: $0.symbol, toolTip: $0.title) },
+            controlSize: .large
+        )
         let content = FlippedView()
         // Concentric with the window's corners, which the sidebar sits 6 points inside.
         glass = StudioTheme.glass(content, radius: WindowCorners.radius - 6, interactive: false)
@@ -90,7 +94,7 @@ final class SidebarContainerView: NSView {
 
     /// Concentric curves: the gap is the difference between the two radii.
     private func updateStripMargins() {
-        let gap = max(StudioMetrics.spaceXS, glass.cornerRadius - strip.capsuleHeight / 2)
+        let gap = max(StudioMetrics.spaceXS, glass.cornerRadius - strip.intrinsicContentSize.height / 2)
         stripMargins.forEach { $0.constant = gap }
         needsLayout = true
     }
@@ -98,7 +102,7 @@ final class SidebarContainerView: NSView {
     override func layout() {
         super.layout()
         guard #available(macOS 26.0, *) else { return }
-        let inset = stripMargins[0].constant + strip.capsuleHeight + StudioMetrics.spaceSM
+        let inset = stripMargins[0].constant + strip.intrinsicContentSize.height + StudioMetrics.spaceSM
         for holder in holders where holder.additionalSafeAreaInsets.top != inset {
             holder.additionalSafeAreaInsets.top = inset
         }
@@ -107,7 +111,8 @@ final class SidebarContainerView: NSView {
     /// Selects a page as if its tab had been clicked.
     func select(_ index: Int) {
         guard holders.indices.contains(index), index != selectedPage else { return }
-        strip.select(index)
+        strip.selectedSegment = index
+        showPage(index)
     }
 
     // MARK: - Events
@@ -134,6 +139,8 @@ final class SidebarContainerView: NSView {
     override func rotate(with event: NSEvent) {}
 
     private func showPage(_ selected: Int) {
+        guard selected != shownPage else { return }
+        shownPage = selected
         if pages[selected] == nil, let view = makePage?(selected) {
             setPage(view, at: selected)
         }
@@ -141,53 +148,6 @@ final class SidebarContainerView: NSView {
             holder.isHidden = index != selected
         }
         onSelectPage?(selected)
-    }
-}
-
-/// The native segmented control, symbol-only, which draws as Liquid Glass on macOS 26 and later.
-private final class SidebarTabStrip: NSSegmentedControl {
-    var selectedIndex: Int { max(selectedSegment, 0) }
-    var onSelect: ((Int) -> Void)?
-    private var shownIndex = 0
-
-    init(_ tabs: [(symbol: String, title: String)]) {
-        super.init(frame: .zero)
-        segmentCount = tabs.count
-        trackingMode = .selectOne
-        segmentStyle = .automatic
-        segmentDistribution = .fillEqually
-        controlSize = .large
-        selectedSegmentBezelColor = nil
-        if #available(macOS 26.0, *) {
-            borderShape = .capsule
-        }
-        if #available(macOS 27.0, *) {
-            role = .tabs
-        }
-        for (index, tab) in tabs.enumerated() {
-            let image = StudioTheme.symbol(tab.symbol, size: 13, weight: .medium, description: tab.title)
-            setImage(image, forSegment: index)
-            setToolTip(tab.title, forSegment: index)
-        }
-        selectedSegment = 0
-        target = self
-        action = #selector(choose)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    /// The height of the drawn capsule, without the alignment margins around it.
-    var capsuleHeight: CGFloat { intrinsicContentSize.height }
-
-    func select(_ index: Int) {
-        selectedSegment = index
-        choose()
-    }
-
-    @objc private func choose() {
-        guard selectedIndex != shownIndex else { return }
-        shownIndex = selectedIndex
-        onSelect?(shownIndex)
     }
 }
 

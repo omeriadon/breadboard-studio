@@ -49,12 +49,14 @@ final class GlassSegmentedControl: NSSegmentedControl {
         }
         for (index, segment) in segments.enumerated() {
             if let symbol = segment.symbol {
-                let size: CGFloat = controlSize == .regular ? 13 : 11
+                let size: CGFloat = (controlSize == .regular || controlSize == .large) ? 13 : 11
                 setImage(StudioTheme.symbol(symbol, size: size, weight: .medium, description: segment.title ?? segment.toolTip),
                          forSegment: index)
                 if segment.title != nil { setImageScaling(.scaleProportionallyDown, forSegment: index) }
             }
-            setLabel(segment.title ?? "", forSegment: index)
+            if let title = segment.title {
+                setLabel(title, forSegment: index)
+            }
             if let toolTip = segment.toolTip { setToolTip(toolTip, forSegment: index) }
         }
         selectedSegment = 0
