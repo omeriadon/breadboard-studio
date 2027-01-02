@@ -18,7 +18,7 @@ final class ScreenTourUITests: QAAppTestCase {
 
     /// When the whole tour and each test have to stop.
     private static var tourEnd: Date?
-    private static let tourMinutes = 75.0
+    private static let tourMinutes = 85.0
     private static let testSeconds: TimeInterval = 270
 
     private static let template = "Breadboard LED & Switch"
@@ -190,12 +190,9 @@ final class ScreenTourUITests: QAAppTestCase {
         shoot("board-routed-back")
         press("Front")
 
-        if press("Board Actions") {
-            shoot("board-actions-menu")
-            if press("Check Board") {
-                shoot("board-check")
-                press(beginning: "Close ")
-            }
+        if press("Check Board") {
+            shoot("board-check")
+            press(beginning: "Close ")
         }
         if isPad {
             shootBoardEdits()
@@ -220,25 +217,25 @@ final class ScreenTourUITests: QAAppTestCase {
 
     /// The board actions that change the circuit, which only an iPad offers.
     private func shootBoardEdits() {
-        if press("Board Actions"), press("Arrange Parts") {
+        if press("Arrange Parts") {
             shoot("board-arrange-question")
             press("Arrange")
             shoot("board-arranged")
         }
-        if press("Board Actions"), press("Auto-Route") {
+        if press("Auto-Route") {
             shoot("board-auto-routing")
             _ = button("Close Board").waitForExistence(timeout: 20)
             shoot("board-auto-routed")
             press("Close Board")
         }
-        if press("Board Actions"), press("Update from Circuit") {
+        if press("Update from Circuit") {
             shoot("board-updated-from-circuit")
             press(beginning: "Close ")
         }
-        if press("Board Actions"), press("Fit Board to Parts") {
+        if press("Fit Board to Parts") {
             shoot("board-fitted")
         }
-        if press("Board Actions"), press("Check Board") {
+        if press("Check Board") {
             shoot("board-check-after-edits")
             press(beginning: "Close ")
         }
@@ -669,7 +666,7 @@ final class ScreenTourUITests: QAAppTestCase {
         }
         closePanel()
         press("PCB")
-        if press("Board Actions"), press("Check Board") {
+        if press("Check Board") {
             shoot("empty-board-check")
         }
     }
@@ -763,6 +760,80 @@ final class ScreenTourUITests: QAAppTestCase {
             return false
         }
         return pressScrolling(title, in: settingsScrollLine())
+    }
+
+    // MARK: - iPad windows and keyboards
+
+    /// The widths an iPad's Split View divider leaves: a third, half and two thirds.
+    func test21WindowWidths() throws {
+        begin(21)
+        try XCTSkipUnless(isPad, "only an iPad shares its screen")
+        for landscape in [false, true] {
+            rotate(toLandscape: landscape)
+            app.terminate()
+            launch()
+            let full = app.frame.width
+            for (name, share) in [("third", 1.0 / 3), ("half", 0.5), ("two-thirds", 2.0 / 3)] where Date() < testEnd {
+                // Each width gets its own time, so a slow one cannot starve the rest.
+                testEnd = min(Self.tourEnd ?? testEnd, Date().addingTimeInterval(Self.testSeconds))
+                namePrefix = "window-\(name)-"
+                shootWindow(width: max(320, (full * share).rounded()))
+            }
+        }
+    }
+
+    private func shootWindow(width: CGFloat) {
+        app.terminate()
+        guard openTemplate(Self.template, arguments: ["-studio.windowWidth", "\(Int(width))"]) else {
+            return
+        }
+        shootViews()
+        if press("Split View") {
+            shoot("split")
+            press("Split View")
+        }
+        if press("Simulate") {
+            press("Play")
+            shoot("simulation")
+            press("Scope")
+            press("Meter")
+            shoot("scope-and-meter")
+            press("Close Scope")
+            press("Close Multimeter")
+            press("Pause")
+        }
+        if openSettings() {
+            shoot("settings")
+            press("Close")
+        }
+        if press("Live Share") {
+            shoot("live-share")
+            press("Close")
+        }
+    }
+
+    func test22KeyboardAndInstruments() throws {
+        begin(22)
+        try XCTSkipUnless(isPad, "shortcuts are for an iPad with a keyboard")
+        guard openTemplate(Self.template) else {
+            return
+        }
+        for (key, name) in [("2", "schematic"), ("3", "pcb"), ("4", "3d"), ("1", "breadboard")] {
+            app.typeKey(key, modifierFlags: [.command, .control])
+            shoot("keyboard-\(name)")
+        }
+        app.typeKey("f", modifierFlags: .command)
+        shoot("keyboard-find-component")
+        app.typeKey("\n", modifierFlags: [])
+        if press("Simulate") {
+            app.typeKey(" ", modifierFlags: [])
+            shoot("keyboard-playing")
+            press("Scope")
+            press("Meter")
+            shoot("scope-and-meter")
+            rotate(toLandscape: true)
+            shoot("scope-and-meter")
+        }
     }
 
     // MARK: - Shared passes
@@ -1040,8 +1111,7 @@ final class ScreenTourUITests: QAAppTestCase {
             return nil
         }
         var bottom = mode.frame.minY
-        // The iPad's meter floats over the canvas instead of taking space from it.
-        for title in isPad ? ["Close Scope"] : ["Close Scope", "Close Multimeter"] where button(title).exists {
+        for title in ["Close Scope", "Close Multimeter"] where button(title).exists {
             bottom = min(bottom, button(title).frame.minY)
         }
         return CGPoint(
