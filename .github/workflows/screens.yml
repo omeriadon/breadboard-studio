@@ -3,15 +3,12 @@ name: Screen tour
 # Pictures of every screen, for review by eye. Kept apart from the normal checks so they stay quick.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - fix/screen-tour-findings
 
 permissions:
   contents: read
 
 concurrency:
-  group: screens-debug-${{ github.ref }}
+  group: screens-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -34,10 +31,10 @@ jobs:
         timeout-minutes: 30
         run: |
           status=0
-          swift test --skip-build --filter 'MacScreenTourTests/test(08|10)' > tour.log 2>&1 || status=$?
+          swift test --skip-build --filter MacScreenTour > tour.log 2>&1 || status=$?
           cat tour.log
           echo "swift test exit status: $status"
-          if ! grep -qE 'Executed [0-9]+ tests?' tour.log; then
+          if ! grep -q 'Test run with' tour.log; then
             # The run stopped part way: show what macOS recorded about it.
             sleep 30
             for report in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do
@@ -68,7 +65,6 @@ jobs:
           retention-days: 7
 
   ios:
-    if: false
     name: ${{ matrix.device }} screens
     runs-on: xcode-27
     timeout-minutes: 110
