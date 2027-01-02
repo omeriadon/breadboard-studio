@@ -355,7 +355,7 @@ struct InspectorView: View {
             ForEach(descriptor.properties) { property in
                 Divider().opacity(0.45)
                 PropertyRow(model: model, component: component, property: property)
-                    // A view-only window still works the knobs and switches.
+                    // A monitor still works the knobs and switches.
                     .disabled(!model.canEdit && !property.isInteractive)
             }
         }

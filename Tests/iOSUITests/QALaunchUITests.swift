@@ -2,13 +2,15 @@ import XCTest
 
 @MainActor
 final class QALaunchUITests: QAAppTestCase {
-    func testLaunchScreenOffersTheThreeWaysIn() {
+    func testLaunchScreenOffersTheThreeWaysIn() throws {
+        try XCTSkipUnless(hasLaunchScreen, "before iOS 18 the app opens on the file browser")
         require("New Circuit")
         require("Starter Templates")
         requireJoin()
     }
 
-    func testLaunchScreenWorksInLandscape() {
+    func testLaunchScreenWorksInLandscape() throws {
+        try XCTSkipUnless(hasLaunchScreen, "before iOS 18 the app opens on the file browser")
         XCUIDevice.shared.orientation = .landscapeLeft
         for title in ["New Circuit", "Starter Templates"] {
             XCTAssertTrue(require(title).isHittable, "\(title) is off screen in landscape")
@@ -30,17 +32,17 @@ final class QALaunchUITests: QAAppTestCase {
             return
         }
         tap("Cancel")
-        require("New Circuit")
+        requireLaunchScreen()
     }
 
     func testStarterTemplatesCanBeCancelled() {
-        tapOnLaunchScreen("Starter Templates", expecting: "Cancel")
+        openTemplatePicker()
         tap("Cancel")
-        require("New Circuit")
+        requireLaunchScreen()
     }
 
     func testAccessibilityAuditOfTheLaunchScreen() throws {
-        require("New Circuit")
+        requireLaunchScreen()
         try app.performAccessibilityAudit()
     }
 

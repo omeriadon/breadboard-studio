@@ -19,6 +19,8 @@ final class ScreenTourUITests: QAAppTestCase {
     /// When the whole tour and each test have to stop.
     private static var tourEnd: Date?
     private static let tourMinutes = 85.0
+    /// Set `SCREEN_KEEP_APPEARANCE=1` on someone's own phone, where light and dark are their setting.
+    private static let keepsAppearance = ProcessInfo.processInfo.environment["SCREEN_KEEP_APPEARANCE"] == "1"
     private static let testSeconds: TimeInterval = 270
 
     private static let template = "Breadboard LED & Switch"
@@ -58,7 +60,9 @@ final class ScreenTourUITests: QAAppTestCase {
             print("SCREEN_TOUR NOTE: the app was not running at the end of \(name)")
         }
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
+        if !Self.keepsAppearance {
+            XCUIDevice.shared.appearance = .light
+        }
     }
 
     /// A tap that misses is a missed screen, not a failed test. A crash is still a failure.
@@ -358,7 +362,6 @@ final class ScreenTourUITests: QAAppTestCase {
 
     func test08PartLibrary() throws {
         begin(8)
-        try XCTSkipUnless(isPad, "only a window that can edit has a part library")
         guard openTemplate(Self.template), showTab("Components") else {
             return
         }
@@ -414,7 +417,6 @@ final class ScreenTourUITests: QAAppTestCase {
 
     func test09EditingTools() throws {
         begin(9)
-        try XCTSkipUnless(isPad, "only a window that can edit has tools")
         guard openFile(named: "Tour Resistor", Self.resistorCircuit) else {
             return
         }
@@ -892,7 +894,7 @@ final class ScreenTourUITests: QAAppTestCase {
         app.launchArguments = [
             "-studio.renderStyle", "physical",
             // The simulator's appearance does not always reach the app, so dark is asked for here too.
-            "-studio.theme", appearance == .dark ? "dark" : "system",
+            "-studio.theme", appearance == .dark ? "dark" : Self.keepsAppearance ? "light" : "system",
             "-studio.themePreset", "xcode_blue",
         ] + arguments
         app.launch()
@@ -1011,7 +1013,7 @@ final class ScreenTourUITests: QAAppTestCase {
         guard button("Step").exists else {
             return
         }
-        press(isPad ? "Edit" : "View")
+        press("Edit")
     }
 
     /// Brings up one page of the side panels, opening the panel it belongs to if need be.
@@ -1301,6 +1303,9 @@ final class ScreenTourUITests: QAAppTestCase {
 
     private func use(_ new: Appearance) {
         appearance = new
+        guard !Self.keepsAppearance else {
+            return
+        }
         XCUIDevice.shared.appearance = new == .dark ? .dark : .light
         pause(0.7)
     }

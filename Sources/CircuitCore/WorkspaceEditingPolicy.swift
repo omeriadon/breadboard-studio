@@ -1,32 +1,35 @@
 import Foundation
 
-/// What a window is big enough to do.
+/// What a window lets someone do with the circuit.
 public enum WorkspaceMode: Sendable, Equatable {
     case fullEditor
+    /// Watching and simulating: only switches and knobs change the circuit.
     case viewOnly
 }
 
-/// Mirrors SwiftUI's `UserInterfaceSizeClass`, so the policy needs no UI framework.
-public enum WorkspaceSizeClass: Sendable, Equatable {
-    case compact
-    case regular
-}
-
-/// Chooses between editing and viewing from the window alone, never from the device model.
+/// Every window edits, whatever its size, unless the device is set up as a monitor. The sizes
+/// only decide where the controls go.
 public enum WorkspaceEditingPolicy {
-    public static let minimumEditorWidth: Double = 680
-    /// Keeps a wide but short window (a large iPhone on its side) out of the editor.
-    public static let minimumEditorHeight: Double = 480
-    /// From this width both editor sidebars fit beside the canvas.
+    /// Where a device keeps "Monitor Only". It is never synced: a phone can be a monitor while an
+    /// iPad edits.
+    public static let monitorOnlyKey = "studio.monitorOnly"
+
+    /// From this size a window has room for a sidebar beside the canvas.
+    public static let sidebarWidth: Double = 680
+    public static let sidebarHeight: Double = 480
+    /// From this width both sidebars fit beside the canvas.
     public static let dualSidebarWidth: Double = 1000
 
-    public static func mode(
-        horizontalSizeClass: WorkspaceSizeClass?,
-        width: Double,
-        height: Double? = nil
-    ) -> WorkspaceMode {
-        guard horizontalSizeClass == .regular, width >= minimumEditorWidth else { return .viewOnly }
-        if let height, height < minimumEditorHeight { return .viewOnly }
-        return .fullEditor
+    public static func mode(monitorOnly: Bool) -> WorkspaceMode {
+        monitorOnly ? .viewOnly : .fullEditor
     }
+
+    public static func fitsSidebar(width: Double, height: Double) -> Bool {
+        width >= sidebarWidth && height >= sidebarHeight
+    }
+
+    /// How far apart neighbouring holes must be on screen, in points, for a finger to pick one.
+    public static let fingerPitch: Double = 16
+    /// The spacing to zoom to when they are closer than that.
+    public static let comfortablePitch: Double = 30
 }

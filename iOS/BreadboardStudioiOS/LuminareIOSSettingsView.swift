@@ -34,6 +34,7 @@ struct LuminareIOSSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @AppStorage(JoinPreferences.allowsRequestsKey) private var allowsNearbyRequests = true
+    @AppStorage(WorkspaceEditingPolicy.monitorOnlyKey) private var monitorOnly = false
     @AppStorage(CloudSyncPreference.key) private var syncAnywhere = true
     @AppStorage(DeviceIdentity.customNameKey) private var deviceName = ""
     /// `nil` shows the list on a narrow screen.
@@ -217,6 +218,15 @@ struct LuminareIOSSettingsView: View {
             } else {
                 caption("No local overrides. Use the cloud button beside a setting to keep it on this device only.")
             }
+        }
+        SettingsCard("This Device", symbol: "display") {
+            Toggle(isOn: $monitorOnly) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Monitor Only")
+                    caption("Watch and simulate without changing the circuit. Switches and knobs still work.")
+                }
+            }
+            .accessibilityLabel("Monitor Only")
         }
         SettingsCard("Live Share", symbol: "dot.radiowaves.left.and.right") {
             Toggle("Live Share", isOn: $settings.liveLANSync)

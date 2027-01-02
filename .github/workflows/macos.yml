@@ -3,6 +3,7 @@ name: macOS
 # Nothing runs on its own. Each run names what to test, so a fix reruns only the tests it touches:
 #   gh workflow run macos.yml -r <branch> -f ui_tests="QAEditorUITests/testSimulateThenEdit" -f devices=iPad
 #   gh workflow run macos.yml -r <branch> -f mac_filter=SyncStorage
+#   gh workflow run macos.yml -r <branch> -f ui_tests=QAEditorUITests -f devices=iPhone -f ios_version=17.5
 # "full" runs everything, for a final check before a merge.
 on:
   workflow_dispatch:
@@ -16,6 +17,10 @@ on:
         type: choice
         options: [both, iPhone, iPad]
         default: both
+      ios_version:
+        description: "iOS version for the UI tests, such as 17.5 (empty for the newest installed)"
+        type: string
+        default: ""
       mac_filter:
         description: "Mac tests to run, as a swift test --filter pattern"
         type: string
@@ -29,7 +34,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: macos-${{ github.ref }}
+  # An older iOS runs beside the usual tests instead of cancelling them.
+  group: macos-${{ github.ref }}-${{ inputs.ios_version }}
   cancel-in-progress: true
 
 # GitHub runs at most five macOS jobs at once, so the release bundle runs after the tests.
@@ -192,7 +198,28 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       DEVICE_FAMILY: ${{ matrix.device }}
     steps:
+      - name: Install the chosen iOS version
+        if: ${{ inputs.ios_version != '' }}
+        env:
+          IOS_VERSION: ${{ inputs.ios_version }}
+        run: |
+          xcrun simctl list runtimes
+          if ! xcrun simctl list runtimes --json | jq -e --arg v "$IOS_VERSION" \
+            'any(.runtimes[]; .platform == "iOS" and .isAvailable and (.version | startswith($v)))' > /dev/null; then
+            xcodebuild -downloadPlatform iOS -buildVersion "$IOS_VERSION"
+          fi
+          runtime=$(xcrun simctl list runtimes --json | jq -r --arg v "$IOS_VERSION" \
+            '[.runtimes[] | select(.platform == "iOS" and .isAvailable and (.version | startswith($v)))][0].identifier // empty')
+          if [ -z "$runtime" ]; then
+            echo "iOS $IOS_VERSION could not be installed"
+            exit 1
+          fi
+          if [ "$DEVICE_FAMILY" = "iPad" ]; then type=iPad-Pro-11-inch-M4-8GB; else type=iPhone-15; fi
+          udid=$(xcrun simctl create "$DEVICE_FAMILY $IOS_VERSION" "com.apple.CoreSimulator.SimDeviceType.$type" "$runtime")
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+
       - name: Pick a simulator
+        if: ${{ inputs.ios_version == '' }}
         run: |
           xcrun simctl list runtimes
           udid=$(xcrun simctl list devices available --json | jq -r --arg family "$DEVICE_FAMILY" '

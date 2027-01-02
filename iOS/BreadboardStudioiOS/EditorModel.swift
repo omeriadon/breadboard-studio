@@ -66,7 +66,11 @@ final class EditorModel: ObservableObject {
     @Published private(set) var document: CircuitDocument
     @Published var selection = CanvasSelection()
     @Published var tool: CanvasTool = .select {
-        didSet { if oldValue != tool { previousTool = oldValue } }
+        didSet {
+            guard oldValue != tool else { return }
+            previousTool = oldValue
+            isWiring = false
+        }
     }
     @Published var placement: Placement?
     /// A short warning shown over the canvas.
@@ -75,8 +79,8 @@ final class EditorModel: ObservableObject {
     @Published var wantsComponentSearch = false
     private var feltMoveDelta = GridPoint.zero
     private var feltAlignments: Set<PartAlignment.Line> = []
-    /// Set from the window size. A view-only window never changes the circuit except through
-    /// its switches and knobs.
+    /// Off on a device set up as a monitor, which never changes the circuit except through its
+    /// switches and knobs.
     @Published var canEdit = false {
         didSet {
             guard oldValue != canEdit, !canEdit else { return }
@@ -111,6 +115,11 @@ final class EditorModel: ObservableObject {
     private(set) var previousTool: CanvasTool = .select
     /// Dragging a finger across empty canvas selects instead of moving the view.
     @Published var dragSelects = false
+    /// On a small screen a drag that starts on a part moves the view unless the part was tapped
+    /// first, because there is little empty canvas to pan from.
+    var movesOnlySelected = false
+    /// A tap gave a wire its first end, and the next one ends it. Clearing this drops the wire.
+    @Published var isWiring = false
     private(set) var animationPhase: Double = 0
     /// Fires whenever the canvases need drawing again.
     let redraw = PassthroughSubject<Void, Never>()
@@ -831,6 +840,34 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    func selectAll() {
+        guard canEdit else { return }
+        selection = CanvasSelection(
+            componentIDs: Set(document.components.map(\.id)),
+            breadboardIDs: Set(document.breadboards.map(\.id)),
+            wireIDs: Set(document.wires.map(\.id)),
+            labelIDs: Set(document.labels.map(\.id)),
+            netLabelIDs: Set(document.netLabels.map(\.id))
+        )
+    }
+
+    /// What can be copied: everything but loose wires, which mean nothing away from their ends.
+    var canDuplicate: Bool {
+        !selection.componentIDs.isEmpty || !selection.breadboardIDs.isEmpty
+            || !selection.labelIDs.isEmpty || !selection.netLabelIDs.isEmpty
+    }
+
+    /// Copies the selection, with the wires between its parts, and selects the copy.
+    func duplicateSelection() {
+        guard canEdit, canDuplicate else { return }
+        haptic(.place)
+        var copied = CanvasSelection()
+        edit(in: editingMode) { 
+            copied = $0.insert(CircuitFragment(of: selection, in: $0), offset: GridPoint(x: 3, y: 3))
+         }
+        selection = copied
+    }
+
     func deleteSelection() {
         guard !selection.isEmpty else { return }
         haptic(.delete)
@@ -880,6 +917,7 @@ final class EditorModel: ObservableObject {
         if splitView == .pcb { splitView = nil }
         placement = nil
         isSimulating = true
+        isWiring = false
         isPaused = true
         resetEngine()
         refreshReadings()

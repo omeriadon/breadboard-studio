@@ -13,15 +13,6 @@ public enum DrawerTab: String, CaseIterable, Identifiable {
     public var id: String { rawValue }
 }
 
-private struct ClipboardPayload {
-    var components: [ComponentInstance]
-    var breadboards: [BreadboardInstance]
-    var wires: [Wire]
-    var labels: [CanvasLabel]
-    var netLabels: [NetLabel]
-    var wireBuses: [WireBus]
-}
-
 /// Live solver output, kept apart from `StudioViewModel` so the 30 Hz ticks
 /// only re-render views that show readings (and never the menu bar).
 @MainActor
@@ -188,7 +179,7 @@ public final class StudioViewModel: ObservableObject {
     /// Parts saved for reuse across documents.
     var savedParts = SavedPartsStore.shared
     /// Shared by every tab, so parts can be copied from one document into another.
-    private static var clipboard: ClipboardPayload?
+    private static var clipboard: CircuitFragment?
     weak var responderBeforePalette: NSResponder?
     private static var pasteCount: Int = 0
     /// Set by the window so files chosen with Open land in their own tab.
@@ -1254,13 +1245,13 @@ public final class StudioViewModel: ObservableObject {
 
     public func duplicateSelected() {
         guard hasCopyableSelection else { return }
-        let payload = buildPayloadFromSelection()
+        let payload = CircuitFragment(of: selection, in: document)
         insertPayload(payload, offset: GridPoint(x: 3, y: 3), toastPrefix: "Duplicated")
     }
 
     public func copySelected() {
         guard hasCopyableSelection else { return }
-        Self.clipboard = buildPayloadFromSelection()
+        Self.clipboard = CircuitFragment(of: selection, in: document)
         Self.pasteCount = 0
         let count = (Self.clipboard?.components.count ?? 0) + (Self.clipboard?.breadboards.count ?? 0)
             + (Self.clipboard?.labels.count ?? 0) + (Self.clipboard?.netLabels.count ?? 0)
@@ -1362,109 +1353,12 @@ public final class StudioViewModel: ObservableObject {
         showToast("Reverted to the version opened")
     }
 
-    private func buildPayloadFromSelection() -> ClipboardPayload {
-        let comps = document.components.filter { selection.componentIDs.contains($0.id) }
-        let boards = document.breadboards.filter { selection.breadboardIDs.contains($0.id) }
-        let compIDs = Set(comps.map(\.id))
-        let boardIDs = Set(boards.map(\.id))
-        let internalWires = document.wires.filter { wire in
-            endpointIsContained(wire.start, compIDs: compIDs, boardIDs: boardIDs)
-            && endpointIsContained(wire.end, compIDs: compIDs, boardIDs: boardIDs)
-        }
-        let labels = document.labels.filter { selection.labelIDs.contains($0.id) }
-        let netLabels = document.netLabels.filter { selection.netLabelIDs.contains($0.id) }
-        return ClipboardPayload(
-            components: comps, breadboards: boards, wires: internalWires, labels: labels, netLabels: netLabels,
-            wireBuses: document.wireBuses.filter { bus in
-                Set(bus.wireIDs).isSubset(of: internalWires.map(\.id))
-            }
-        )
-    }
-
-    private func insertPayload(_ payload: ClipboardPayload, offset: GridPoint, toastPrefix: String) {
+    private func insertPayload(_ payload: CircuitFragment, offset: GridPoint, toastPrefix: String) {
         var updated = document
-        var compMap: [UUID: UUID] = [:]
-        var boardMap: [UUID: UUID] = [:]
-        var newCompIDs: Set<UUID> = []
-        var newBoardIDs: Set<UUID> = []
-        var newWireIDs: Set<UUID> = []
-
-        for bb in payload.breadboards {
-            let newID = UUID()
-            boardMap[bb.id] = newID
-            let label = updated.nextBreadboardLabel()
-            var board = bb
-            board.id = newID
-            board.label = label
-            board.position = bb.position + offset
-            updated.breadboards.append(board)
-            newBoardIDs.insert(newID)
-        }
-
-        for comp in payload.components {
-            let newID = UUID()
-            compMap[comp.id] = newID
-            let prefix = updated.descriptor(for: comp.typeID)?.shortPrefix ?? "U"
-            let label = updated.nextLabel(forPrefix: prefix)
-            var copy = comp
-            copy.id = newID
-            copy.label = label
-            copy.position = comp.position + offset
-            copy.schematicPosition = comp.schematicPosition.map { $0 + offset }
-            updated.components.append(copy)
-            newCompIDs.insert(newID)
-        }
-
-        var wireMap: [UUID: UUID] = [:]
-        for wire in payload.wires {
-            let newID = UUID()
-            wireMap[wire.id] = newID
-            let mappedStart = remapEndpoint(wire.start, compMap: compMap, boardMap: boardMap, offset: offset)
-            let mappedEnd = remapEndpoint(wire.end, compMap: compMap, boardMap: boardMap, offset: offset)
-            updated.wires.append(Wire(
-                id: newID,
-                start: mappedStart,
-                end: mappedEnd,
-                color: wire.color,
-                routingStyle: wire.routingStyle,
-                waypoints: wire.waypoints.map { $0 + offset },
-                label: wire.label
-            ))
-            newWireIDs.insert(newID)
-        }
-
-        for bus in payload.wireBuses {
-            var copy = bus
-            copy.id = UUID()
-            copy.wireIDs = bus.wireIDs.compactMap { wireMap[$0] }
-            updated.wireBuses.append(copy)
-        }
-        updated.pruneWireBuses()
-
-        var newLabelIDs: Set<UUID> = []
-        for label in payload.labels {
-            var copy = label
-            copy.id = UUID()
-            copy.position = label.position + offset
-            updated.labels.append(copy)
-            newLabelIDs.insert(copy.id)
-        }
-
-        var newNetLabelIDs: Set<UUID> = []
-        for label in payload.netLabels {
-            var copy = label
-            copy.id = UUID()
-            copy.position = label.position + offset
-            updated.netLabels.append(copy)
-            newNetLabelIDs.insert(copy.id)
-        }
-
+        let inserted = updated.insert(payload, offset: offset)
         applyDocumentChange(updated, recordUndo: true)
-        selection = CanvasSelection(
-            componentIDs: newCompIDs, breadboardIDs: newBoardIDs, wireIDs: newWireIDs, labelIDs: newLabelIDs,
-            netLabelIDs: newNetLabelIDs
-        )
-        let total = newCompIDs.count + newBoardIDs.count + newLabelIDs.count + newNetLabelIDs.count
+        selection = inserted
+        let total = inserted.totalCount - inserted.wireIDs.count
         showToast("\(toastPrefix) \(total) item\(total == 1 ? "" : "s")")
     }
 
@@ -1473,17 +1367,6 @@ public final class StudioViewModel: ObservableObject {
         case .componentPin(let cid, _): return compIDs.contains(cid)
         case .breadboardHole(let bid, _): return boardIDs.contains(bid)
         case .gridJunction: return false
-        }
-    }
-
-    private func remapEndpoint(_ endpoint: PinEndpoint, compMap: [UUID: UUID], boardMap: [UUID: UUID], offset: GridPoint) -> PinEndpoint {
-        switch endpoint {
-        case .componentPin(let cid, let pid):
-            return .componentPin(componentID: compMap[cid] ?? cid, pinID: pid)
-        case .breadboardHole(let bid, let hid):
-            return .breadboardHole(breadboardID: boardMap[bid] ?? bid, holeID: hid)
-        case .gridJunction(let pt):
-            return .gridJunction(pt + offset)
         }
     }
 

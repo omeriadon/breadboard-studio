@@ -13,7 +13,37 @@ class QAAppTestCase: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
+        app.launchArguments = launchArguments
         app.launch()
+    }
+
+    /// Settings a test starts with, which last only as long as the app runs.
+    var launchArguments: [String] { ["-studio.monitorOnly", "NO"] }
+
+    /// Before iOS 18 the app opens on the file browser, with one button for every new circuit.
+    var hasLaunchScreen: Bool {
+        if #available(iOS 18.0, *) { true } else { false }
+    }
+
+    /// Whether the app is showing the circuits to choose from.
+    func requireLaunchScreen() {
+        if hasLaunchScreen {
+            require("New Circuit")
+        } else {
+            XCTAssertTrue(legacyCreateButton.waitForExistence(timeout: 30), "the file browser never appeared")
+        }
+    }
+
+    private var legacyCreateButton: XCUIElement {
+        let names = NSPredicate(format: "label IN {'Create Document', 'New Document', 'Add'} OR identifier == 'Create Document'")
+        return app.descendants(matching: .any).matching(names).firstMatch
+    }
+
+    private func createFromBrowser(_ choice: String, expecting next: String) {
+        requireLaunchScreen()
+        legacyCreateButton.tap()
+        tap(choice)
+        require(next, timeout: 60)
     }
 
     func button(_ title: String) -> XCUIElement {
@@ -33,7 +63,29 @@ class QAAppTestCase: XCTestCase {
     }
 
     func tap(_ title: String) {
-        require(title).tap()
+        let element = requireOnScreen(title)
+        waitForClearScreen()
+        element.tap()
+    }
+
+    /// A notification banner covers the top of the screen, and a tap on it opens someone's messages.
+    func waitForClearScreen() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let banner = springboard.otherElements["NotificationShortLookView"].firstMatch
+        if banner.exists { _ = banner.waitForNonExistence(timeout: 15) }
+        XCTAssertFalse(banner.exists, "a notification is in the way")
+        XCTAssertEqual(app.state, .runningForeground, "another app is in front")
+    }
+
+    /// The button a finger can reach: the invisible ones behind keyboard shortcuts answer to the
+    /// same names.
+    @discardableResult
+    func requireOnScreen(_ title: String, timeout: TimeInterval = 30) -> XCUIElement {
+        let first = require(title, timeout: timeout)
+        if first.isHittable { return first }
+        let matches = app.buttons.matching(identifier: title).allElementsBoundByIndex
+            + app.buttons.matching(NSPredicate(format: "label == %@", title)).allElementsBoundByIndex
+        return matches.first { $0.isHittable } ?? first
     }
 
     /// The launch button for joining someone else's circuit, under its current or renamed title.
@@ -88,11 +140,20 @@ class QAAppTestCase: XCTestCase {
     }
 
     func openNewCircuit() {
+        guard hasLaunchScreen else { return createFromBrowser("Blank Circuit", expecting: "Zoom to Fit") }
         tapOnLaunchScreen("New Circuit", expecting: "Zoom to Fit")
     }
 
+    func openTemplatePicker() {
+        if hasLaunchScreen {
+            tapOnLaunchScreen("Starter Templates", expecting: "Cancel")
+        } else {
+            createFromBrowser("Starter Templates", expecting: "Cancel")
+        }
+    }
+
     func openTemplate() {
-        tapOnLaunchScreen("Starter Templates", expecting: "Cancel")
+        openTemplatePicker()
         // Matched by name, because the category chips are also buttons in a scroll view.
         let template = NSPredicate(format: "label BEGINSWITH %@", "Breadboard LED & Switch")
         let cell = app.buttons.matching(template).firstMatch

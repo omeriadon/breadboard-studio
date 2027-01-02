@@ -7,25 +7,15 @@ final class QAEditorUITests: QAAppTestCase {
 
     func testNewCircuitShowsTheControlsForThisDevice() {
         openNewCircuit()
-        for title in [panelsTitle, "Settings", "Simulate"] {
-            require(title)
+        for title in [panelsTitle, "Settings", "Simulate", "Undo", "Redo", "Select", "Wire"] {
+            XCTAssertTrue(requireOnScreen(title).isHittable, "\(title) is covered or off screen")
         }
         tap("Simulate")
         require("Step")
         require("Reset")
-        // The invisible keyboard shortcut buttons also answer to these names, so only tappable ones count.
-        XCTAssertEqual(offersOnScreen("Undo"), isPad, "editing controls belong to the iPad editor only")
-        XCTAssertEqual(offersOnScreen("Redo"), isPad)
     }
 
-    private func offersOnScreen(_ title: String) -> Bool {
-        app.buttons.matching(identifier: title).allElementsBoundByIndex.contains { element in
-            element.isHittable
-        }
-    }
-
-    func testEditorDoesNotStartSimulatingByItself() throws {
-        try XCTSkipUnless(isPad, "the iPhone viewer opens running by design")
+    func testEditorDoesNotStartSimulatingByItself() {
         openNewCircuit()
         require("Simulate")
         XCTAssertFalse(button("Pause").exists, "the simulation started on its own")
@@ -33,8 +23,7 @@ final class QAEditorUITests: QAAppTestCase {
     }
 
     /// The Stop button became the Edit half of the Edit and Simulate switch.
-    func testSimulateThenEdit() throws {
-        try XCTSkipUnless(isPad, "the iPhone viewer has no Edit mode")
+    func testSimulateThenEdit() {
         openNewCircuit()
         tap("Simulate")
         tap("Play")
@@ -56,11 +45,10 @@ final class QAEditorUITests: QAAppTestCase {
         tap("Zoom to Fit")
     }
 
-    func testNothingIsUndoableInAFreshCircuit() throws {
-        try XCTSkipUnless(isPad)
+    func testNothingIsUndoableInAFreshCircuit() {
         openNewCircuit()
         for title in ["Undo", "Redo"] {
-            let first = require(title)
+            let first = requireOnScreen(title)
             // Every button answering to the name, so a failure says which one was enabled.
             let states = app.buttons.matching(identifier: title).allElementsBoundByIndex.map {
                 "\($0.frame) enabled=\($0.isEnabled) hittable=\($0.isHittable)"
@@ -69,8 +57,7 @@ final class QAEditorUITests: QAAppTestCase {
         }
     }
 
-    func testSimulationSpeedPresetsAndDrag() throws {
-        try XCTSkipUnless(isPad, "the transport is driven from the iPad editor here")
+    func testSimulationSpeedPresetsAndDrag() {
         openNewCircuit()
         tap("Simulate")
         let speed = require("Simulation Speed")
@@ -114,7 +101,7 @@ final class QAEditorUITests: QAAppTestCase {
         openNewCircuit()
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
-            for title in ["Zoom to Fit", panelsTitle, "Settings"] {
+            for title in ["Zoom to Fit", panelsTitle, "Settings", "Live Share"] {
                 XCTAssertTrue(require(title).isHittable, "\(title) is covered or off screen")
             }
         }
@@ -152,13 +139,16 @@ final class QAEditorUITests: QAAppTestCase {
     private func assertControlsVisible(inWindowOfWidth width: CGFloat) throws {
         try XCTSkipUnless(isPad, "only an iPad shares its screen")
         app.terminate()
-        app.launchArguments = ["-studio.windowWidth", "\(Int(width))"]
+        app.launchArguments = launchArguments + ["-studio.windowWidth", "\(Int(width))"]
         app.launch()
         openNewCircuit()
         let window = app.windows.firstMatch.frame
         XCTAssertEqual(window.width, width, accuracy: 1, "the window was not narrowed")
         for title in ["Breadboard", "Schematic", "PCB", "3D", "Split View", "Simulate",
                       "Zoom to Fit", "Panels", "Live Share", "Settings"] {
+            assertOnScreen(title, in: window)
+        }
+        for title in ["Add Part", "Select", "Wire", "Pan", "Probe", "Select All", "Undo", "Redo"] {
             assertOnScreen(title, in: window)
         }
         tap("Simulate")
@@ -222,6 +212,6 @@ final class QAEditorUITests: QAAppTestCase {
         let back = button("Circuits").exists ? button("Circuits") : button("BackButton")
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
-        require("New Circuit")
+        requireLaunchScreen()
     }
 }
