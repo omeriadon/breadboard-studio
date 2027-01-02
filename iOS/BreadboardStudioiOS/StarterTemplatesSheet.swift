@@ -8,7 +8,6 @@ struct StarterTemplatesSheet: View {
 
     @State private var searchText = ""
     @State private var selectedCategory: String?
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var categories: [String] {
         var seen: Set<String> = []
@@ -72,7 +71,8 @@ struct StarterTemplatesSheet: View {
     @ViewBuilder
     private var categoryBar: some View {
         Group {
-            if sizeClass == .regular {
+            // A form sheet calls itself compact on an iPad too, so the device decides.
+            if UIDevice.current.userInterfaceIdiom == .pad {
                 WrappingRow(spacing: 8) { categoryChips }
                     .padding(.horizontal, 16)
                     .frame(maxWidth: .infinity, alignment: .leading)
