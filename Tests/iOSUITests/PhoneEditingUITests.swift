@@ -81,13 +81,13 @@ final class PhoneEditingUITests: QAAppTestCase {
         shoot("board-wired")
         tap("Undo")
         XCTAssertFalse(requireOnScreen("Undo").isEnabled, "more than one wire was added")
-        // And by dragging, past the magnifier.
-        let dragged = places.contains { (place: CGPoint) -> Bool in
-            point(place.x, place.y).press(forDuration: 0.1, thenDragTo: point(place.x + 70, place.y + 40))
-            return requireOnScreen("Undo").isEnabled
-        }
-        XCTAssertTrue(dragged, "no drag added a wire")
+        // And by dragging, past the magnifier, from the hole that was just wired.
+        point(start.x, start.y).press(forDuration: 0.1, thenDragTo: point(start.x + 70, start.y))
+        XCTAssertTrue(requireOnScreen("Undo").isEnabled, "the drag added no wire")
         shoot("board-wired-by-dragging")
+        if #unavailable(iOS 18.0) {
+            XCTAssertTrue(requireOnScreen("Circuits").isHittable, "the way back went missing after an edit")
+        }
     }
 
     func testEditingControlsFitOnTheSide() {

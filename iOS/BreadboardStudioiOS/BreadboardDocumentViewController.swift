@@ -37,6 +37,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     /// Popovers hang from these.
     private weak var syncItem: UIBarButtonItem?
     private weak var settingsItem: UIBarButtonItem?
+    /// The way back to the circuits before iOS 18.
+    private weak var circuitsItem: UIBarButtonItem?
     private var settingsObserver: AnyCancellable?
     private var hasPresentedLegacyBrowser = false
     private var hasConfiguredLaunchOptions = false
@@ -143,6 +145,21 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private func presentBrowser(animated: Bool) {
         browser.modalPresentationStyle = .fullScreen
         present(browser, animated: animated)
+    }
+
+    private func dismissBrowser() {
+        guard presentedViewController === browser, !browser.isBeingDismissed else { return }
+        // UIKit ignores a dismissal while the browser is still on its way in.
+        if browser.isBeingPresented, let coordinator = browser.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, document != nil else { return }
+                    dismissBrowser()
+                }
+            }
+        } else {
+            browser.dismiss(animated: true)
+        }
     }
 
     /// A file that would not open leaves nothing on screen before iOS 18.
@@ -287,6 +304,11 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     override func navigationItemDidUpdate() {
         super.navigationItemDidUpdate()
         refreshDocumentNavigationItem()
+        // Before iOS 18 each update puts a "Documents" button in place of the app's own.
+        if #unavailable(iOS 18.0), editorModel != nil,
+           circuitsItem == nil || navigationItem.leftBarButtonItems?.first !== circuitsItem {
+            refreshWorkspaceToolbar()
+        }
     }
 
     private func refreshDocumentNavigationItem() {
@@ -312,6 +334,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             return [UIDragItem(itemProvider: provider)]
         }
         navigationItem.documentProperties = properties
+        if #unavailable(iOS 18.0) {
+            navigationItem.title = metadata.title
+        }
     }
 
     private func teardownActiveWorkspace() {
@@ -433,7 +458,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         }
         // From iOS 18 the system puts its own way back to the circuits here.
         if #unavailable(iOS 18.0) {
-            leading.insert(item("Circuits", "chevron.backward") { [weak self] in self?.returnToBrowser() }, at: 0)
+            let circuits = item("Circuits", "chevron.backward") { [weak self] in self?.returnToBrowser() }
+            circuitsItem = circuits
+            leading.insert(circuits, at: 0)
         }
         navigationItem.leftBarButtonItems = leading.isEmpty ? nil : leading
         navigationItem.rightBarButtonItems = trailing
@@ -507,12 +534,12 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             // `open()` finishes and hands the opened document to `self.document`.
             nonisolated(unsafe) let doc = BreadboardUIDocument(fileURL: url)
             let success = await doc.open()
-            self?.isOpeningExternalFile = false
             guard let self, self.openGeneration == generation else {
                 if success { _ = await doc.close() }
                 newScope?.stopAccessingSecurityScopedResource()
                 return
             }
+            self.isOpeningExternalFile = false
             guard success else {
                 newScope?.stopAccessingSecurityScopedResource()
                 self.pendingJoin?.stop()
@@ -523,9 +550,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
                     : "“\(url.lastPathComponent)” couldn’t be opened.")
                 return
             }
-            if self.presentedViewController === self.browser, !self.browser.isBeingDismissed {
-                self.browser.dismiss(animated: true)
-            }
+            self.dismissBrowser()
             let previous = self.document
             let previousScope = self.scopedURL
             self.scopedURL = newScope
