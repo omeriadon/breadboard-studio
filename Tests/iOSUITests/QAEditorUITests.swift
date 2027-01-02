@@ -164,7 +164,10 @@ final class QAEditorUITests: QAAppTestCase {
         require(title)
         let matches = app.buttons.matching(identifier: title).allElementsBoundByIndex
         guard let element = matches.first(where: { $0.isHittable }) else {
-            return XCTFail("\(title) is hidden or covered")
+            // The log is all there is to read on a hosted runner.
+            print(app.debugDescription)
+            let frames = matches.map { "\($0.frame) enabled=\($0.isEnabled)" }
+            return XCTFail("\(title) is hidden or covered in the window \(window): \(frames)")
         }
         let frame = element.frame
         XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(frame), "\(title) at \(frame) leaves the window \(window)")
