@@ -5,6 +5,11 @@ import Foundation
 public struct FollowingWireEnd: Hashable, Sendable {
     public let wireID: UUID
     public let isStart: Bool
+
+    public init(wireID: UUID, isStart: Bool) {
+        self.wireID = wireID
+        self.isStart = isStart
+    }
 }
 
 extension CircuitDocument {
