@@ -288,12 +288,35 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         // probing, a pin or hole within reach wins over the body.
         let needsEndpoint = (model.canEdit && model.tool == .wire)
             || (model.showsMeter && model.multimeter.placementMode != .none)
-        if needsEndpoint, let near = test(reach, endpointsOnly), near.endpoint != nil { return near }
+        if needsEndpoint {
+            let bare = endpointsOnly
+            if let near = test(reach, bare), near.endpoint != nil { return near }
+            if let hole = nearestHole(to: point, within: reach / zoom, in: bare) { return hole }
+        }
         let exact = test(5)
         if let exact, !exact.isBoard { return exact }
         let near = test(reach)
         if let near, !near.isBoard { return near }
         return exact ?? near
+    }
+
+    /// A finger that lands in the gap of a board, or just off its edge, means the closest hole.
+    private func nearestHole(to point: CGPoint, within reach: CGFloat, in document: CircuitDocument) -> CircuitHit? {
+        let grid = GridPoint.fromCanvasPoint(point)
+        var nearest: (hit: CircuitHit, distance: CGFloat)?
+        for board in document.breadboards.reversed() {
+            for dx in -1...1 {
+                for dy in -1...1 {
+                    guard let hole = board.hole(atWorldPoint: GridPoint(x: grid.x + dx, y: grid.y + dy)) else { continue }
+                    let centre = board.worldPosition(for: hole).toCanvasPoint()
+                    let distance = hypot(centre.x - point.x, centre.y - point.y)
+                    if distance <= reach, distance < nearest?.distance ?? .infinity {
+                        nearest = (.hole(breadboardID: board.id, holeID: hole.id), distance)
+                    }
+                }
+            }
+        }
+        return nearest?.hit
     }
 
     private var isTooSmallForFinger: Bool {

@@ -42,6 +42,7 @@ final class QALaunchUITests: QAAppTestCase {
     }
 
     func testAccessibilityAuditOfTheLaunchScreen() throws {
+        try XCTSkipUnless(hasLaunchScreen, "before iOS 18 this is the system's file browser")
         requireLaunchScreen()
         try app.performAccessibilityAudit()
     }

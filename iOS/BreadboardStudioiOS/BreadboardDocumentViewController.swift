@@ -46,6 +46,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     private var openGeneration = 0
     /// A file handed over from outside, waiting for the screen to be up.
     private var pendingExternalFile: (url: URL, inPlace: Bool)?
+    private var isOpeningExternalFile = false
     private var hasAppeared = false
     /// Security-scoped access to the open file, when it lives outside the app's folders.
     private var scopedURL: URL?
@@ -115,7 +116,8 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         hasAppeared = true
         // After the launch screen has finished appearing, or it can cover the document again.
         Task { @MainActor [weak self] in self?.openPendingExternalFile() }
-        if #unavailable(iOS 18.0), document == nil, !hasPresentedLegacyBrowser, presentedViewController == nil {
+        if #unavailable(iOS 18.0), document == nil, !isOpeningExternalFile,
+           !hasPresentedLegacyBrowser, presentedViewController == nil {
             hasPresentedLegacyBrowser = true
             presentBrowser(animated: false)
         }
@@ -126,8 +128,11 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     override func present(_ controller: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
         if #unavailable(iOS 18.0), controller !== browser,
            controller is UIDocumentPickerViewController || controller is UIDocumentBrowserViewController {
-            hasPresentedLegacyBrowser = true
-            returnToBrowser(animated: document != nil)
+            // With a circuit open or on its way, the browser would only cover it.
+            if document == nil, !isOpeningExternalFile {
+                hasPresentedLegacyBrowser = true
+                presentBrowser(animated: false)
+            }
             completion?()
             return
         }
@@ -140,7 +145,14 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         present(browser, animated: animated)
     }
 
-    private func returnToBrowser(animated: Bool = true) {
+    /// A file that would not open leaves nothing on screen before iOS 18.
+    private func presentBrowserIfEmpty() {
+        guard #unavailable(iOS 18.0), document == nil, presentedViewController == nil else { return }
+        hasPresentedLegacyBrowser = true
+        presentBrowser(animated: false)
+    }
+
+    private func returnToBrowser() {
         let closing = document
         let scope = scopedURL
         scopedURL = nil
@@ -151,9 +163,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             scope?.stopAccessingSecurityScopedResource()
         }
         if presentedViewController != nil {
-            dismiss(animated: false) { [weak self] in self?.presentBrowser(animated: animated) }
+            dismiss(animated: false) { [weak self] in self?.presentBrowser(animated: true) }
         } else {
-            presentBrowser(animated: animated)
+            presentBrowser(animated: true)
         }
     }
 
@@ -495,6 +507,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             // `open()` finishes and hands the opened document to `self.document`.
             nonisolated(unsafe) let doc = BreadboardUIDocument(fileURL: url)
             let success = await doc.open()
+            self?.isOpeningExternalFile = false
             guard let self, self.openGeneration == generation else {
                 if success { _ = await doc.close() }
                 newScope?.stopAccessingSecurityScopedResource()
@@ -504,6 +517,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
                 newScope?.stopAccessingSecurityScopedResource()
                 self.pendingJoin?.stop()
                 self.pendingJoin = nil
+                self.presentBrowserIfEmpty()
                 self.showError(doc.isFromNewerVersion
                     ? CircuitDocumentError.newerVersion.localizedDescription
                     : "“\(url.lastPathComponent)” couldn’t be opened.")
@@ -535,6 +549,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
     /// At a cold launch they arrive before the screen is up, so they wait for it.
     func openExternalDocument(at url: URL, inPlace: Bool) {
         pendingExternalFile = (url, inPlace)
+        isOpeningExternalFile = true
         openPendingExternalFile()
     }
 
@@ -550,11 +565,14 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             if let document, !document.documentState.contains(.closed),
                document.fileURL.resolvingSymlinksInPath() == target.resolvingSymlinksInPath() {
                 if keepsScope { file.url.stopAccessingSecurityScopedResource() }
+                isOpeningExternalFile = false
                 return
             }
             openDocument(at: target, scopedURL: keepsScope ? file.url : nil)
         } catch {
             if isScoped { file.url.stopAccessingSecurityScopedResource() }
+            isOpeningExternalFile = false
+            presentBrowserIfEmpty()
             showError(error.localizedDescription)
         }
     }
