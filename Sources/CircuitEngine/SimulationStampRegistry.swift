@@ -123,6 +123,15 @@ public struct StampContext {
         add(.current(a: nil, b: node, amps: g * volts * sourceScale), nil, pin)
     }
 
+    /// A fixed current driven into `pin` out of the `rail` pin, as a current-limited output does.
+    mutating func currentStage(_ pin: String, rail: String, amps: Double) {
+        guard let out = nodes[pin] else {
+            return
+        }
+        let supplyPin = isConnected(rail) ? rail : nil
+        add(.current(a: supplyPin.flatMap { nodes[$0] ?? nil }, b: out, amps: amps * sourceScale), supplyPin, pin)
+    }
+
     /// An output stage that draws its current from the `rail` pin, so the supply sees the load.
     ///
     /// The current from `rail` into `pin` is `g * (volts + Σ gain * (v(plus) - v(minus)) - v(pin))`.

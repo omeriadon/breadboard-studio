@@ -97,11 +97,30 @@ struct Junction {
         return (saturation * (e.value - 1), g / (1 + onResistance * g))
     }
 
-    /// The reverse breakdown current flowing at a reverse voltage of `reverse` volts.
-    private func breakdownBranch(_ reverse: Double, at voltage: Double) -> (i: Double, g: Double) {
+    /// The breakdown current flowing with `reverse` volts across the part, whose own breakdown is `voltage`.
+    ///
+    /// The series resistance carries it too, as it does in SPICE.
+    func breakdownBranch(_ reverse: Double, at voltage: Double) -> (i: Double, g: Double) {
         let scale = 2 * SemiconductorPhysics.thermalVoltage
-        let e = SemiconductorPhysics.exponential((reverse - voltage) / scale)
-        return (Self.breakdownCurrent * e.value, Self.breakdownCurrent * e.slope / scale)
+        var vd = reverse
+        if onResistance > 0, reverse > voltage {
+            // Solve vd + Rs * i(vd) = reverse. The function is convex, so Newton from above descends onto the root.
+            vd = min(reverse, voltage + scale * log((reverse - voltage) / (onResistance * Self.breakdownCurrent) + 1))
+        }
+        if onResistance > 0 {
+            for _ in 0..<60 {
+                let e = SemiconductorPhysics.exponential((vd - voltage) / scale)
+                let error = vd + onResistance * Self.breakdownCurrent * e.value - reverse
+                let step = error / (1 + onResistance * Self.breakdownCurrent * e.slope / scale)
+                vd -= step
+                if abs(step) < 1e-12 {
+                    break
+                }
+            }
+        }
+        let e = SemiconductorPhysics.exponential((vd - voltage) / scale)
+        let g = Self.breakdownCurrent * e.slope / scale
+        return (Self.breakdownCurrent * e.value, g / (1 + onResistance * g))
     }
 
     func evaluate(_ v: Double) -> (i: Double, g: Double) {
@@ -173,6 +192,14 @@ struct BJTModel: ComponentSimulationModel {
 
         let be = junction("emitter", key: "vbe")
         let bc = junction("collector", key: "vbc")
+
+        let rated = isPNP ? DatasheetLimits.Bipolar.pnp2N3906 : .npn2N2222
+        let (collector, emitter) = isPNP ? ("emitter", "collector") : ("collector", "emitter")
+        c.avalanche(from: collector, to: emitter, rating: c.double("vceo", rated.collectorEmitter), key: "vceo")
+        for (other, rating, key) in [("emitter", c.double("vebo", rated.emitterBase), "vebo"), ("collector", c.double("vcbo", rated.collectorBase), "vcbo")] {
+            // The reverse direction of each base junction.
+            c.avalanche(from: isPNP ? "base" : other, to: isPNP ? other : "base", rating: rating, key: key)
+        }
 
         // Base diodes carry the recombination current of each junction.
         for (other, part, beta) in [("emitter", be, forwardBeta), ("collector", bc, reverseBeta)] {
@@ -268,9 +295,18 @@ struct MOSFETModel: ComponentSimulationModel {
         c.transconductance(from: drain, to: source, control: "gate", source, part.gm)
         c.current(from: drain, to: source, sign * (part.i - part.gm * vgs - part.gds * vds))
 
-        // Body diode from source to drain (drain to source for P-channel).
-        let body = Junction(forward: 0.8, onResistance: 0.05, saturation: 1e-12)
+        // Body diode from source to drain (drain to source for P-channel). Past its rating it avalanches,
+        // which is where the energy of an unclamped inductive load goes.
+        let typical = isPChannel ? DatasheetLimits.MOSFET.pChannelBreakdown : DatasheetLimits.MOSFET.nChannelBreakdown
+        let rating = max(c.double("breakdownVoltage", typical), 1)
+        let body = Junction(forward: 0.8, onResistance: 0.05, breakdown: rating, saturation: 1e-12)
         body.stamp(&c, isPChannel ? "drain" : "source", isPChannel ? "source" : "drain", key: "vbody")
+    }
+
+    func problems(_ c: StampContext) -> [String] {
+        abs(c.voltage("gate", "source")) > DatasheetLimits.MOSFET.gateRating
+            ? ["the gate is more than 20 V from the source, past its rating"]
+            : []
     }
 
     func telemetry(_ c: inout StampContext) -> ComponentTelemetry {

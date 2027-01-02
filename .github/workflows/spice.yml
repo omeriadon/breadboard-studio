@@ -1,0 +1,49 @@
+name: SPICE cross-check
+
+on:
+  pull_request:
+    paths:
+      - "Sources/CircuitCore/**"
+      - "Sources/CircuitEngine/**"
+      - "Tests/CircuitEngineTests/SpiceCrossCheck/**"
+      - "Tests/CircuitEngineTests/Fixtures/spice/**"
+      - ".github/workflows/spice.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ngspice:
+    name: Engine against live ngspice
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install ngspice
+        run: |
+          brew install ngspice
+          ngspice --version
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: Export the circuits
+        run: swift test --skip-build --filter SpiceCrossCheckTests
+        env:
+          SPICE_EXPORT: ${{ runner.temp }}/netlists
+
+      - name: Solve them with ngspice
+        run: python3 Tests/CircuitEngineTests/Fixtures/spice/generate.py "$RUNNER_TEMP/netlists"
+
+      - name: Compare the engine
+        run: swift test --skip-build --filter 'SpiceCrossCheckTests|TimerAndLogicTests'

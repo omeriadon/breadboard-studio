@@ -25,6 +25,8 @@ public final class CircuitSimulator {
     private var lastProperties: [UUID: [String: PropertyValue]] = [:]
     /// The next step must not rely on the previous current through capacitors and inductors.
     private var isDiscontinuous = true
+    /// The slopes of the integrated values over the last substep, which the next call carries on from.
+    private var lastRates: [String: Double] = [:]
     /// The stamps of the last solution, kept for small-signal analysis.
     private(set) var linearization: Linearization?
 
@@ -48,6 +50,7 @@ public final class CircuitSimulator {
         history = []
         lastProperties = [:]
         isDiscontinuous = true
+        lastRates = [:]
         preparedNetlist = nil
     }
 
@@ -326,6 +329,9 @@ public final class CircuitSimulator {
         if problemsFound.oscillating {
             diagnostics.append(.make(.warning, "Logic outputs keep toggling without settling. Check for a feedback loop."))
         }
+        if problemsFound.underResolved {
+            diagnostics.append(.make(.warning, "A source is too fast to simulate accurately at this speed. Lower the simulation speed or its frequency."))
+        }
         for node in problemsFound.singular.sorted() {
             diagnostics.append(.make(.error, "Singular matrix at \(name(ofNode: node, netlist, nodeOfNet)): its voltage cannot be determined."))
         }
@@ -476,6 +482,8 @@ public final class CircuitSimulator {
         var oscillating = false
         /// A part changed state, such as a gate, relay or fuse.
         var switched = false
+        /// A waveform is too fast for the substeps one call to `step` is allowed.
+        var underResolved = false
         var singular: Set<Int> = []
 
         mutating func note(_ result: IterationResult) {
@@ -503,11 +511,13 @@ public final class CircuitSimulator {
 
         // The longest step that resolves the waveforms and resonances present.
         var longest = dt
+        var shortestPeriodStep = Double.infinity
         var inductors: [(value: Double, nodes: Set<Int>)] = []
         var capacitors: [(value: Double, nodes: Set<Int>)] = []
         for element in elements {
             if let limit = element.model.maximumStep(element.context) {
                 longest = min(longest, limit)
+                shortestPeriodStep = min(shortestPeriodStep, limit)
             }
             let nodes = Set(element.context.nodes.values.compactMap { $0 })
             if element.model.modelID == "inductor" {
@@ -522,13 +532,18 @@ public final class CircuitSimulator {
             }
         }
         longest = options.isAdaptive ? max(longest, minimum) : dt
+        // Sources ask for 64 points a period; below about 8 the waveform is no longer the one asked for.
+        problems.underResolved = shortestPeriodStep * 8 < longest
 
         // Sample probes every frame, or every substep when a waveform is much faster than a frame.
         let samplesEverySubstep = longest < dt / 8
 
         var now = start
-        var h = longest
-        var previousRates: [String: Double] = [:]
+        // After a jump nothing is known about how fast the circuit now moves, so the first steps are
+        // short and double while they stay accurate. One long step would miss a fast time constant.
+        let opening = options.isAdaptive ? max(longest / 64, minimum) : longest
+        var h = isDiscontinuous ? opening : longest
+        var previousRates = isDiscontinuous ? [:] : lastRates
         var substeps = 0
         var isFrameStart = true
 
@@ -607,8 +622,9 @@ public final class CircuitSimulator {
             }
 
             let localise = hasEvent && step > max(minimum, dt / 4_096) * 2
-            // Accuracy alone never shrinks a step far below what the waveforms need.
-            let isInaccurate = error > 1 && step > longest / 16
+            // Accuracy alone never shrinks a step far below what the waveforms need, unless the value
+            // landed wildly elsewhere: something stopped or started conducting part way through.
+            let isInaccurate = error > 1 && step > longest / (error > 20 ? 256 : 16)
             if canRefine && (!result.converged || isInaccurate || localise) {
                 elements = saved
                 voltages = savedVoltages
@@ -646,10 +662,14 @@ public final class CircuitSimulator {
             if !crossesEdge && error < 0.25 {
                 h = min(max(h, step) * 2, longest)
             } else if crossesEdge {
-                h = longest
+                h = opening
+            }
+            if hasEvent || attempt.switched {
+                h = opening
             }
         }
         time = end
+        lastRates = previousRates
     }
 
     /// Advances every part's temperature over an accepted substep.
