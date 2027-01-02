@@ -1,0 +1,134 @@
+SCREEN_TOUR SHOT: ipad-light-portrait-0101-launch.png
+SCREEN_TOUR SHOT: ipad-light-landscape-0102-launch.png
+SCREEN_TOUR SHOT: ipad-dark-portrait-0103-launch.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0104-join-searching.png
+SCREEN_TOUR SHOT: ipad-dark-portrait-0105-join-searching.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0106-join-name-keyboard.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0107-launch-files-pulled-up.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0201-join-sharing-off.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0301-templates.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0302-templates-scrolled.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0303-templates-category.png
+SCREEN_TOUR SHOT: ipad-dark-portrait-0304-templates.png
+SCREEN_TOUR SHOT: ipad-light-landscape-0305-templates.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0306-templates-search-keyboard.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0307-templates-search-results.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0308-templates-search-no-results.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0401-view-breadboard.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0402-view-schematic.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0403-view-pcb.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0404-view-3d.png
+SCREEN_TOUR MISSED: step - [Internal] Thread running at User-interactive quality-of-service class waiting on a lower QoS thread running at Default quality-of-service class. Investigate ways to avoid priority inversions
+SCREEN_TOUR SHOT: ipad-light-portrait-0405-breadboard-zoomed-in.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0406-breadboard-zoomed-out.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0407-breadboard-no-sidebars.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0501-board-schematic.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0502-board-routed-front.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0503-board-routed-back.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0504-board-check.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0505-board-arrange-question.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0506-board-arranged.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0507-board-auto-routing.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0508-board-auto-routed.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0509-board-updated-from-circuit.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0510-board-fitted.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0511-board-check-after-edits.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0512-board-3d-angled.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0513-board-3d-top.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0514-board-3d-bottom.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0515-board-3d-mask-menu.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0516-board-3d-white-mask.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0601-split-breadboard-schematic.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0602-split-breadboard-pcb.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0603-split-breadboard-3d.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0604-split-no-sidebars.png
+SCREEN_TOUR SHOT: ipad-light-landscape-0605-split-breadboard-3d.png
+SCREEN_TOUR MISSED: step - [Internal] Thread running at User-interactive quality-of-service class waiting on a lower QoS thread running at Default quality-of-service class. Investigate ways to avoid priority inversions
+SCREEN_TOUR SHOT: ipad-light-landscape-0606-split-breadboard-schematic.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0701-panel-saved-parts-empty.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0702-panel-outline.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0703-panel-connections.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0704-panel-outline-no-matches.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0705-panel-outline-selected.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0706-panel-properties-part.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0707-panel-saved-parts.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0708-panel-saved-part-menu.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0709-panel-saved-part-rename.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0710-panel-saved-parts-no-matches.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0711-panel-properties-wire.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0712-panel-parts-list.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0713-panel-copy-menu.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0714-panel-netlist.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0715-share-sheet.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0801-library.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0802-library-breadboards.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0803-library-power-sources.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0804-library-passives.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0805-library-diodes-leds.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0806-library-switches-input.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0807-library-transistors-ics.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0808-library-boards-mcus.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0809-library-outputs-probes.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0810-library-no-results.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0811-library-search-results.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0812-library-part-menu.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0813-library-placing.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0814-library-placed.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0815-library-favorites.png
+SCREEN_TOUR SHOT: ipad-light-portrait-0901-tool-wire.png
+SCREEN_TOUR MISSED: step - Failed to get screenshot: Timed out while requesting screenshot.
+SCREEN_TOUR SHOT: ipad-light-portrait-0902-tool-wire-started.png
+SCREEN_TOUR MISSED: warning-shorted-part - out of time
+SCREEN_TOUR MISSED: Pan - out of time
+SCREEN_TOUR MISSED: Select - out of time
+SCREEN_TOUR MISSED: Probe - out of time
+SCREEN_TOUR SHOT: ipad-light-portrait-1001-simulation-off.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1002-simulation-paused.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1003-simulation-speed-menu.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1004-simulation-playing.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1005-simulation-voltage-toggled.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1006-simulation-current-toggled.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1007-scope-empty.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1008-scope-trace.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1009-meter-empty.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1010-meter-volts.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1011-meter-nodes.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1012-meter-ohms.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1013-simulation-schematic.png
+SCREEN_TOUR SHOT: ipad-light-landscape-1014-simulation-schematic-meter.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1101-hot-part-properties.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1102-hot-part-canvas.png
+SCREEN_TOUR MISSED: step - Failed to get matching snapshot: Timed out while evaluating UI query.
+SCREEN_TOUR MISSED: Inspector - out of time
+SCREEN_TOUR MISSED: Properties - the panel has no such page
+SCREEN_TOUR MISSED: Simulate - out of time
+SCREEN_TOUR MISSED: Play - out of time
+SCREEN_TOUR MISSED: Scope - out of time
+SCREEN_TOUR SHOT: ipad-light-portrait-1201-settings.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1202-settings-general.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1203-settings-general-part2.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1204-settings-appearance.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1205-settings-appearance-part2.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1206-settings-canvas-grid.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1207-settings-canvas-grid-part2.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1208-settings-canvas-grid-part3.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1209-settings-canvas-grid-part4.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1210-settings-wiring.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1211-settings-wiring-part2.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1212-settings-wiring-part3.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1213-settings-simulation.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1214-settings-simulation-part2.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1215-settings-simulation-part3.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1216-settings-simulation-part4.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1217-settings-simulation-part5.png
+SCREEN_TOUR SHOT: ipad-light-portrait-1218-settings-number-keyboard.png
+SCREEN_TOUR MISSED: Settings - out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test14SharingAndDocumentMenu] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test14SharingAndDocumentMenu] - the tour ran out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test15EmptyCircuit] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test15EmptyCircuit] - the tour ran out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test16FilesThatCannotBeOpened] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test16FilesThatCannotBeOpened] - the tour ran out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test17DarkMainScreens] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test17DarkMainScreens] - the tour ran out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test18LandscapeMainScreens] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test18LandscapeMainScreens] - the tour ran out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test19LargeText] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test19LargeText] - the tour ran out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test20CanvasThemes] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test20CanvasThemes] - the tour ran out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test21WindowWidths] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test21WindowWidths] - the tour ran out of time
+/Users/runner/work/breadboard-studio/breadboard-studio/Tests/iOSUITests/ScreenTourUITests.swift:46: -[BreadboardStudioiOSUITests.ScreenTourUITests test22KeyboardAndInstruments] : Test skipped - SCREEN_TOUR MISSED: -[ScreenTourUITests test22KeyboardAndInstruments] - the tour ran out of time

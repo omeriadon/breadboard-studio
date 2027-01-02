@@ -1,0 +1,598 @@
+SCREEN_TOUR INFO: screen 1024x768 @1.0x, screen recording allowed: true
+SCREEN_TOUR SAVED: mac-dark-01-welcome (window)
+SCREEN_TOUR SAVED: mac-dark-02-welcome-recent-circuits (window)
+SCREEN_TOUR SAVED: mac-dark-03-about (window)
+SCREEN_TOUR SAVED: mac-dark-04-keyboard-shortcuts (window)
+SCREEN_TOUR SAVED: mac-dark-04-keyboard-shortcuts-page2 (window)
+SCREEN_TOUR SAVED: mac-dark-04-keyboard-shortcuts-page3 (window)
+SCREEN_TOUR SAVED: mac-dark-04-keyboard-shortcuts-page4 (window)
+SCREEN_TOUR SAVED: mac-dark-04-keyboard-shortcuts-page5 (window)
+SCREEN_TOUR SAVED: mac-light-01-welcome (window)
+SCREEN_TOUR SAVED: mac-light-02-welcome-recent-circuits (window)
+SCREEN_TOUR SAVED: mac-light-03-about (window)
+SCREEN_TOUR SAVED: mac-light-04-keyboard-shortcuts (window)
+SCREEN_TOUR SAVED: mac-light-04-keyboard-shortcuts-page2 (window)
+SCREEN_TOUR SAVED: mac-light-04-keyboard-shortcuts-page3 (window)
+SCREEN_TOUR SAVED: mac-light-04-keyboard-shortcuts-page4 (window)
+SCREEN_TOUR SAVED: mac-light-04-keyboard-shortcuts-page5 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-10-settings-general (window)
+SCREEN_TOUR SAVED: mac-dark-10-settings-general-page2 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-11-settings-documents (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-12-settings-editing (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-13-settings-canvas (window)
+SCREEN_TOUR SAVED: mac-dark-13-settings-canvas-page2 (window)
+SCREEN_TOUR SAVED: mac-dark-13-settings-canvas-page3 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-14-settings-wiring (window)
+SCREEN_TOUR SAVED: mac-dark-14-settings-wiring-page2 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-15-settings-simulation (window)
+SCREEN_TOUR SAVED: mac-dark-15-settings-simulation-page2 (window)
+SCREEN_TOUR SAVED: mac-dark-15-settings-simulation-page3 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-16-settings-pcb (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-17-settings-appearance (window)
+SCREEN_TOUR SAVED: mac-dark-17-settings-appearance-page2 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-18-settings-export (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-19-settings-ai (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-20-settings-search (window)
+SCREEN_TOUR SAVED: mac-dark-20-settings-search-page2 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-dark-21-settings-search-nothing-found (window)
+SCREEN_TOUR SAVED: mac-dark-22-settings-smallest-window (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-10-settings-general (window)
+SCREEN_TOUR SAVED: mac-light-10-settings-general-page2 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-11-settings-documents (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-12-settings-editing (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-13-settings-canvas (window)
+SCREEN_TOUR SAVED: mac-light-13-settings-canvas-page2 (window)
+SCREEN_TOUR SAVED: mac-light-13-settings-canvas-page3 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-14-settings-wiring (window)
+SCREEN_TOUR SAVED: mac-light-14-settings-wiring-page2 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-15-settings-simulation (window)
+SCREEN_TOUR SAVED: mac-light-15-settings-simulation-page2 (window)
+SCREEN_TOUR SAVED: mac-light-15-settings-simulation-page3 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-16-settings-pcb (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-17-settings-appearance (window)
+SCREEN_TOUR SAVED: mac-light-17-settings-appearance-page2 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-18-settings-export (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-19-settings-ai (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-20-settings-search (window)
+SCREEN_TOUR SAVED: mac-light-20-settings-search-page2 (window)
+SCREEN_TOUR INFO: Settings wanted 1000x720, got 1000x677
+SCREEN_TOUR SAVED: mac-light-21-settings-search-nothing-found (window)
+SCREEN_TOUR SAVED: mac-light-22-settings-smallest-window (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-25-studio-empty (window)
+SCREEN_TOUR INFO: Blank Half-Size Breadboard wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-26-studio-blank-breadboard (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-27-studio-breadboard (window)
+SCREEN_TOUR INFO: 74HC595 Shift Register & Clock wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-28-studio-schematic (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-29-studio-pcb (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-30-studio-sidebars-hidden (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-dark-31-studio-smallest-breadboard (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-dark-32-studio-smallest-schematic (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-dark-33-studio-smallest-pcb (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-dark-34-studio-smallest-everything-open (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-35-split-breadboard-schematic (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-36-split-schematic-pcb-part-selected (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-37-split-minimised (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-38-split-own-window (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-39-studio-tabs (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-41-canvas-theme-xcode-blue (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-42-canvas-theme-midnight-blueprint (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-43-canvas-theme-warm-lab-paper (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-44-canvas-theme-oscilloscope-phosphor (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-45-canvas-theme-retro-pcb (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-46-canvas-theme-monochrome (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-25-studio-empty (window)
+SCREEN_TOUR INFO: Blank Half-Size Breadboard wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-26-studio-blank-breadboard (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-27-studio-breadboard (window)
+SCREEN_TOUR INFO: 74HC595 Shift Register & Clock wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-28-studio-schematic (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-29-studio-pcb (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-30-studio-sidebars-hidden (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-light-31-studio-smallest-breadboard (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-light-32-studio-smallest-schematic (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-light-33-studio-smallest-pcb (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-light-34-studio-smallest-everything-open (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-35-split-breadboard-schematic (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-36-split-schematic-pcb-part-selected (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-37-split-minimised (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-38-split-own-window (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-39-studio-tabs (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-41-canvas-theme-xcode-blue (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-42-canvas-theme-midnight-blueprint (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-43-canvas-theme-warm-lab-paper (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-44-canvas-theme-oscilloscope-phosphor (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-45-canvas-theme-retro-pcb (window)
+SCREEN_TOUR INFO: Breadboard LED & Switch wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-46-canvas-theme-monochrome (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-50-library-search (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-51-library-nothing-found (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-52-saved-parts-none (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-53-saved-parts (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-54-saved-parts-naming (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-55-outline (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-56-outline-empty (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-57-inspector-resistor (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-58-inspector-microcontroller (window)
+SCREEN_TOUR SAVED: mac-dark-58-inspector-microcontroller-page2 (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-59-inspector-breadboard (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-60-inspector-wire (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-61-inspector-label (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-62-inspector-net-label (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-63-inspector-several-parts (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-64-bill-of-materials (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-65-bill-of-materials-empty (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-66-assistant-empty (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-67-assistant-chat (window)
+SCREEN_TOUR SAVED: mac-dark-67-assistant-chat-page2 (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-68-sidebars-narrowest (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-50-library-search (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-51-library-nothing-found (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-52-saved-parts-none (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-53-saved-parts (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-54-saved-parts-naming (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-55-outline (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-56-outline-empty (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-57-inspector-resistor (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-58-inspector-microcontroller (window)
+SCREEN_TOUR SAVED: mac-light-58-inspector-microcontroller-page2 (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-59-inspector-breadboard (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-60-inspector-wire (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-61-inspector-label (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-62-inspector-net-label (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-63-inspector-several-parts (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-64-bill-of-materials (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-65-bill-of-materials-empty (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-66-assistant-empty (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-67-assistant-chat (window)
+SCREEN_TOUR SAVED: mac-light-67-assistant-chat-page2 (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-68-sidebars-narrowest (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-70-simulate-ready (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-71-simulate-running (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-72-simulate-schematic (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-73-simulate-tuning-slider (window)
+SCREEN_TOUR INFO: Circuit with Problems wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-74-simulate-burnt-part (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-75-oscilloscope-nothing-probed (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-76-oscilloscope (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-77-oscilloscope-trigger-and-cursors (window)
+SCREEN_TOUR INFO: 74HC595 Shift Register & Clock wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-78-logic-analyzer (window)
+SCREEN_TOUR INFO: 74HC595 Shift Register & Clock wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-79-logic-analyzer-captured (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-80-logic-analyzer-no-signals (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-81-multimeter-not-placed (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-82-multimeter-dcvoltage (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-83-multimeter-nodes (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-84-multimeter-resistance (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-85-panes-minimised (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-86-oscilloscope-own-window (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-87-multimeter-own-window (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-70-simulate-ready (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-71-simulate-running (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-72-simulate-schematic (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-73-simulate-tuning-slider (window)
+SCREEN_TOUR INFO: Circuit with Problems wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-74-simulate-burnt-part (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-75-oscilloscope-nothing-probed (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-76-oscilloscope (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-77-oscilloscope-trigger-and-cursors (window)
+SCREEN_TOUR INFO: 74HC595 Shift Register & Clock wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-78-logic-analyzer (window)
+SCREEN_TOUR INFO: 74HC595 Shift Register & Clock wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-79-logic-analyzer-captured (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-80-logic-analyzer-no-signals (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-81-multimeter-not-placed (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-82-multimeter-dcvoltage (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-83-multimeter-nodes (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-84-multimeter-resistance (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-85-panes-minimised (window)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-86-oscilloscope-own-window (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-87-multimeter-own-window (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-90-analyzer-dc-sweep-before-running (window)
+SCREEN_TOUR SAVED: mac-dark-90-analyzer-dc-sweep (window)
+SCREEN_TOUR INFO: RC Low-Pass Filter wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-91-analyzer-ac-bode-before-running (window)
+SCREEN_TOUR SAVED: mac-dark-91-analyzer-ac-bode (window)
+SCREEN_TOUR INFO: NPN Transistor LED Driver wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-92-analyzer-truth-table-before-running (window)
+SCREEN_TOUR SAVED: mac-dark-92-analyzer-truth-table (window)
+SCREEN_TOUR INFO: RC Low-Pass Filter wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-93-analyzer-fft-before-running (window)
+SCREEN_TOUR SAVED: mac-dark-93-analyzer-fft (window)
+SCREEN_TOUR INFO: RC Low-Pass Filter wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-94-analyzer-parametric-before-running (window)
+SCREEN_TOUR SAVED: mac-dark-94-analyzer-parametric (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-95-analyzer-monte-carlo-before-running (window)
+SCREEN_TOUR SAVED: mac-dark-95-analyzer-monte-carlo (window)
+SCREEN_TOUR INFO: 74HC595 Shift Register & Clock wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-96-analyzer-logic-analyzer-before-running (window)
+SCREEN_TOUR SAVED: mac-dark-96-analyzer-logic-analyzer (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-97-analyzer-empty-circuit (window)
+SCREEN_TOUR INFO: RC Low-Pass Filter wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-98-analyzer-own-window (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-90-analyzer-dc-sweep-before-running (window)
+SCREEN_TOUR SAVED: mac-light-90-analyzer-dc-sweep (window)
+SCREEN_TOUR INFO: RC Low-Pass Filter wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-91-analyzer-ac-bode-before-running (window)
+SCREEN_TOUR SAVED: mac-light-91-analyzer-ac-bode (window)
+SCREEN_TOUR INFO: NPN Transistor LED Driver wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-92-analyzer-truth-table-before-running (window)
+SCREEN_TOUR SAVED: mac-light-92-analyzer-truth-table (window)
+SCREEN_TOUR INFO: RC Low-Pass Filter wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-93-analyzer-fft-before-running (window)
+SCREEN_TOUR SAVED: mac-light-93-analyzer-fft (window)
+SCREEN_TOUR INFO: RC Low-Pass Filter wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-94-analyzer-parametric-before-running (window)
+SCREEN_TOUR SAVED: mac-light-94-analyzer-parametric (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-95-analyzer-monte-carlo-before-running (window)
+SCREEN_TOUR SAVED: mac-light-95-analyzer-monte-carlo (window)
+SCREEN_TOUR INFO: 74HC595 Shift Register & Clock wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-96-analyzer-logic-analyzer-before-running (window)
+SCREEN_TOUR SAVED: mac-light-96-analyzer-logic-analyzer (window)
+SCREEN_TOUR INFO: Untitled Circuit wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-97-analyzer-empty-circuit (window)
+SCREEN_TOUR INFO: RC Low-Pass Filter wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-98-analyzer-own-window (window)
+SCREEN_TOUR INFO: 5V Regulated Power Supply wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-100-pcb-new-board (window)
+SCREEN_TOUR INFO: 5V Regulated Power Supply wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-101-pcb-updated-from-circuit (window)
+SCREEN_TOUR INFO: 5V Regulated Power Supply wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-102-pcb-problems (window)
+SCREEN_TOUR INFO: 5V Regulated Power Supply wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-103-pcb-auto-routing (window)
+SCREEN_TOUR SAVED: mac-dark-103-pcb-auto-routed (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-104-pcb-check-finished-board (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-105-pcb-bottom-layer-part-selected (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-dark-106-pcb-split-smallest (window)
+SCREEN_TOUR INFO: 5V Regulated Power Supply wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-100-pcb-new-board (window)
+SCREEN_TOUR INFO: 5V Regulated Power Supply wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-101-pcb-updated-from-circuit (window)
+SCREEN_TOUR INFO: 5V Regulated Power Supply wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-102-pcb-problems (window)
+SCREEN_TOUR INFO: 5V Regulated Power Supply wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-103-pcb-auto-routing (window)
+SCREEN_TOUR SAVED: mac-light-103-pcb-auto-routed (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-104-pcb-check-finished-board (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-105-pcb-bottom-layer-part-selected (window)
+SCREEN_TOUR INFO: NE555 LED Blinker (PCB) wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-light-106-pcb-split-smallest (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-110-templates (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-110-templates-page2 (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-110-templates-page3 (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-110-templates-page4 (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-111-guided-labs (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-111-guided-labs-page2 (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-112-package-as-custom-ic (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-113-custom-breadboard (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR MISSED: mac-dark-114-part-designer-pins - no sheet appeared (the test process could not come to the front)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR MISSED: mac-dark-115-part-designer-properties - no sheet appeared (the test process could not come to the front)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR MISSED: mac-dark-116-testbench - no sheet appeared (the test process could not come to the front)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR MISSED: mac-dark-117-check-lab-work - no sheet appeared (the test process could not come to the front)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-118-lab-started (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-119-live-share-stopped-alert (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-110-templates (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-110-templates-page2 (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-110-templates-page3 (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-110-templates-page4 (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-111-guided-labs (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-111-guided-labs-page2 (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-112-package-as-custom-ic (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-113-custom-breadboard (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR MISSED: mac-light-114-part-designer-pins - no sheet appeared (the test process could not come to the front)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR MISSED: mac-light-115-part-designer-properties - no sheet appeared (the test process could not come to the front)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR MISSED: mac-light-116-testbench - no sheet appeared (the test process could not come to the front)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR MISSED: mac-light-117-check-lab-work - no sheet appeared (the test process could not come to the front)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-118-lab-started (window)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-119-live-share-stopped-alert (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-120-popover-rename-document (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-121-popover-live-share-off (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-122-popover-live-share-connected (window with attached windows)
+SCREEN_TOUR INFO: Circuit with Problems wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-123-popover-circuit-problems (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-124-popover-edit-value (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-125-popover-power-port (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-126-popover-scale-and-units (window with attached windows)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-127-popover-scope-statistics (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-128-popover-saved-chats (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-120-popover-rename-document (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-121-popover-live-share-off (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-122-popover-live-share-connected (window with attached windows)
+SCREEN_TOUR INFO: Circuit with Problems wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-123-popover-circuit-problems (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-124-popover-edit-value (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-125-popover-power-port (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-126-popover-scale-and-units (window with attached windows)
+SCREEN_TOUR INFO: RC Charging & Oscilloscope wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-127-popover-scope-statistics (window with attached windows)
+SCREEN_TOUR INFO: Potentiometer Voltage Divider wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-128-popover-saved-chats (window with attached windows)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-130-command-palette (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-131-command-palette-add-part (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-132-command-palette-nothing-found (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-133-shortcut-cheat-sheet (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-dark-134-shortcut-cheat-sheet-smallest (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-135-message (window)
+SCREEN_TOUR INFO: Circuit with Problems wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-136-message-while-simulating (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-140-guided-tour-step-1 (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-141-guided-tour-step-2 (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-142-guided-tour-step-3 (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-143-guided-tour-step-4 (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-144-guided-tour-step-5 (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-145-guided-tour-step-6 (window with attached windows)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-130-command-palette (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-131-command-palette-add-part (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-132-command-palette-nothing-found (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-133-shortcut-cheat-sheet (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1100x700, got 1100x720
+SCREEN_TOUR SAVED: mac-light-134-shortcut-cheat-sheet-smallest (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-135-message (window)
+SCREEN_TOUR INFO: Circuit with Problems wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-136-message-while-simulating (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-140-guided-tour-step-1 (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-141-guided-tour-step-2 (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-142-guided-tour-step-3 (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-143-guided-tour-step-4 (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-144-guided-tour-step-5 (window with attached windows)
+SCREEN_TOUR SAVED: mac-light-145-guided-tour-step-6 (window with attached windows)
+SCREEN_TOUR SAVED: mac-dark-150-3d-preview-top (window)
+SCREEN_TOUR SAVED: mac-dark-151-3d-preview-bottom (window)
+SCREEN_TOUR SAVED: mac-dark-152-3d-preview-isometric (window)
+SCREEN_TOUR SAVED: mac-light-150-3d-preview-top (window)
+SCREEN_TOUR SAVED: mac-light-151-3d-preview-bottom (window)
+SCREEN_TOUR SAVED: mac-light-152-3d-preview-isometric (window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-dark-160-menu-canvas-part (menu window)
+SCREEN_TOUR SAVED: mac-dark-161-menu-add-breadboard (menu window)
+SCREEN_TOUR SAVED: mac-dark-162-menu-zoom (menu window)
+SCREEN_TOUR SAVED: mac-dark-163-menu-pane-header (menu window)
+SCREEN_TOUR SAVED: mac-dark-164-menu-welcome-new (menu window)
+SCREEN_TOUR SAVED: mac-dark-170-menu-breadboard-studio (menu window)
+SCREEN_TOUR SAVED: mac-dark-171-menu-file (menu window)
+SCREEN_TOUR SAVED: mac-dark-172-menu-file-open-recent (menu window)
+SCREEN_TOUR SAVED: mac-dark-173-menu-file-export (menu window)
+SCREEN_TOUR SAVED: mac-dark-174-menu-edit (menu window)
+SCREEN_TOUR SAVED: mac-dark-175-menu-edit-selection-mode (menu window)
+SCREEN_TOUR SAVED: mac-dark-176-menu-circuit (menu window)
+SCREEN_TOUR SAVED: mac-dark-177-menu-circuit-add-breadboard (menu window)
+SCREEN_TOUR SAVED: mac-dark-178-menu-circuit-add-component (menu window)
+SCREEN_TOUR SAVED: mac-dark-179-menu-circuit-tool (menu window)
+SCREEN_TOUR SAVED: mac-dark-180-menu-circuit-pcb-routing-layer (menu window)
+SCREEN_TOUR SAVED: mac-dark-181-menu-arrange (menu window)
+SCREEN_TOUR SAVED: mac-dark-182-menu-arrange-align (menu window)
+SCREEN_TOUR SAVED: mac-dark-183-menu-arrange-distribute (menu window)
+SCREEN_TOUR SAVED: mac-dark-184-menu-arrange-wire-routing-style (menu window)
+SCREEN_TOUR SAVED: mac-dark-185-menu-arrange-wire-color (menu window)
+SCREEN_TOUR SAVED: mac-dark-186-menu-simulation (menu window)
+SCREEN_TOUR SAVED: mac-dark-187-menu-simulation-simulation-speed (menu window)
+SCREEN_TOUR SAVED: mac-dark-188-menu-view (menu window)
+SCREEN_TOUR SAVED: mac-dark-189-menu-view-library (menu window)
+SCREEN_TOUR SAVED: mac-dark-190-menu-view-inspector (menu window)
+SCREEN_TOUR SAVED: mac-dark-191-menu-view-color-theme (menu window)
+SCREEN_TOUR SAVED: mac-dark-192-menu-view-render-style (menu window)
+SCREEN_TOUR SAVED: mac-dark-193-menu-view-grid-style (menu window)
+SCREEN_TOUR SAVED: mac-dark-194-menu-view-alignment-crosshairs (menu window)
+SCREEN_TOUR SAVED: mac-dark-195-menu-window (menu window)
+SCREEN_TOUR SAVED: mac-dark-196-menu-help (menu window)
+SCREEN_TOUR INFO: Raspberry Pi GPIO LEDs wanted 1380x860, got 1380x720
+SCREEN_TOUR SAVED: mac-light-160-menu-canvas-part (menu window)
+SCREEN_TOUR SAVED: mac-light-161-menu-add-breadboard (menu window)
+SCREEN_TOUR SAVED: mac-light-162-menu-zoom (menu window)
+SCREEN_TOUR SAVED: mac-light-163-menu-pane-header (menu window)
+SCREEN_TOUR SAVED: mac-light-164-menu-welcome-new (menu window)
+SCREEN_TOUR SAVED: mac-light-170-menu-breadboard-studio (menu window)
+SCREEN_TOUR SAVED: mac-light-171-menu-file (menu window)
+SCREEN_TOUR SAVED: mac-light-172-menu-file-open-recent (menu window)
+SCREEN_TOUR SAVED: mac-light-173-menu-file-export (menu window)
+SCREEN_TOUR SAVED: mac-light-174-menu-edit (menu window)
+SCREEN_TOUR SAVED: mac-light-175-menu-edit-selection-mode (menu window)
+SCREEN_TOUR SAVED: mac-light-176-menu-circuit (menu window)
+SCREEN_TOUR SAVED: mac-light-177-menu-circuit-add-breadboard (menu window)
+SCREEN_TOUR SAVED: mac-light-178-menu-circuit-add-component (menu window)
+SCREEN_TOUR SAVED: mac-light-179-menu-circuit-tool (menu window)
+SCREEN_TOUR SAVED: mac-light-180-menu-circuit-pcb-routing-layer (menu window)
+SCREEN_TOUR SAVED: mac-light-181-menu-arrange (menu window)
+SCREEN_TOUR SAVED: mac-light-182-menu-arrange-align (menu window)
+SCREEN_TOUR SAVED: mac-light-183-menu-arrange-distribute (menu window)
+SCREEN_TOUR SAVED: mac-light-184-menu-arrange-wire-routing-style (menu window)
+SCREEN_TOUR SAVED: mac-light-185-menu-arrange-wire-color (menu window)
+SCREEN_TOUR SAVED: mac-light-186-menu-simulation (menu window)
+SCREEN_TOUR SAVED: mac-light-187-menu-simulation-simulation-speed (menu window)
+SCREEN_TOUR SAVED: mac-light-188-menu-view (menu window)
+SCREEN_TOUR SAVED: mac-light-189-menu-view-library (menu window)
+SCREEN_TOUR SAVED: mac-light-190-menu-view-inspector (menu window)
+SCREEN_TOUR SAVED: mac-light-191-menu-view-color-theme (menu window)
+SCREEN_TOUR SAVED: mac-light-192-menu-view-render-style (menu window)
+SCREEN_TOUR SAVED: mac-light-193-menu-view-grid-style (menu window)
+SCREEN_TOUR SAVED: mac-light-194-menu-view-alignment-crosshairs (menu window)
+SCREEN_TOUR SAVED: mac-light-195-menu-window (menu window)
+SCREEN_TOUR SAVED: mac-light-196-menu-help (menu window)
+SCREEN_TOUR EXIT:
