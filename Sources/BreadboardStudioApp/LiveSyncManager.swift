@@ -33,6 +33,8 @@ extension SyncError {
         switch self {
         case .transport:
             "Can’t reach nearby devices. Check Wi-Fi, and Local Network access in System Settings."
+        case .unsupportedVersion, .newerDocument:
+            "Update Breadboard Studio on both devices to share this circuit."
         default: nil
         }
     }
@@ -398,6 +400,7 @@ final class LiveSyncManager {
             switch event {
             case .errorOccurred(let error): link?.errorMessage = error.userMessage ?? link?.errorMessage
             case .peerJoined, .errorRecovered: link?.errorMessage = nil
+            case .editReplaced: link?.viewModel?.showToast("Another device changed this too. Their version was kept.")
             default: break
             }
             self?.onStatusChange?()
@@ -424,6 +427,6 @@ final class LiveSyncManager {
         let wasPushing = link.isPushing
         link.isPushing = true
         defer { link.isPushing = wasPushing }
-        session.localDocumentDidChange(viewModel.document)
+        session.localDocumentDidChange(viewModel.document, restoring: viewModel.isRestoringHistory)
     }
 }

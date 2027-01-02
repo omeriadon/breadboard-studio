@@ -175,6 +175,7 @@ final class EditorModel: ObservableObject {
             }
             .store(in: &observers)
         sync.onRevert = { [weak self] lastGood in self?.apply(lastGood) }
+        sync.onEditReplaced = { [weak self] in self?.showNotice("Another device changed this too. Their version was kept.") }
         if let joined { sync.adopt(joined) }
         refreshReadings()
         updateSync()
@@ -503,10 +504,10 @@ final class EditorModel: ObservableObject {
         redraw.send()
     }
 
-    private func save() {
+    private func save(restoring: Bool = false) {
         file.circuit = document
         file.updateChangeCount(.done)
-        sync.documentDidChange(document)
+        sync.documentDidChange(document, restoring: restoring)
     }
 
     func apply(_ updated: CircuitDocument, recordUndo: Bool = true) {
@@ -545,7 +546,7 @@ final class EditorModel: ObservableObject {
         commitUndoGroup()
         guard let previous = history.undo(current: document) else { return }
         document = previous
-        save()
+        save(restoring: true)
         changed()
     }
 
@@ -553,7 +554,7 @@ final class EditorModel: ObservableObject {
         commitUndoGroup()
         guard let next = history.redo(current: document) else { return }
         document = next
-        save()
+        save(restoring: true)
         changed()
     }
 
