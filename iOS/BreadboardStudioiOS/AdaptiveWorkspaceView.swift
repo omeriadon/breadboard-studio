@@ -144,6 +144,12 @@ struct AdaptiveWorkspaceView: View {
                 Button("Cancel Placement") { model.placement = nil }
                     .keyboardShortcut(.escape, modifiers: [])
                     .disabled(model.placement == nil)
+                Button("Breadboard View") { model.show(.breadboard) }
+                    .keyboardShortcut("1", modifiers: [.command, .control])
+                Button("Schematic View") { model.show(.schematic) }
+                    .keyboardShortcut("2", modifiers: [.command, .control])
+                Button("PCB View") { model.show(.pcb) }
+                    .keyboardShortcut("3", modifiers: [.command, .control])
                 Button("3D Preview") { model.show(.board3D) }
                     .keyboardShortcut("4", modifiers: [.command, .control])
                 Button("Find Component") {
@@ -208,13 +214,10 @@ struct AdaptiveWorkspaceView: View {
                 if !isSplit, model.primaryView != .board3D { ZoomControls(handle: handle) }
             }
             .overlay(alignment: .bottomLeading) {
-                if !isSplit { boardControls(for: model.primaryView) }
-            }
-            .overlay(alignment: .topTrailing) {
-                if arrangement == .wide, model.showsMeter {
-                    MeterView(model: model)
-                        .frame(width: 300)
-                        .glassPanel()
+                if !isSplit {
+                    boardControls(for: model.primaryView)
+                        // Clear of the zoom buttons in the other corner.
+                        .padding(.trailing, model.primaryView == .board3D ? 0 : StudioUI.touch + inset)
                 }
             }
 
@@ -224,12 +227,11 @@ struct AdaptiveWorkspaceView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .glassPanel()
             }
-            if model.showsProbe {
-                ScopeView(model: model)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: arrangement == .short ? 140 : 200)
-                    .glassPanel()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            // The instruments sit under the circuit, never over it.
+            if arrangement == .wide {
+                if model.showsProbe || model.showsMeter { wideInstruments }
+            } else if model.showsProbe {
+                scope(height: arrangement == .short ? 140 : 200)
             }
             if arrangement != .wide, model.showsMeter {
                 ScrollView {
@@ -257,6 +259,37 @@ struct AdaptiveWorkspaceView: View {
         }
         .animation(.snappy(duration: 0.25), value: model.showsProbe)
         .animation(.snappy(duration: 0.25), value: model.showsMeter)
+    }
+
+    private func scope(height: CGFloat) -> some View {
+        ScopeView(model: model)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .glassPanel()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    /// The scope and meter of a wide window, side by side where there is width for both.
+    private var wideInstruments: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: inset) {
+                if model.showsProbe {
+                    scope(height: 200)
+                        .frame(minWidth: 240)
+                }
+                if model.showsMeter { meter.frame(width: 300) }
+            }
+            VStack(spacing: inset) {
+                if model.showsProbe { scope(height: 150) }
+                if model.showsMeter { meter.frame(maxWidth: .infinity) }
+            }
+        }
+    }
+
+    private var meter: some View {
+        MeterView(model: model)
+            .glassPanel()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private func viewBar(arrangement: WorkspaceArrangement) -> some View {
@@ -338,6 +371,7 @@ struct AdaptiveWorkspaceView: View {
                 if !isSecond || view != model.primaryView {
                     boardControls(for: view)
                         .padding(inset)
+                        .padding(.trailing, hasZoom ? StudioUI.touch + inset : 0)
                 }
             }
             .overlay(alignment: .bottomTrailing) {

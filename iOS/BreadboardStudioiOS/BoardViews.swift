@@ -208,57 +208,63 @@ struct BoardControls: View {
     @State private var confirmsArrange = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            GlassSegmented(
-                label: "Copper layer",
-                segments: [.init(value: PCBCopperLayer.frontCopper, title: "Front"),
-                           .init(value: .backCopper, title: "Back")],
-                selection: $model.boardLayer
-            )
-            .fixedSize(horizontal: true, vertical: false)
-            Menu {
-                if model.canEdit {
-                    Button(model.isAutoRouting ? "Cancel Auto-Route" : "Auto-Route",
-                           systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
-                        model.toggleAutoRoute()
-                    }
-                    Button("Update from Circuit", systemImage: "arrow.triangle.2.circlepath") {
-                        model.updateBoardFromCircuit()
-                    }
-                }
-                Button("Check Board", systemImage: "checkmark.circle") { model.boardResults = .check }
-                if model.canEdit {
-                    Button("Arrange Parts", systemImage: "square.grid.2x2") {
-                        if model.document.pcbTraces.isEmpty, model.document.pcbVias.isEmpty {
-                            model.arrangeBoardParts()
-                        } else {
-                            confirmsArrange = true
-                        }
-                    }
-                    Button("Fit Board to Parts", systemImage: "arrow.down.right.and.arrow.up.left") {
-                        model.fitBoardOutline()
-                    }
-                }
-            } label: {
-                Group {
-                    if model.isAutoRouting {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "ellipsis")
-                    }
-                }
-                .frame(width: StudioUI.touch, height: StudioUI.touch)
-                .contentShape(.circle)
+        // Every action is on screen: side by side where they fit, and otherwise in two rows.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                layerPicker
+                actions
             }
-            .tint(.primary)
-            .glassChrome(Circle(), trimming: .all)
-            .accessibilityLabel("Board Actions")
-            .confirmationDialog("Arrange parts and remove all tracks?", isPresented: $confirmsArrange, titleVisibility: .visible) {
-                Button("Arrange", role: .destructive) { model.arrangeBoardParts() }
-            } message: {
-                Text("Existing tracks and vias would no longer meet their pads.")
+            VStack(alignment: .leading, spacing: 4) {
+                actions
+                layerPicker
             }
         }
+        .confirmationDialog("Arrange parts and remove all tracks?", isPresented: $confirmsArrange, titleVisibility: .visible) {
+            Button("Arrange", role: .destructive) { model.arrangeBoardParts() }
+        } message: {
+            Text("Existing tracks and vias would no longer meet their pads.")
+        }
+    }
+
+    private var layerPicker: some View {
+        GlassSegmented(
+            label: "Copper layer",
+            segments: [.init(value: PCBCopperLayer.frontCopper, title: "Front"),
+                       .init(value: .backCopper, title: "Back")],
+            selection: $model.boardLayer
+        )
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 0) {
+            if model.canEdit {
+                PanelButton(
+                    title: model.isAutoRouting ? "Cancel Auto-Route" : "Auto-Route",
+                    symbol: model.isAutoRouting ? "stop.circle" : "point.topleft.down.to.point.bottomright.curvepath",
+                    isOn: model.isAutoRouting
+                ) {
+                    model.toggleAutoRoute()
+                }
+                PanelButton(title: "Update from Circuit", symbol: "arrow.triangle.2.circlepath") {
+                    model.updateBoardFromCircuit()
+                }
+            }
+            PanelButton(title: "Check Board", symbol: "checkmark.circle") { model.boardResults = .check }
+            if model.canEdit {
+                PanelButton(title: "Arrange Parts", symbol: "square.grid.2x2") {
+                    if model.document.pcbTraces.isEmpty, model.document.pcbVias.isEmpty {
+                        model.arrangeBoardParts()
+                    } else {
+                        confirmsArrange = true
+                    }
+                }
+                PanelButton(title: "Fit Board to Parts", symbol: "arrow.down.right.and.arrow.up.left") {
+                    model.fitBoardOutline()
+                }
+            }
+        }
+        .glassChrome(Capsule(), trimming: .vertical)
     }
 }
 
