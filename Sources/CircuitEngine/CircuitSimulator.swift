@@ -21,6 +21,8 @@ public final class CircuitSimulator {
     private var states: [UUID: ComponentState] = [:]
     private var lastVoltages: [NodeKey: Double] = [:]
     private var history: [OscilloscopeSample] = []
+    /// The circuit of the last step, to notice switches, edits and rewiring.
+    private var lastCircuit: ElectricalCircuit?
     /// The next step must not rely on the previous current through capacitors and inductors.
     private var isDiscontinuous = true
     /// The slopes of the integrated values over the last substep, which the next call carries on from.
@@ -46,6 +48,7 @@ public final class CircuitSimulator {
         states = [:]
         lastVoltages = [:]
         history = []
+        lastCircuit = nil
         isDiscontinuous = true
         lastRates = [:]
         preparedNetlist = nil
@@ -120,6 +123,38 @@ public final class CircuitSimulator {
             reading.segmentBrightness = segments.mapValues { $0 / duration }
             reading.motorRPM = motorRPM / duration
             reading.isActive = isActive
+        }
+    }
+
+    /// What decides the currents: the parts, their values and which pins are joined. Moving a part or
+    /// redrawing a wire leaves it equal.
+    private struct ElectricalCircuit: Equatable {
+        private struct Part: Equatable {
+            var id: UUID
+            var typeID: String
+            var properties: [String: PropertyValue]
+            /// Nets numbered in the order they are met, as the netlist's own numbers can change freely.
+            var nets: [Int?]
+        }
+
+        private var parts: [Part] = []
+        private var ground: Int?
+
+        init(_ netlist: Netlist) {
+            var numbers: [Int: Int] = [:]
+            for flat in netlist.components {
+                let nets = flat.descriptor.pins.map { pin -> Int? in
+                    guard let net = netlist.net(flat.instance.id, pin.id) else { return nil }
+                    let number = numbers[net] ?? numbers.count
+                    numbers[net] = number
+                    return number
+                }
+                parts.append(Part(
+                    id: flat.instance.id, typeID: flat.instance.typeID,
+                    properties: flat.instance.properties, nets: nets
+                ))
+            }
+            ground = netlist.groundNet.flatMap { numbers[$0] }
         }
     }
 
@@ -303,7 +338,11 @@ public final class CircuitSimulator {
         }
 
         if !wasCached {
-            isDiscontinuous = true
+            let circuit = ElectricalCircuit(netlist)
+            if circuit != lastCircuit {
+                isDiscontinuous = true
+            }
+            lastCircuit = circuit
         }
 
         var problemsFound = SolveProblems()

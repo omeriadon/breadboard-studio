@@ -179,6 +179,48 @@ public struct BreadboardSpec: Hashable, Sendable {
         .custom: BreadboardSpec(kind: .custom, columns: 20, hasTopPowerRails: true, hasBottomPowerRails: true, hasTerminalStrips: true)
     ]
 
+    private struct CustomSize: Hashable {
+        var columns: Int
+        var hasTopPowerRails: Bool
+        var hasBottomPowerRails: Bool
+        var hasTerminalStrips: Bool
+    }
+
+    private final class CustomCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var specs: [CustomSize: BreadboardSpec] = [:]
+
+        func spec(for size: CustomSize, make: () -> BreadboardSpec) -> BreadboardSpec {
+            lock.withLock {
+                if let spec = specs[size] { return spec }
+                let spec = make()
+                specs[size] = spec
+                return spec
+            }
+        }
+    }
+
+    private static let customCache = CustomCache()
+
+    /// A custom board's holes, built once per size: every hole lookup asks for them.
+    static func custom(
+        columns: Int,
+        hasTopPowerRails: Bool,
+        hasBottomPowerRails: Bool,
+        hasTerminalStrips: Bool
+    ) -> BreadboardSpec {
+        let size = CustomSize(
+            columns: columns, hasTopPowerRails: hasTopPowerRails,
+            hasBottomPowerRails: hasBottomPowerRails, hasTerminalStrips: hasTerminalStrips
+        )
+        return customCache.spec(for: size) {
+            BreadboardSpec(
+                kind: .custom, columns: columns, hasTopPowerRails: hasTopPowerRails,
+                hasBottomPowerRails: hasBottomPowerRails, hasTerminalStrips: hasTerminalStrips
+            )
+        }
+    }
+
     public static func spec(for kind: BreadboardKind) -> BreadboardSpec {
         cache[kind] ?? cache[.custom]!
     }
@@ -219,8 +261,7 @@ public struct BreadboardInstance: Hashable, Codable, Sendable, Identifiable {
 
     public var spec: BreadboardSpec {
         if kind == .custom {
-            return BreadboardSpec(
-                kind: .custom,
+            return BreadboardSpec.custom(
                 columns: max(4, min(100, customColumns ?? 20)),
                 hasTopPowerRails: customHasTopPowerRails ?? true,
                 hasBottomPowerRails: customHasBottomPowerRails ?? true,

@@ -410,7 +410,11 @@ struct OpAmpModel: ComponentSimulationModel {
         let changes = c.state["regionChanges"] ?? 0
         // A clipping output has the larger resistance, so the load current lowers the point at which
         // clipping starts. Both sides of that point then give the same output.
-        let flowing = (c.state["target"] ?? 0) - c.voltage("out")
+        // The voltages were solved with the previous region, so its target at those same voltages gives
+        // the current. The target worked out an iteration ago belongs to other voltages, and would put
+        // the clipping point volts away on a low supply.
+        let held = previous == 0 ? ideal : (previous > 0 ? high : low)
+        let flowing = held - c.voltage("out")
         let amps = min(max(flowing / (previous == 0 ? Part.outputResistance : Part.saturatedResistance), -Part.shortCircuitCurrent), Part.shortCircuitCurrent)
         let extra = Part.saturatedResistance - Part.outputResistance
         let ceiling = high - extra * max(amps, 0)
@@ -435,7 +439,6 @@ struct OpAmpModel: ComponentSimulationModel {
         let sourcing: Double = target >= c.voltage("out") ? 1 : 0
         if sourcing != (c.state["sourcing"] ?? 1) { c.requireIteration() }
         c.state["sourcing"] = sourcing
-        c.state["target"] = target
         let rail = sourcing == 1 ? "vcc" : "vee"
         let ohms = region == 0 ? Part.outputResistance : Part.saturatedResistance
 

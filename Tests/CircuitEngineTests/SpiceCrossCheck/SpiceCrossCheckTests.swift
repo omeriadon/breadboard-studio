@@ -190,6 +190,19 @@ import CircuitCore
         #expect(warnings(vcc: 15, vee: -15, input: 14).contains { $0.contains("within 2 V") })
     }
 
+    /// The clipping point moves with the load current, which on a low supply once made this never settle.
+    @Test(arguments: [1.0, 1.5, 2.5, 3.5, 4.0])
+    func followerSettlesOnASingleFiveVoltSupply(input: Double) {
+        var bench = SpiceBench()
+        bench.source("p", "0", 5)
+        bench.source("in", "0", input)
+        bench.resistor("out", "0", 10_000)
+        _ = bench.part("op_amp", ["inPos": "in", "inNeg": "out", "out": "out", "vcc": "p", "vee": "0"])
+        let snapshot = CircuitSimulator().solveDC(document: bench.document())
+        #expect(snapshot.isConverged)
+        #expect(abs(bench.voltage("out", in: snapshot) - input) < 1e-3)
+    }
+
     @Test func timer555ReportsOutOfRangeAndReversedSupply() {
         func warnings(supply: Double) -> [String] {
             var bench = SpiceBench()
