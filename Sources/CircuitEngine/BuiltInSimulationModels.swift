@@ -390,11 +390,16 @@ struct OpAmpModel: ComponentSimulationModel {
     let modelID = "op_amp"
     private typealias Part = DatasheetLimits.LM741
 
+    private func hasHeadroom(_ c: StampContext) -> Bool {
+        let lost = (c.isConnected("vcc") ? Part.headroom : 0) + (c.isConnected("vee") ? Part.headroom : 0)
+        return c.voltage("vcc", "vee") >= lost
+    }
+
     /// The highest and lowest the output can go. An unwired rail reads as ground, with no headroom.
     private func swing(_ c: StampContext) -> (low: Double, high: Double) {
         let low = c.voltage("vee") + (c.isConnected("vee") ? Part.headroom : 0)
         let high = c.voltage("vcc") - (c.isConnected("vcc") ? Part.headroom : 0)
-        if high < low {
+        if !hasHeadroom(c) {
             let middle = (c.voltage("vcc") + c.voltage("vee")) / 2
             return (middle, middle)
         }
@@ -404,6 +409,24 @@ struct OpAmpModel: ComponentSimulationModel {
     func stamp(_ c: inout StampContext) {
         let gain = c.double("openLoopGain", Part.openLoopGain)
         let (low, high) = swing(c)
+        // Too little supply, or a reversed one, leaves the output between the rails whatever the input
+        // is. The first stamp of all has no solved voltages to judge the supply by.
+        let isStarved = c.state["hasStamped"] == 1 && !hasHeadroom(c)
+        if isStarved != (c.state["starved"] == 1) { c.requireIteration() }
+        c.state["hasStamped"] = 1
+        c.state["starved"] = isStarved ? 1 : 0
+        if isStarved {
+            c.state["region"] = 0
+            c.state["limit"] = 0
+            let sourcing: Double = high >= c.voltage("out") ? 1 : 0
+            if sourcing != (c.state["sourcing"] ?? 1) { c.requireIteration() }
+            c.state["sourcing"] = sourcing
+            c.outputStage(
+                "out", rail: sourcing == 1 ? "vcc" : "vee",
+                terms: [("vcc", nil, 0.5), ("vee", nil, 0.5)], ohms: Part.saturatedResistance
+            )
+            return
+        }
         let ideal = gain * c.voltage("inPos", "inNeg")
         let previous = c.state["region"] ?? 0
         var region = previous

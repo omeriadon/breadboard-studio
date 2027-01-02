@@ -203,6 +203,29 @@ import CircuitCore
         #expect(abs(bench.voltage("out", in: snapshot) - input) < 1e-3)
     }
 
+    /// Supply, supply, input and the output expected. The last two have too little or reversed supply.
+    private static let followers: [(Double, Double, Double, Double)] = [
+        (5, 0, 2.5, 2.5),
+        (5, 0, 0.5, 0.7159663),
+        (5, 0, 4.5, 4.1879168),
+        (1, 0, 0.5, 0.4903884),
+        (-12, 12, 5, 0)
+    ]
+
+    @Test(arguments: followers)
+    func opAmpUnityFollowerConvergesAcrossSupplyRanges(vcc: Double, vee: Double, input: Double, expected: Double) {
+        var bench = SpiceBench()
+        bench.source("p", "0", vcc)
+        bench.source("n", "0", vee)
+        bench.source("in", "0", input)
+        bench.resistor("out", "0", 10_000)
+        bench.part("op_amp", ["inPos": "in", "inNeg": "out", "out": "out", "vcc": "p", "vee": "n"])
+        let snapshot = CircuitSimulator().solveDC(document: bench.document())
+        #expect(snapshot.isConverged)
+        let out = bench.voltage("out", in: snapshot)
+        #expect(abs(out - expected) < 1e-3, "vcc=\(vcc), vee=\(vee), in=\(input): got \(out), expected \(expected)")
+    }
+
     @Test func timer555ReportsOutOfRangeAndReversedSupply() {
         func warnings(supply: Double) -> [String] {
             var bench = SpiceBench()
