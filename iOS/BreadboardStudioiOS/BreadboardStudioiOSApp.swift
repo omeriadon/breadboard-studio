@@ -55,6 +55,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         configurationForConnecting connectingSceneSession: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
+        // A TV or monitor shows what the device shows, not an editor of its own.
+        guard connectingSceneSession.role == .windowApplication else {
+            return UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        }
         pendingFile = options.urlContexts.first
         let config = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
         config.delegateClass = SceneDelegate.self
@@ -71,7 +75,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     @MainActor
     private func adoptSceneIfNeeded(_ windowScene: UIWindowScene) {
-        guard !(windowScene.delegate is SceneDelegate) else { return }
+        guard windowScene.session.role == .windowApplication, !(windowScene.delegate is SceneDelegate) else { return }
         // UIKit may still be about to make the delegate itself and hand it the file the app was
         // opened with. Taking its place at once would lose that file, so wait a turn.
         DispatchQueue.main.async { [weak self, weak windowScene] in

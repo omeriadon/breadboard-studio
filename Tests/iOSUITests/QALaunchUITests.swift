@@ -48,6 +48,23 @@ final class QALaunchUITests: QAAppTestCase {
     }
 
     func testOpeningAFileWhileTheAppIsClosedShowsTheCircuit() throws {
+        guard #available(iOS 18.0, *) else {
+            // There `open` starts the app without the file, so open one as a person would.
+            openNewCircuit()
+            app.terminate()
+            let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+            files.launch()
+            let circuits = files.cells.matching(NSPredicate(format: "identifier CONTAINS 'breadboard'"))
+            if !circuits.firstMatch.waitForExistence(timeout: 20) {
+                files.tabBars.buttons["Recents"].firstMatch.tap()
+            }
+            XCTAssertTrue(circuits.firstMatch.waitForExistence(timeout: 30), "Files shows no circuit")
+            let circuit = circuits.allElementsBoundByIndex.first { $0.isHittable }
+            try XCTUnwrap(circuit, "no circuit in Files can be tapped").tap()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "Files did not open the app")
+            require("Zoom to Fit", timeout: 60)
+            return
+        }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("ColdOpen.breadboard")
         let circuit = #"{"schemaVersion":1,"title":"ColdOpen","notes":"","breadboards":[],"components":[],"wires":[],"subcircuits":[]}"#
         try Data(circuit.utf8).write(to: file)
