@@ -153,6 +153,50 @@ struct BreadboardAutoLayoutTests {
             #expect(board.hole(atWorldPoint: placedChip.worldPosition(for: pin)) != nil, Comment(rawValue: pin.id))
         }
         #expect(BreadboardAutoLayout.connections(of: result.document) == BreadboardAutoLayout.connections(of: original))
+
+        let again = try BreadboardAutoLayout.layOut(result.document).document
+        #expect(again == result.document)
+    }
+
+    @Test
+    func extraWideDIPFitsOnCustomBoard() throws {
+        var internalComponents: [ComponentInstance] = []
+        var mappings: [SubcircuitPinMapping] = []
+        for i in 0..<62 {
+            let resistor = ComponentInstance(typeID: "resistor", label: "R\(i + 1)", position: GridPoint(x: i * 6, y: 0))
+            internalComponents.append(resistor)
+            mappings.append(SubcircuitPinMapping(
+                externalPinID: "L\(i + 1)", externalLabel: "L\(i + 1)",
+                internalComponentID: resistor.id, internalPinID: "a", side: .left
+            ))
+            mappings.append(SubcircuitPinMapping(
+                externalPinID: "R\(i + 1)", externalLabel: "R\(i + 1)",
+                internalComponentID: resistor.id, internalPinID: "b", side: .right
+            ))
+        }
+        let extraWideDIP = SubcircuitDefinition(
+            typeID: "wide_dip_124",
+            name: "Wide 124-Pin DIP",
+            components: internalComponents,
+            wires: [],
+            pinMappings: mappings
+        )
+        let chip = ComponentInstance(typeID: extraWideDIP.typeID, label: "U1", position: .zero)
+        let original = CircuitDocument(components: [chip], subcircuits: [extraWideDIP])
+
+        let result = try BreadboardAutoLayout.layOut(original)
+        let board = try #require(result.document.breadboards.first)
+        #expect(result.partsBesideBoard.isEmpty)
+        #expect(board.kind == .custom)
+        #expect(board.customColumns == 100)
+        let placedChip = try #require(result.document.component(id: chip.id))
+        let descriptor = try #require(result.document.descriptor(for: placedChip.typeID))
+        let spec = board.spec
+        for pin in descriptor.pins {
+            let local = placedChip.worldPosition(for: pin) - board.position
+            #expect(spec.holeByOffset[local] != nil, Comment(rawValue: pin.id))
+        }
+        #expect(BreadboardAutoLayout.connections(of: result.document) == BreadboardAutoLayout.connections(of: original))
     }
 
     @Test
