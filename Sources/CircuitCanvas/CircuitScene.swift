@@ -161,22 +161,36 @@ public struct CircuitScene {
             .map { .breadboard($0.id) }
     }
 
-    /// Everything whose bounds touch `rect`.
-    public static func selection(in rect: CGRect, of document: CircuitDocument) -> CanvasSelection {
+    /// What a box or lasso picks up. A board is big and always underneath, so it needs to be
+    /// wholly inside in every mode.
+    public static func selection(in region: SelectionRegion, of document: CircuitDocument) -> CanvasSelection {
         var result = CanvasSelection()
         for component in document.components {
             guard let descriptor = document.descriptor(for: component.typeID) else { continue }
-            if rect.intersects(ComponentRenderer.componentWorldBounds(component: component, descriptor: descriptor)) {
+            if region.picks(ComponentRenderer.componentWorldBounds(component: component, descriptor: descriptor)) {
                 result.componentIDs.insert(component.id)
             }
         }
-        for wire in document.wires {
-            if wirePoints(wire, in: document)?.contains(where: rect.contains) == true { result.wireIDs.insert(wire.id) }
+        let whole = SelectionRegion(shape: region.shape, enclosing: true)
+        for board in document.breadboards {
+            let origin = board.position.toCanvasPoint()
+            let rect = CGRect(
+                x: origin.x,
+                y: origin.y,
+                width: CGFloat(board.spec.gridSize.width) * ComponentRenderer.pitch,
+                height: CGFloat(board.spec.gridSize.height) * ComponentRenderer.pitch
+            )
+            if whole.picks(rect) { result.breadboardIDs.insert(board.id) }
         }
-        for label in document.labels where rect.intersects(ComponentRenderer.canvasLabelWorldRect(label)) {
+        for wire in document.wires {
+            if let points = wirePoints(wire, in: document), region.picks(runs: [points]) {
+                result.wireIDs.insert(wire.id)
+            }
+        }
+        for label in document.labels where region.picks(ComponentRenderer.canvasLabelWorldRect(label)) {
             result.labelIDs.insert(label.id)
         }
-        for label in document.netLabels where rect.intersects(ComponentRenderer.netLabelWorldRect(label)) {
+        for label in document.netLabels where region.picks(ComponentRenderer.netLabelWorldRect(label)) {
             result.netLabelIDs.insert(label.id)
         }
         return result
@@ -400,5 +414,26 @@ public struct CircuitScene {
             }
         }
         if options.gridStyle == .crosshairs { ctx.strokePath() } else { ctx.fillPath() }
+    }
+}
+
+extension ComponentRenderer {
+    /// The box or lasso being dragged. A box that only needs to touch is dashed, as in CAD tools.
+    public static func drawSelectionRegion(_ region: SelectionRegion, zoom: CGFloat, theme: CanvasTheme, in ctx: CGContext) {
+        guard let first = region.outline.first else { return }
+        let path = CGMutablePath()
+        path.move(to: first)
+        for point in region.outline.dropFirst() { path.addLine(to: point) }
+        path.closeSubpath()
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setFillColor(theme.selectionFill)
+        ctx.fillPath()
+        ctx.addPath(path)
+        ctx.setStrokeColor(theme.selectionRing)
+        ctx.setLineWidth(1 / zoom)
+        if !region.enclosing { ctx.setLineDash(phase: 0, lengths: [5 / zoom, 3 / zoom]) }
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 }

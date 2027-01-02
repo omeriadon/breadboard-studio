@@ -526,6 +526,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             chain("Select All", #selector(NSText.selectAll(_:)), "a"),
             studio("Select All Components") { [unowned self] in viewModel.selectAllComponents() },
             studio("Select All Wires") { [unowned self] in viewModel.selectAllWires() },
+            submenu("Selection Mode", BoxSelectionRule.allCases.map { rule in
+                studio(rule.title, checked: { [unowned self] in settings.boxSelection == rule }) { [unowned self] in
+                    viewModel.setSetting(\.boxSelection, rule)
+                }
+            }),
             studio("Deselect All", "a", [.command, .shift], when: selected) { [unowned self] in
                 viewModel.selection.clear()
             },
@@ -605,6 +610,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             studio("Update Board from Circuit") { [unowned self] in viewModel.updateBoardFromCircuit() },
             studio("Auto-Route Board") { [unowned self] in viewModel.toggleAutoRoute() },
             studio("Arrange Board Parts") { [unowned self] in viewModel.arrangeBoardParts() },
+            studio("Lay Out on Breadboard", when: { [unowned self] in !viewModel.document.components.isEmpty }) {
+                [unowned self] in viewModel.layOutOnBreadboard()
+            },
             studio("Arrange Schematic") { [unowned self] in viewModel.arrangeSchematic() },
             studio("Check Board") { [unowned self] in viewModel.checkBoard() },
             submenu("PCB Routing Layer", layerItems),
