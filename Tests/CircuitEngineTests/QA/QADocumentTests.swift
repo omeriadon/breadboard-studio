@@ -327,10 +327,8 @@ struct QAEditingTests {
     }
 
     @Test(arguments: [(320.0, 600.0, false), (390, 844, false), (844, 390, false), (679, 800, false), (680, 480, true), (1_024, 768, true), (1_366, 1_024, true), (1_024, 400, false)])
-    func editingNeedsARegularWideWindow(row: (Double, Double, Bool)) {
-        let mode = WorkspaceEditingPolicy.mode(horizontalSizeClass: .regular, width: row.0, height: row.1)
-        #expect((mode == .fullEditor) == row.2)
-        #expect(WorkspaceEditingPolicy.mode(horizontalSizeClass: .compact, width: row.0, height: row.1) == .viewOnly)
+    func sidebarsNeedAWideWindow(row: (Double, Double, Bool)) {
+        #expect(WorkspaceEditingPolicy.fitsSidebar(width: row.0, height: row.1) == row.2)
     }
 }
 

@@ -365,7 +365,6 @@ final class ScreenTourUITests: QAAppTestCase {
 
     func test08PartLibrary() throws {
         begin(8)
-        try XCTSkipUnless(isPad, "only a window that can edit has a part library")
         guard openTemplate(Self.template), showTab("Components") else {
             return
         }
@@ -421,7 +420,6 @@ final class ScreenTourUITests: QAAppTestCase {
 
     func test09EditingTools() throws {
         begin(9)
-        try XCTSkipUnless(isPad, "only a window that can edit has tools")
         guard openFile(named: "Tour Resistor", Self.resistorCircuit) else {
             return
         }
@@ -944,7 +942,7 @@ final class ScreenTourUITests: QAAppTestCase {
         guard button("Step").exists else {
             return
         }
-        press(isPad ? "Edit" : "View")
+        press("Edit")
     }
 
     /// Brings up one page of the side panels, opening the panel it belongs to if need be.

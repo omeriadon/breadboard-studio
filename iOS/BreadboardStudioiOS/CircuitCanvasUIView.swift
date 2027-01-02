@@ -44,6 +44,11 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     private var wireStart: PinEndpoint?
     private var wireTip: CGPoint?
     private var marquee: SelectionRegion?
+    /// Magnifies what the finger covers while it drags a wire or a part.
+    private var loupe: UITextLoupeSession?
+    /// Runs while a wire or a part is dragged, to scroll the canvas at its edges.
+    private var edgeScroll: CADisplayLink?
+    private var dragLocation = CGPoint.zero
 
     /// The document as this view draws it.
     private var shown: CircuitDocument { model.drawnDocument(in: mode) }
@@ -78,6 +83,9 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         model.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.setNeedsDisplay() }
+            .store(in: &observers)
+        model.$isWiring.removeDuplicates().dropFirst()
+            .sink { [weak self] in if !$0 { self?.dropPendingWire() } }
             .store(in: &observers)
         model.reveal.sink { [weak self] id in self?.reveal(id) }.store(in: &observers)
     }
@@ -164,9 +172,11 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     /// The clear area, less the tool rail and the playback pill that float inside it.
     private var fitArea: CGRect {
         clearFrame.inset(
-            by: UIEdgeInsets(top: 8, left: model.canEdit && !model.isSimulating ? 68 : 12, bottom: 8, right: 12)
+            by: UIEdgeInsets(top: 8, left: hasRail ? 68 : 12, bottom: 8, right: 12)
         )
     }
+
+    private var hasRail: Bool { model.canEdit && !model.isSimulating && !model.movesOnlySelected }
 
     /// The part of the view no chrome covers.
     private var clearFrame: CGRect {
@@ -278,6 +288,33 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         return exact ?? near
     }
 
+    /// Whether another pin or hole is too close on screen for a finger to tell it from this one.
+    private func isCrowded(_ endpoint: PinEndpoint, at viewPoint: CGPoint) -> Bool {
+        let pitch = CGFloat(CircuitMetrics.gridPitch)
+        guard !usingPencil, pitch * zoom < WorkspaceEditingPolicy.fingerPitch else { return false }
+        let document = shown
+        let centre = document.worldPosition(for: endpoint)?.toCanvasPoint() ?? world(viewPoint)
+        return [(1, 0), (-1, 0), (0, 1), (0, -1)].contains { dx, dy in
+            let neighbour = CircuitScene.hitTest(
+                CGPoint(x: centre.x + dx * pitch, y: centre.y + dy * pitch), in: document, tolerance: pitch / 4,
+                appearance: model.settings.wireAppearance, wireWidth: model.displayOptions.wireThickness
+            )?.endpoint
+            return neighbour != nil && neighbour != endpoint
+        }
+    }
+
+    private func zoomInToPick(at viewPoint: CGPoint) {
+        zoomBy(WorkspaceEditingPolicy.comfortablePitch / (CGFloat(CircuitMetrics.gridPitch) * zoom), around: viewPoint)
+        model.haptic(.tap)
+    }
+
+    private func dropPendingWire() {
+        guard wireStart != nil else { return }
+        wireStart = nil
+        wireTip = nil
+        setNeedsDisplay()
+    }
+
     private func select(_ hit: CircuitHit?) {
         switch hit {
         case .component(let id), .pin(let id, _): model.selection = CanvasSelection(componentIDs: [id])
@@ -343,18 +380,18 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         }
         if model.canEdit, model.tool == .wire {
             guard let endpoint = target?.endpoint else {
-                wireStart = nil
-                wireTip = nil
-                setNeedsDisplay()
+                model.isWiring = false
                 return
             }
+            // The first tap gets close enough to pick a hole; the next one picks it.
+            if isCrowded(endpoint, at: location) { return zoomInToPick(at: location) }
             if let start = wireStart {
                 model.addWire(from: start, to: endpoint, in: mode)
-                wireStart = nil
-                wireTip = nil
+                model.isWiring = false
             } else {
                 wireStart = endpoint
                 wireTip = point
+                model.isWiring = true
                 model.haptic(.tap)
             }
             setNeedsDisplay()
@@ -364,7 +401,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             if let target { probe(target) }
             return
         }
-        // Switches and buttons respond while simulating, and always in a view-only window.
+        // Switches and buttons respond while simulating, and always on a monitor.
         if model.isSimulating || !model.canEdit {
             switch target {
             case .component(let id) where model.toggle(componentID: id, pinID: nil): return
@@ -386,23 +423,19 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             model.focusedMode = mode
             followsContent = false
             drag = beginDrag(from: touchStart, isScroll: gesture.numberOfTouches == 0)
+            dragLocation = location
+            startDragAids()
             fallthrough
         case .changed:
+            dragLocation = location
             switch drag {
             case .pan:
                 offset.x += translation.x
                 offset.y += translation.y
                 gesture.setTranslation(.zero, in: self)
-            case .move(let start, let original):
-                move(
-                    from: original,
-                    by: CGPoint(x: world(location).x - start.x, y: world(location).y - start.y),
-                    at: location
-                )
-            case .wire(let start):
-                wireStart = start
-                wireTip = world(location)
-                feelSnap(at: location, from: start)
+            case .move, .wire:
+                loupe?.move(to: location, withCaretRect: .null, trackingCaret: false)
+                followDrag()
             case .marquee(var points, let rule):
                 if rule == .lasso || points.count < 2 {
                     points.append(world(location))
@@ -435,6 +468,60 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         setNeedsDisplay()
     }
 
+    /// Takes the dragged wire or part to where the finger is.
+    private func followDrag() {
+        let point = world(dragLocation)
+        switch drag {
+        case .move(let start, let original):
+            move(from: original, by: CGPoint(x: point.x - start.x, y: point.y - start.y), at: dragLocation)
+        case .wire(let start):
+            wireStart = start
+            wireTip = point
+            feelSnap(at: dragLocation, from: start)
+        default:
+            break
+        }
+    }
+
+    private func startDragAids() {
+        switch drag {
+        case .move, .wire: break
+        default: return
+        }
+        if !usingPencil, model.movesOnlySelected {
+            loupe = UITextLoupeSession.begin(at: dragLocation, fromSelectionWidgetView: nil, in: self)
+        }
+        let link = CADisplayLink(target: self, selector: #selector(scrollAtEdge))
+        link.add(to: .main, forMode: .common)
+        edgeScroll = link
+    }
+
+    private func stopDragAids() {
+        loupe?.invalidate()
+        loupe = nil
+        edgeScroll?.invalidate()
+        edgeScroll = nil
+    }
+
+    /// Scrolls faster the closer the finger is to the edge of the clear area.
+    @objc private func scrollAtEdge(_ link: CADisplayLink) {
+        let area = clearFrame
+        let margin: CGFloat = 36
+        func speed(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            if value < low + margin { return min(1, (low + margin - value) / margin) }
+            if value > high - margin { return -min(1, (value - high + margin) / margin) }
+            return 0
+        }
+        let step = 420 * CGFloat(link.targetTimestamp - link.timestamp)
+        let dx = speed(dragLocation.x, area.minX, area.maxX) * step
+        let dy = speed(dragLocation.y, area.minY, area.maxY) * step
+        guard dx != 0 || dy != 0 else { return }
+        offset.x += dx
+        offset.y += dy
+        followDrag()
+        setNeedsDisplay()
+    }
+
     /// A tick each time the loose end of a wire reaches a different pin or hole.
     private func feelSnap(at location: CGPoint, from start: PinEndpoint) {
         let endpoint = hit(location)?.endpoint
@@ -459,12 +546,18 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         let target = hit(start)
         switch model.tool {
         case .wire:
-            if let endpoint = target?.endpoint { return .wire(start: endpoint) }
+            // With one end tapped, or holes too small to pick, a drag goes looking for the right one.
+            if model.isWiring { return .pan }
+            if let endpoint = target?.endpoint, !isCrowded(endpoint, at: start) { return .wire(start: endpoint) }
         case .select:
             switch target {
             case .component, .pin, .label, .netLabel:
-                if let target, !isSelected(target) { select(target) }
-                return startMove(at: start)
+                if let target, isSelected(target) { return startMove(at: start) }
+                // Parts fill a small screen, so there a drag pans until one is tapped.
+                if !model.movesOnlySelected || usingPencil {
+                    select(target)
+                    return startMove(at: start)
+                }
             case .breadboard, .hole:
                 // Boards fill the screen, so they move only once selected; otherwise the drag pans.
                 if let target, isSelected(target) { return startMove(at: start) }
@@ -493,6 +586,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     }
 
     private func endDrag() {
+        stopDragAids()
         if case .move = drag { model.commitUndoGroup() }
         drag = nil
         marquee = nil

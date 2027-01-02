@@ -12,7 +12,7 @@ enum WorkspaceArrangement: Equatable {
     case narrow
 
     init(size: CGSize) {
-        if size.width >= WorkspaceEditingPolicy.minimumEditorWidth, size.height >= WorkspaceEditingPolicy.minimumEditorHeight {
+        if WorkspaceEditingPolicy.fitsSidebar(width: size.width, height: size.height) {
             self = .wide
         } else if size.width >= 560, size.width > size.height {
             self = .short
@@ -36,14 +36,14 @@ final class WorkspaceChromeController: ObservableObject {
     @Published var showsPanel = false
 }
 
-/// One screen for every window size. Everything for viewing and simulating is always here;
-/// editing needs a window big enough to do it in.
+/// One screen for every window size. Everything for viewing, simulating and editing is always
+/// here; the size only decides where it goes. A device set up as a monitor leaves out editing.
 struct AdaptiveWorkspaceView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var settings: StudioSettings
     @ObservedObject var chrome: WorkspaceChromeController
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @AppStorage(WorkspaceEditingPolicy.monitorOnlyKey) private var isMonitor = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var handle = CanvasHandle()
@@ -61,11 +61,7 @@ struct AdaptiveWorkspaceView: View {
     var body: some View {
         GeometryReader { proxy in
             let arrangement = WorkspaceArrangement(size: proxy.size)
-            let mode = WorkspaceEditingPolicy.mode(
-                horizontalSizeClass: sizeClass.map { $0 == .regular ? .regular : .compact },
-                width: proxy.size.width,
-                height: proxy.size.height
-            )
+            let mode = WorkspaceEditingPolicy.mode(monitorOnly: isMonitor)
             let fitsBoth = proxy.size.width >= WorkspaceEditingPolicy.dualSidebarWidth
             let isSplit = model.splitView != nil
             ZStack {
@@ -110,6 +106,10 @@ struct AdaptiveWorkspaceView: View {
             .onChange(of: isSplit) { _, split in
                 if split { handle.visibleFrame = .zero }
             }
+            .onChange(of: model.placement) { _, placing in
+                // The panel covers the canvas the part goes on.
+                if placing != nil { chrome.showsPanel = false }
+            }
             .onChange(of: chrome.showsLibrary) { _, shown in
                 if shown, !fitsBoth { chrome.showsInspector = false }
             }
@@ -151,8 +151,7 @@ struct AdaptiveWorkspaceView: View {
                         libraryTab = .components
                         chrome.showsLibrary = true
                     } else {
-                        panelTab = .components
-                        chrome.showsPanel = true
+                        openPanel(.components, detent: .large)
                     }
                     model.wantsComponentSearch = true
                 }
@@ -163,7 +162,7 @@ struct AdaptiveWorkspaceView: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
-        // The keyboard must not shrink the window into view-only mid-typing.
+        // The keyboard must not rearrange the window mid-typing.
         .ignoresSafeArea(.keyboard)
         .preferredColorScheme(colorScheme)
         .onChange(of: scenePhase) { _, phase in model.setActive(phase != .background) }
@@ -191,11 +190,13 @@ struct AdaptiveWorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
-                if !isSplit, showsTools { ToolRail(model: model, handle: handle) }
+                if !isSplit, showsTools, arrangement == .wide { ToolRail(model: model, handle: handle) }
             }
             .overlay(alignment: .top) {
                 if model.placement != nil {
-                    placementBanner
+                    banner("Tap the canvas to place") { model.placement = nil }
+                } else if model.isWiring {
+                    banner("Tap where the wire ends") { model.isWiring = false }
                 } else if let notice = model.notice {
                     Label(notice, systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline.weight(.medium))
@@ -209,6 +210,14 @@ struct AdaptiveWorkspaceView: View {
             }
             .overlay(alignment: .bottomLeading) {
                 if !isSplit { boardControls(for: model.primaryView) }
+            }
+            .overlay(alignment: .bottom) {
+                if arrangement != .wide, showsTools, !model.selection.isEmpty {
+                    SelectionBar(model: model) { openPanel(.properties, detent: .medium) }
+                        // Clear of the zoom buttons on a phone's width.
+                        .padding(.trailing, arrangement == .narrow ? StudioUI.touch + inset : 0)
+                        .transition(.opacity)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if arrangement == .wide, model.showsMeter {
@@ -240,23 +249,49 @@ struct AdaptiveWorkspaceView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .glassPanel()
             }
-            ControlBar(
-                model: model,
-                settings: settings,
-                onToggleScope: {
-                    model.showsProbe.toggle()
-                    if arrangement != .wide, model.showsProbe { model.showsMeter = false }
-                },
-                onToggleMeter: {
-                    model.showsMeter.toggle()
-                    model.multimeter.placementMode = model.showsMeter && model.multimeter.redEndpoint == nil
-                        ? .placingRed : .none
-                    if arrangement != .wide, model.showsMeter { model.showsProbe = false }
+            if arrangement == .wide || !model.canEdit || model.isSimulating || model.primaryView == .board3D {
+                controlBar(arrangement)
+            } else if arrangement == .short {
+                HStack(spacing: inset) {
+                    editBar
+                    controlBar(arrangement)
                 }
-            )
+            } else {
+                editBar
+                controlBar(arrangement)
+            }
         }
         .animation(.snappy(duration: 0.25), value: model.showsProbe)
         .animation(.snappy(duration: 0.25), value: model.showsMeter)
+    }
+
+    private var editBar: some View {
+        EditBar(model: model, handle: handle, showsTools: showsTools) {
+            openPanel(.components, detent: .large)
+        }
+    }
+
+    private func controlBar(_ arrangement: WorkspaceArrangement) -> some View {
+        ControlBar(
+            model: model,
+            settings: settings,
+            onToggleScope: {
+                model.showsProbe.toggle()
+                if arrangement != .wide, model.showsProbe { model.showsMeter = false }
+            },
+            onToggleMeter: {
+                model.showsMeter.toggle()
+                model.multimeter.placementMode = model.showsMeter && model.multimeter.redEndpoint == nil
+                    ? .placingRed : .none
+                if arrangement != .wide, model.showsMeter { model.showsProbe = false }
+            }
+        )
+    }
+
+    private func openPanel(_ tab: SidebarTab, detent: PresentationDetent) {
+        panelTab = tab
+        self.detent = detent
+        chrome.showsPanel = true
     }
 
     private func viewBar(arrangement: WorkspaceArrangement) -> some View {
@@ -302,7 +337,7 @@ struct AdaptiveWorkspaceView: View {
             let layout = isSideBySide
                 ? AnyLayout(HStackLayout(spacing: inset)) : AnyLayout(VStackLayout(spacing: inset))
             layout {
-                pane(model.primaryView, isSecond: false)
+                pane(model.primaryView, isSecond: false, arrangement: arrangement)
                     // On wide windows, align both circuits horizontally below the second pane's picker.
                     // Short landscape phones have tight vertical space and use the full height.
                     .padding(.top, isSideBySide && arrangement == .wide ? StudioUI.touch + inset : 0)
@@ -312,7 +347,7 @@ struct AdaptiveWorkspaceView: View {
                             label: "Split view",
                             selection: Binding(get: { second }, set: { model.showInSplit($0) })
                         )
-                        pane(second, isSecond: true)
+                        pane(second, isSecond: true, arrangement: arrangement)
                     }
                 }
             }
@@ -320,7 +355,7 @@ struct AdaptiveWorkspaceView: View {
     }
 
     /// One half of a split, with the controls that act on it inside its own bounds.
-    private func pane(_ view: StudioView, isSecond: Bool) -> some View {
+    private func pane(_ view: StudioView, isSecond: Bool, arrangement: WorkspaceArrangement) -> some View {
         let shape = RoundedRectangle(cornerRadius: StudioUI.panelRadius, style: .continuous)
         // One set of zoom buttons serves both panes. The 3D view has no use for them.
         let hasZoom = isSecond ? view != .board3D : model.splitView == .board3D && view != .board3D
@@ -329,7 +364,7 @@ struct AdaptiveWorkspaceView: View {
             .overlay { shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1) }
             .overlay { EmptyViewHint(model: model, view: view) }
             .overlay(alignment: .topLeading) {
-                if !isSecond, showsTools {
+                if !isSecond, showsTools, arrangement == .wide {
                     ToolRail(model: model, handle: handle)
                         .padding(inset)
                 }
@@ -348,11 +383,11 @@ struct AdaptiveWorkspaceView: View {
             }
     }
 
-    private var placementBanner: some View {
+    private func banner(_ text: String, onCancel: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
-            Text("Tap the canvas to place")
+            Text(text)
                 .font(.subheadline.weight(.medium))
-            Button("Cancel") { model.placement = nil }
+            Button("Cancel", action: onCancel)
                 .font(.subheadline.weight(.semibold))
                 .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
                 .contentShape(.rect)
@@ -364,7 +399,7 @@ struct AdaptiveWorkspaceView: View {
     // MARK: - Sidebars
 
     private var libraryTabs: [SidebarTab] {
-        // Placing parts needs a window that can edit.
+        // A monitor has no use for parts to place.
         model.canEdit ? SidebarTab.library : SidebarTab.library.filter { $0 != .components }
     }
 
@@ -402,6 +437,7 @@ struct AdaptiveWorkspaceView: View {
     private func adopt(_ new: Arrangement, fitsBoth: Bool) {
         let canEdit = new.mode == .fullEditor
         model.canEdit = canEdit
+        model.movesOnlySelected = new.arrangement != .wide
         chrome.canEdit = canEdit
         chrome.arrangement = new.arrangement
         chrome.showsPanel = false
@@ -451,7 +487,7 @@ private struct EmptyViewHint: View {
                     .accessibilityHidden(true)
                 Text("Nothing here yet")
                     .font(.headline)
-                Text(model.canEdit ? "Choose a part in the Library, then tap the canvas." : "Parts are added on a larger screen.")
+                Text(model.canEdit ? "Choose a part, then tap the canvas." : "This device is set to Monitor Only.")
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
             }
@@ -576,9 +612,109 @@ private struct ToolRail: View {
                         model.flipSelection()
                     }
                 }
+                if model.canDuplicate {
+                    PanelButton(title: "Duplicate", symbol: "plus.square.on.square") { model.duplicateSelection() }
+                        .keyboardShortcut("d", modifiers: [.command])
+                }
                 PanelButton(title: "Delete", symbol: "trash", tint: .red) { model.deleteSelection() }
                     .keyboardShortcut(.delete, modifiers: [])
             }
         }
+    }
+}
+
+/// The editing tools of a small window, in one row within reach of a thumb.
+private struct EditBar: View {
+    @ObservedObject var model: EditorModel
+    let handle: CanvasHandle
+    /// The board views only have undo and redo.
+    let showsTools: Bool
+    let onAdd: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(CanvasTool.allCases)
+            // Dragging pans anyway, and the scope probes with a tap, so these two can fold away.
+            row([.select, .wire])
+        }
+        .padding(.horizontal, 6)
+        .glassChrome(
+            RoundedRectangle(cornerRadius: StudioUI.panelRadius, style: .continuous), trimming: .vertical, by: 1)
+    }
+
+    private func row(_ tools: [CanvasTool]) -> some View {
+        HStack(spacing: 0) {
+            if showsTools {
+                PanelButton(title: "Add Part", symbol: "plus", action: onAdd)
+                ForEach(tools) { tool in
+                    PanelButton(title: tool.displayName, symbol: tool.systemImage, isOn: model.tool == tool) {
+                        model.tool = tool
+                    }
+                }
+                more(CanvasTool.allCases.filter { !tools.contains($0) })
+                Divider().frame(height: 26).padding(.horizontal, 2)
+            }
+            PanelButton(title: "Undo", symbol: "arrow.uturn.backward") { model.undo() }
+                .disabled(!model.canUndo)
+                .opacity(model.canUndo ? 1 : 0.4)
+            PanelButton(title: "Redo", symbol: "arrow.uturn.forward") { model.redo() }
+                .disabled(!model.canRedo)
+                .opacity(model.canRedo ? 1 : 0.4)
+        }
+    }
+
+    private func more(_ folded: [CanvasTool]) -> some View {
+        Menu {
+            ForEach(folded) { tool in
+                Button(tool.displayName, systemImage: tool.systemImage) { model.tool = tool }
+            }
+            Button("Lay Out on Breadboard", systemImage: "wand.and.stars") {
+                if model.layOutOnBreadboard() {
+                    Task { @MainActor in handle.zoomToFit() }
+                }
+            }
+            Button("Select All", systemImage: "checkmark.rectangle.stack") { model.selectAll() }
+            Toggle("Select by Dragging", systemImage: "hand.draw", isOn: $model.dragSelects)
+            Picker("Selection Shape", selection: Binding(
+                get: { model.settings.boxSelection }, set: { model.settings.boxSelection = $0 }
+            )) {
+                ForEach(BoxSelectionRule.allCases, id: \.self) { Label($0.title, systemImage: $0.systemImage).tag($0) }
+            }
+            .pickerStyle(.menu)
+        } label: {
+            // A folded tool that is in use shows here, or nothing would say which one is on.
+            let active = folded.first { $0 == model.tool }
+            Image(systemName: active?.systemImage ?? "ellipsis")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(active != nil || model.dragSelects ? Color.studioAccent : .primary)
+                .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
+                .contentShape(.rect)
+        }
+        .accessibilityLabel("More Tools")
+    }
+}
+
+/// What can be done to the selection, shown only while there is one.
+private struct SelectionBar: View {
+    @ObservedObject var model: EditorModel
+    let onProperties: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            PanelButton(title: "Properties", symbol: "slider.horizontal.3", action: onProperties)
+            if !model.selection.componentIDs.isEmpty {
+                PanelButton(title: "Rotate", symbol: "rotate.right") { model.rotateSelection() }
+                PanelButton(title: "Flip", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right") {
+                    model.flipSelection()
+                }
+            }
+            if model.canDuplicate {
+                PanelButton(title: "Duplicate", symbol: "plus.square.on.square") { model.duplicateSelection() }
+            }
+            PanelButton(title: "Delete", symbol: "trash", tint: .red) { model.deleteSelection() }
+        }
+        .padding(.horizontal, 6)
+        .glassChrome(Capsule(), trimming: .vertical, by: 1)
+        .fixedSize()
     }
 }

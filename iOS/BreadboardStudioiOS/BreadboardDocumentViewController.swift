@@ -117,8 +117,30 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         Task { @MainActor [weak self] in self?.openPendingExternalFile() }
         if #unavailable(iOS 18.0), document == nil, !hasPresentedLegacyBrowser, presentedViewController == nil {
             hasPresentedLegacyBrowser = true
-            browser.modalPresentationStyle = .fullScreen
-            present(browser, animated: false)
+            presentBrowser(animated: false)
+        }
+    }
+
+    /// Before iOS 18 there is no launch screen, so the file browser covers the window instead.
+    private func presentBrowser(animated: Bool) {
+        browser.modalPresentationStyle = .fullScreen
+        present(browser, animated: animated)
+    }
+
+    private func returnToBrowser() {
+        let closing = document
+        let scope = scopedURL
+        scopedURL = nil
+        document = nil
+        if let closing, !closing.documentState.contains(.closed) {
+            close(closing, releasing: scope)
+        } else {
+            scope?.stopAccessingSecurityScopedResource()
+        }
+        if presentedViewController != nil {
+            dismiss(animated: false) { [weak self] in self?.presentBrowser(animated: true) }
+        } else {
+            presentBrowser(animated: true)
         }
     }
 
@@ -281,6 +303,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         }
         navigationItem.leftBarButtonItems = nil
         navigationItem.rightBarButtonItems = nil
+        navigationItem.pinnedTrailingGroup = nil
         syncItem = nil
         settingsItem = nil
     }
@@ -377,10 +400,15 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
                 sync, settings
             ]
         }
-        if chrome.canEdit {
+        // A smaller window has these in its bar of tools.
+        if chrome.canEdit, chrome.arrangement == .wide {
             let undo = item("Undo", "arrow.uturn.backward", isEnabled: model.canUndo) { [weak model] in model?.undo() }
             let redo = item("Redo", "arrow.uturn.forward", isEnabled: model.canRedo) { [weak model] in model?.redo() }
-            trailing += trailing.isEmpty ? [redo, undo] : [.fixedSpace(12), redo, undo]
+            trailing += [.fixedSpace(12), redo, undo]
+        }
+        // From iOS 18 the system puts its own way back to the circuits here.
+        if #unavailable(iOS 18.0) {
+            leading.insert(item("Circuits", "chevron.backward") { [weak self] in self?.returnToBrowser() }, at: 0)
         }
         navigationItem.leftBarButtonItems = leading.isEmpty ? nil : leading
         navigationItem.rightBarButtonItems = trailing
@@ -754,7 +782,23 @@ extension BreadboardDocumentViewController: @MainActor UIDocumentBrowserViewCont
             presentStarterTemplates(from: controller, importHandler: importHandler)
             return
         }
+        // Before iOS 18 the browser has one button for both.
+        if #unavailable(iOS 18.0) {
+            let choice = UIAlertController(title: "New Circuit", message: nil, preferredStyle: .alert)
+            choice.addAction(UIAlertAction(title: "Blank Circuit", style: .default) { [weak self] _ in
+                self?.createBlankDocument(importHandler)
+            })
+            choice.addAction(UIAlertAction(title: "Starter Templates", style: .default) { [weak self] _ in
+                self?.presentStarterTemplates(from: controller, importHandler: importHandler)
+            })
+            choice.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in importHandler(nil, .none) })
+            controller.present(choice, animated: true)
+            return
+        }
+        createBlankDocument(importHandler)
+    }
 
+    private func createBlankDocument(_ importHandler: (URL?, UIDocumentBrowserViewController.ImportMode) -> Void) {
         do {
             let url = try writeBlankTemporaryDocument()
             importHandler(url, .move)

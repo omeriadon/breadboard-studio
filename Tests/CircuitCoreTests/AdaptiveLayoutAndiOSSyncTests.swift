@@ -6,29 +6,23 @@ import Testing
 
 @Suite("Adaptive layout and shared iOS canvas")
 struct AdaptiveLayoutAndiOSSyncTests {
-    @Test("The window decides between editing and viewing", arguments: [
-        ("iPhone portrait", WorkspaceSizeClass.compact, 393.0, 759.0, WorkspaceMode.viewOnly),
-        ("iPhone landscape", .compact, 852.0, 372.0, .viewOnly),
-        ("Large iPhone landscape", .regular, 832.0, 409.0, .viewOnly),
-        ("iPad Slide Over", .compact, 320.0, 1150.0, .viewOnly),
-        ("iPad half Split View", .compact, 678.0, 1000.0, .viewOnly),
-        ("iPad two-thirds Split View", .regular, 782.0, 1000.0, .fullEditor),
-        ("iPad full screen", .regular, 820.0, 1136.0, .fullEditor),
-        ("Small Stage Manager window", .regular, 640.0, 700.0, .viewOnly),
-        ("Wide Stage Manager window", .regular, 1100.0, 760.0, .fullEditor),
-        ("Exactly the minimum", .regular, 680.0, 480.0, .fullEditor),
-    ])
-    func windowModes(
-        name: String, sizeClass: WorkspaceSizeClass, width: Double, height: Double, expected: WorkspaceMode
-    ) {
-        #expect(WorkspaceEditingPolicy.mode(horizontalSizeClass: sizeClass, width: width, height: height) == expected)
+    @Test("Only the monitor setting stops a window from editing")
+    func editingModes() {
+        #expect(WorkspaceEditingPolicy.mode(monitorOnly: false) == .fullEditor)
+        #expect(WorkspaceEditingPolicy.mode(monitorOnly: true) == .viewOnly)
     }
 
-    @Test("An unknown size class or a narrow regular window is view only")
-    func conservativeDefaults() {
-        #expect(WorkspaceEditingPolicy.mode(horizontalSizeClass: nil, width: 1200) == .viewOnly)
-        #expect(WorkspaceEditingPolicy.mode(horizontalSizeClass: .regular, width: 679) == .viewOnly)
-        #expect(WorkspaceEditingPolicy.mode(horizontalSizeClass: .compact, width: 1200) == .viewOnly)
+    @Test("The window decides where the controls go", arguments: [
+        ("iPhone portrait", 393.0, 759.0, false),
+        ("iPhone landscape", 852.0, 372.0, false),
+        ("iPad Slide Over", 320.0, 1150.0, false),
+        ("iPad two-thirds Split View", 782.0, 1000.0, true),
+        ("iPad full screen", 820.0, 1136.0, true),
+        ("Small Stage Manager window", 640.0, 700.0, false),
+        ("Exactly the minimum", 680.0, 480.0, true),
+    ])
+    func sidebars(name: String, width: Double, height: Double, expected: Bool) {
+        #expect(WorkspaceEditingPolicy.fitsSidebar(width: width, height: height) == expected)
     }
 
     private let resistor = ComponentInstance(

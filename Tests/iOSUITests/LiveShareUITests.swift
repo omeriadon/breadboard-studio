@@ -13,6 +13,11 @@ final class LiveShareUITests: QAAppTestCase {
         try await super.setUp()
     }
 
+    /// The join test flips a switch with one tap, which on an editor would select it.
+    override var launchArguments: [String] {
+        ["-studio.monitorOnly", name.contains("test1") ? "YES" : "NO"]
+    }
+
     private func say(_ step: String) {
         print("LIVE_SHARE \(step)")
         fflush(stdout)
