@@ -184,7 +184,7 @@ private struct SavedPartsList: View {
             .accessibilityLabel("Actions for \(StudioUI.plainMarkup(part.name))")
         }
         .padding(.leading, 6)
-        .background(isSelected ? Color.studioAccent.opacity(0.18) : .clear, in: .rect(cornerRadius: 10))
+        .background(isSelected ? Color.studioAccent.opacity(0.18) : .clear, in: .rect(cornerRadius: StudioUI.rowRadius))
     }
 }
 
@@ -286,7 +286,7 @@ private struct OutlineList: View {
             }
             .padding(.horizontal, 8)
             .frame(minHeight: StudioUI.touch)
-            .background(isSelected ? Color.studioAccent.opacity(0.22) : .clear, in: .rect(cornerRadius: 10))
+            .background(isSelected ? Color.studioAccent.opacity(0.22) : .clear, in: .rect(cornerRadius: StudioUI.rowRadius))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

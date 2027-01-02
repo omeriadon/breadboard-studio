@@ -112,12 +112,30 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = navigationController
         window.makeKeyAndVisible()
+        #if DEBUG
+        narrowForTests(window)
+        #endif
 
         self.window = window
         self.documentViewController = rootDocumentVC
 
         if let file { open(file) }
     }
+
+    #if DEBUG
+    /// UI tests cannot drag the divider of an iPad's Split View, so they launch with
+    /// `-studio.windowWidth` to get a window of that width.
+    private func narrowForTests(_ window: UIWindow) {
+        let width = CGFloat(UserDefaults.standard.double(forKey: "studio.windowWidth"))
+        guard width > 0, UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let screen = window.screen.bounds
+        guard width < screen.width else { return }
+        // At the left edge, as the first of two apps side by side.
+        window.frame = CGRect(x: 0, y: 0, width: width, height: screen.height)
+        // A narrow window of an iPad is compact, as it is beside another app.
+        if width < 640 { window.traitOverrides.horizontalSizeClass = .compact }
+    }
+    #endif
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         if let file = URLContexts.first { open(file) }

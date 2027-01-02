@@ -240,14 +240,14 @@ struct ComponentLibraryView: View {
         .padding(.vertical, 5)
         .frame(minHeight: StudioUI.touch)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous)
                 .fill(isSelected ? Color.studioAccent.opacity(0.18) : Color.clear)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous)
                 .strokeBorder(isSelected ? Color.studioAccent.opacity(0.55) : Color.clear, lineWidth: 1)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous))
     }
 
     private static func breadboardSubtitle(for kind: BreadboardKind) -> String {
@@ -297,7 +297,10 @@ struct InspectorView: View {
         .scrollContentBackground(.hidden)
         .background(Color.clear)
         .sidebarTopBar {
-            inspectorHeader
+            // With nothing chosen the panel's own heading says enough.
+            if !model.selection.componentIDs.isEmpty || !model.selection.wireIDs.isEmpty {
+                inspectorHeader
+            }
         }
     }
 
@@ -490,9 +493,9 @@ private struct InspectorCard<Content: View>: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
             )
         }
@@ -522,7 +525,7 @@ private struct CommitField: View {
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 8)
                 .frame(minHeight: StudioUI.touch)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous))
                 .focused($focused)
                 .onSubmit(submit)
                 .frame(maxWidth: 132)
@@ -703,7 +706,7 @@ struct ScopeView: View {
             context.stroke(path, with: .color(color), lineWidth: 1.5)
         }
         .frame(height: Self.plotHeight)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous))
     }
 
     @ViewBuilder

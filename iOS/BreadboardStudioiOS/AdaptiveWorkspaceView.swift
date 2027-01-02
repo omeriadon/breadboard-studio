@@ -146,6 +146,12 @@ struct AdaptiveWorkspaceView: View {
                 Button("Cancel Placement") { model.placement = nil }
                     .keyboardShortcut(.escape, modifiers: [])
                     .disabled(model.placement == nil)
+                Button("Breadboard View") { model.show(.breadboard) }
+                    .keyboardShortcut("1", modifiers: [.command, .control])
+                Button("Schematic View") { model.show(.schematic) }
+                    .keyboardShortcut("2", modifiers: [.command, .control])
+                Button("PCB View") { model.show(.pcb) }
+                    .keyboardShortcut("3", modifiers: [.command, .control])
                 Button("3D Preview") { model.show(.board3D) }
                     .keyboardShortcut("4", modifiers: [.command, .control])
                 Button("Find Component") {
@@ -210,9 +216,6 @@ struct AdaptiveWorkspaceView: View {
             .overlay(alignment: .bottomTrailing) {
                 if !isSplit, model.primaryView != .board3D { ZoomControls(handle: handle) }
             }
-            .overlay(alignment: .bottomLeading) {
-                if !isSplit { boardControls(for: model.primaryView) }
-            }
             .overlay(alignment: .bottom) {
                 if arrangement != .wide, showsTools, !model.selection.isEmpty {
                     SelectionBar(model: model) { openPanel(.properties, detent: .medium) }
@@ -221,11 +224,11 @@ struct AdaptiveWorkspaceView: View {
                         .transition(.opacity)
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if arrangement == .wide, model.showsMeter {
-                    MeterView(model: model)
-                        .frame(width: 300)
-                        .glassPanel()
+            .overlay(alignment: .bottomLeading) {
+                if !isSplit {
+                    boardControls(for: model.primaryView)
+                        // Clear of the zoom buttons in the other corner.
+                        .padding(.trailing, model.primaryView == .board3D ? 0 : StudioUI.touch + inset)
                 }
             }
 
@@ -235,12 +238,11 @@ struct AdaptiveWorkspaceView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .glassPanel()
             }
-            if model.showsProbe {
-                ScopeView(model: model)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: arrangement == .short ? 140 : 200)
-                    .glassPanel()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            // The instruments sit under the circuit, never over it.
+            if arrangement == .wide {
+                if model.showsProbe || model.showsMeter { wideInstruments }
+            } else if model.showsProbe {
+                scope(height: arrangement == .short ? 140 : 200)
             }
             if arrangement != .wide, model.showsMeter {
                 ScrollView {
@@ -265,6 +267,37 @@ struct AdaptiveWorkspaceView: View {
         }
         .animation(.snappy(duration: 0.25), value: model.showsProbe)
         .animation(.snappy(duration: 0.25), value: model.showsMeter)
+    }
+
+    private func scope(height: CGFloat) -> some View {
+        ScopeView(model: model)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .glassPanel()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    /// The scope and meter of a wide window, side by side where there is width for both.
+    private var wideInstruments: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: inset) {
+                if model.showsProbe {
+                    scope(height: 200)
+                        .frame(minWidth: 240)
+                }
+                if model.showsMeter { meter.frame(width: 300) }
+            }
+            VStack(spacing: inset) {
+                if model.showsProbe { scope(height: 150) }
+                if model.showsMeter { meter.frame(maxWidth: .infinity) }
+            }
+        }
+    }
+
+    private var meter: some View {
+        MeterView(model: model)
+            .glassPanel()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var editBar: some View {
@@ -335,7 +368,8 @@ struct AdaptiveWorkspaceView: View {
     private func splitPanes(arrangement: WorkspaceArrangement) -> some View {
         let paneSpacing: CGFloat = arrangement == .short ? 4 : inset
         return GeometryReader { proxy in
-            let isSideBySide = proxy.size.width > proxy.size.height
+            // Circuits are wide, so a narrow window stacks them even when it is a little wider than tall.
+            let isSideBySide = proxy.size.width > proxy.size.height && proxy.size.width >= 640
             let layout = isSideBySide
                 ? AnyLayout(HStackLayout(spacing: inset)) : AnyLayout(VStackLayout(spacing: inset))
             layout {
@@ -375,6 +409,7 @@ struct AdaptiveWorkspaceView: View {
                 if !isSecond || view != model.primaryView {
                     boardControls(for: view)
                         .padding(inset)
+                        .padding(.trailing, hasZoom ? StudioUI.touch + inset : 0)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -631,7 +666,8 @@ private struct ToolRail: View {
     }
 }
 
-/// The editing tools of a small window, in one row within reach of a thumb.
+/// The editing tools of a small window, within reach of a thumb. A phone keeps to one row; a
+/// narrow iPad window has the height for a second, so nothing goes into a menu there.
 private struct EditBar: View {
     @ObservedObject var model: EditorModel
     let handle: CanvasHandle
@@ -640,10 +676,26 @@ private struct EditBar: View {
     let onAdd: () -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(CanvasTool.allCases)
-            // Dragging pans anyway, and the scope probes with a tap, so these two can fold away.
-            row([.select, .wire])
+        Group {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        toolButtons
+                        if showsTools { divider }
+                        actionButtons
+                    }
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) { toolButtons }
+                        HStack(spacing: 0) { actionButtons }
+                    }
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    row(CanvasTool.allCases)
+                    // Dragging pans anyway, and the scope probes with a tap, so these two can fold away.
+                    row([.select, .wire])
+                }
+            }
         }
         .padding(.horizontal, 6)
         .glassChrome(
@@ -660,14 +712,51 @@ private struct EditBar: View {
                     }
                 }
                 more(CanvasTool.allCases.filter { !tools.contains($0) })
-                Divider().frame(height: 26).padding(.horizontal, 2)
+                divider
             }
-            PanelButton(title: "Undo", symbol: "arrow.uturn.backward") { model.undo() }
-                .disabled(!model.canUndo)
-                .opacity(model.canUndo ? 1 : 0.4)
-            PanelButton(title: "Redo", symbol: "arrow.uturn.forward") { model.redo() }
-                .disabled(!model.canRedo)
-                .opacity(model.canRedo ? 1 : 0.4)
+            historyButtons
+        }
+    }
+
+    private var divider: some View {
+        Divider().frame(height: 26).padding(.horizontal, 2)
+    }
+
+    @ViewBuilder
+    private var toolButtons: some View {
+        if showsTools {
+            PanelButton(title: "Add Part", symbol: "plus", action: onAdd)
+            ForEach(CanvasTool.allCases) { tool in
+                PanelButton(title: tool.displayName, symbol: tool.systemImage, isOn: model.tool == tool) {
+                    model.tool = tool
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        if showsTools {
+            SelectionModeMenu(model: model, settings: model.settings)
+            PanelButton(title: "Lay Out on Breadboard", symbol: "wand.and.stars") { layOut() }
+            PanelButton(title: "Select All", symbol: "checkmark.rectangle.stack") { model.selectAll() }
+        }
+        historyButtons
+    }
+
+    @ViewBuilder
+    private var historyButtons: some View {
+        PanelButton(title: "Undo", symbol: "arrow.uturn.backward") { model.undo() }
+            .disabled(!model.canUndo)
+            .opacity(model.canUndo ? 1 : 0.4)
+        PanelButton(title: "Redo", symbol: "arrow.uturn.forward") { model.redo() }
+            .disabled(!model.canRedo)
+            .opacity(model.canRedo ? 1 : 0.4)
+    }
+
+    private func layOut() {
+        if model.layOutOnBreadboard() {
+            Task { @MainActor in handle.zoomToFit() }
         }
     }
 
@@ -676,11 +765,7 @@ private struct EditBar: View {
             ForEach(folded) { tool in
                 Button(tool.displayName, systemImage: tool.systemImage) { model.tool = tool }
             }
-            Button("Lay Out on Breadboard", systemImage: "wand.and.stars") {
-                if model.layOutOnBreadboard() {
-                    Task { @MainActor in handle.zoomToFit() }
-                }
-            }
+            Button("Lay Out on Breadboard", systemImage: "wand.and.stars") { layOut() }
             Button("Select All", systemImage: "checkmark.rectangle.stack") { model.selectAll() }
             Toggle("Select by Dragging", systemImage: "hand.draw", isOn: $model.dragSelects)
             Picker("Selection Shape", selection: Binding(

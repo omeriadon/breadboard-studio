@@ -260,11 +260,13 @@ final class PCBOverlayBar: NSView {
     private let layerPicker = GlassSegmentedControl([.init("Top"), .init("Bottom")], controlSize: .small)
     private let status = UI.label("", size: 11, color: .studioSecondary, digits: true)
     private var buttons: [PCBBarAction: ActionButton] = [:]
-    private let more = NSPopUpButton(frame: .zero, pullsDown: true)
     private var isRouting = false
-    /// How much the bar leaves out to fit: nothing, the buttons' titles, or the status and every
-    /// button but Auto-Route, which move to the menu.
-    private enum Density: CaseIterable { case full, symbols, menu }
+    private let column = NSStackView()
+    private var leading = NSStackView()
+    private var actions = NSStackView()
+    /// How the bar fits: titled buttons, symbols alone, or symbols in a row of their own. Nothing
+    /// moves into a menu.
+    private enum Density: CaseIterable { case full, symbols, stacked }
     private var density = Density.full
     /// The width `density` was chosen for, until the status or a title changes.
     private var fittedWidth: CGFloat?
@@ -274,8 +276,7 @@ final class PCBOverlayBar: NSView {
         layerPicker.onSelect = { [weak self] in self?.onPickLayer?($0 == 0 ? .frontCopper : .backCopper) }
         layerPicker.toolTip = "Copper layer (/). Switching while routing drops a via."
 
-        let shown: [PCBBarAction] = [.autoRoute, .updateFromCircuit, .check, .export, .preview]
-        for action in shown {
+        for action in PCBBarAction.allCases {
             let button = ActionButton(action.title, symbol: action.symbol) { [weak self] in self?.onAction?(action) }
             button.controlSize = .small
             button.toolTip = action == .preview ? "3D Preview" : action.title
@@ -283,32 +284,18 @@ final class PCBOverlayBar: NSView {
             buttons[action] = button
         }
 
-        more.controlSize = .small
-        more.bezelStyle = .push
-        more.addItem(withTitle: "")
-        more.item(at: 0)?.image = SFGiantIconBridge.image(named: "ellipsis", description: "More board actions")
-        for (tag, action) in PCBBarAction.allCases.enumerated() where action != .autoRoute {
-            more.addItem(withTitle: action == .preview ? "3D Preview" : action.title)
-            more.lastItem?.tag = tag
-        }
-        more.target = self
-        more.action = #selector(pickMore)
-
-        let row = UI.stack(
-            [layerPicker, status] + shown.compactMap { buttons[$0] } + [more],
-            spacing: 8, insets: NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
-        )
-        row.detachesHiddenViews = true
-        UI.pin(row, to: self)
+        leading = UI.stack([layerPicker, status], spacing: 8)
+        actions = UI.stack(PCBBarAction.allCases.compactMap { buttons[$0] }, spacing: 8)
+        column.orientation = .vertical
+        column.alignment = .leading
+        column.spacing = 6
+        column.edgeInsets = NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+        column.setViews([UI.stack([leading, actions], spacing: 8)], in: .leading)
+        UI.pin(column, to: self)
         relabel()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    @objc private func pickMore() {
-        guard let tag = more.selectedItem?.tag, PCBBarAction.allCases.indices.contains(tag) else { return }
-        onAction?(PCBBarAction.allCases[tag])
-    }
 
     private func relabel() {
         for (action, button) in buttons {
@@ -317,16 +304,23 @@ final class PCBOverlayBar: NSView {
             button.imagePosition = density == .full ? .imageLeading : .imageOnly
             button.toolTip = action == .preview ? "3D Preview" : title
             button.setAccessibilityLabel(title)
-            button.isHidden = density == .menu && action != .autoRoute
         }
-        status.isHidden = density == .menu
-        // The menu holds only what has no button.
-        for item in more.itemArray.dropFirst() {
-            item.isHidden = density != .menu && buttons[PCBBarAction.allCases[item.tag]] != nil
-        }
+        arrange()
         buttons[.autoRoute]?.image = SFGiantIconBridge.image(
             named: isRouting ? "stop.circle" : PCBBarAction.autoRoute.symbol
         )
+    }
+
+    /// One row, or the actions under the layer and status.
+    private func arrange() {
+        let isStacked = column.arrangedSubviews.count == 2
+        guard isStacked != (density == .stacked) else { return }
+        column.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if density == .stacked {
+            column.setViews([leading, actions], in: .leading)
+        } else {
+            column.setViews([UI.stack([leading, actions], spacing: 8)], in: .leading)
+        }
     }
 
     /// Leaves out as little as `width` allows.

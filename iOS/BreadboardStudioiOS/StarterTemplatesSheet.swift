@@ -66,23 +66,37 @@ struct StarterTemplatesSheet: View {
         }
     }
 
-    /// Runs to the edges of the sheet, so chips slide off it rather than being cut short of it.
+    /// Every category is on screen where there is height for rows of them. A phone scrolls one
+    /// row, which runs to the edges of the sheet so chips slide off it.
+    @ViewBuilder
     private var categoryBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                categoryChip(title: "All", isSelected: selectedCategory == nil) {
-                    selectedCategory = nil
+        Group {
+            // A form sheet calls itself compact on an iPad too, so the device decides.
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                WrappingRow(spacing: 8) { categoryChips }
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { categoryChips }
                 }
-                ForEach(categories, id: \.self) { category in
-                    categoryChip(title: category, isSelected: selectedCategory == category) {
-                        selectedCategory = category
-                    }
-                }
+                .contentMargins(.horizontal, 16, for: .scrollContent)
+                .frame(height: StudioUI.touch)
             }
         }
-        .contentMargins(.horizontal, 16, for: .scrollContent)
-        .frame(height: StudioUI.touch)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    @ViewBuilder
+    private var categoryChips: some View {
+        categoryChip(title: "All", isSelected: selectedCategory == nil) {
+            selectedCategory = nil
+        }
+        ForEach(categories, id: \.self) { category in
+            categoryChip(title: category, isSelected: selectedCategory == category) {
+                selectedCategory = category
+            }
+        }
     }
 
     private func categoryChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -96,10 +110,47 @@ struct StarterTemplatesSheet: View {
                     in: Capsule()
                 )
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
-                .frame(minHeight: StudioUI.touch)
+                .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Lays views out left to right, starting a new row when the next one does not fit.
+private struct WrappingRow: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = frames(width: proposal.width ?? .infinity, subviews: subviews)
+        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        var origin = CGPoint.zero
+        var rowHeight: CGFloat = 0
+        return subviews.map { subview in
+            let size = subview.sizeThatFits(.unspecified)
+            if origin.x > 0, origin.x + size.width > width {
+                origin = CGPoint(x: 0, y: origin.y + rowHeight)
+                rowHeight = 0
+            }
+            let frame = CGRect(origin: origin, size: size)
+            origin.x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            return frame
+        }
     }
 }
 
@@ -109,7 +160,7 @@ private struct TemplateRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous)
                     .fill(accentColor.opacity(0.14))
                     .frame(width: 44, height: 44)
                 Image(systemName: symbolName)

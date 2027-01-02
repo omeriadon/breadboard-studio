@@ -36,6 +36,7 @@ struct ControlBar: View {
             }
             twoRows(showsTitles: true)
             twoRows(showsTitles: false)
+            threeRows
         }
         .padding(.horizontal, 6)
         .glassChrome(
@@ -58,6 +59,22 @@ struct ControlBar: View {
                     transport
                     overlays(showsTitles: showsTitles)
                 }
+            }
+        }
+    }
+
+    /// The narrowest windows an iPad makes, where not even the mode and transport share a row.
+    private var threeRows: some View {
+        VStack(spacing: 0) {
+            mode
+            if model.isSimulating {
+                transport
+                HStack(spacing: 4) {
+                    overlays(showsTitles: false)
+                    instruments(showsTitles: false)
+                }
+            } else {
+                instruments(showsTitles: false)
             }
         }
     }

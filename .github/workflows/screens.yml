@@ -3,6 +3,15 @@ name: Screen tour
 # Pictures of every screen, for review by eye. Kept apart from the normal checks so they stay quick.
 on:
   workflow_dispatch:
+    inputs:
+      ios_tests:
+        description: "Tour tests to run on iOS, such as test21WindowWidths, separated by spaces (all when empty)"
+        type: string
+        default: ""
+      ipad_only:
+        description: "Take only the iPad pictures"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,6 +26,7 @@ env:
 jobs:
   mac:
     name: Mac screens
+    if: ${{ !inputs.ipad_only }}
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -67,11 +77,11 @@ jobs:
   ios:
     name: ${{ matrix.device }} screens
     runs-on: xcode-27
-    timeout-minutes: 110
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        device: [iPhone, iPad]
+        device: ${{ fromJSON(inputs.ipad_only && '["iPad"]' || '["iPhone", "iPad"]') }}
     env:
       DEVICE_FAMILY: ${{ matrix.device }}
     steps:
@@ -120,19 +130,27 @@ jobs:
         run: xcrun simctl bootstatus "$SIMULATOR_UDID" -b
 
       - name: Take the pictures
-        timeout-minutes: 80
+        timeout-minutes: 90
         env:
           TEST_RUNNER_SCREEN_TOUR: "1"
           TEST_RUNNER_SCREEN_DIR: ${{ github.workspace }}/screens
+          TESTS: ${{ inputs.ios_tests }}
         run: |
           mkdir -p screens
           xctestrun=$(find DerivedData/Build/Products -maxdepth 1 -name '*.xctestrun' | head -n 1)
+          selection=()
+          for test in $TESTS; do
+            selection+=("-only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/$test")
+          done
+          if [ ${#selection[@]} -eq 0 ]; then
+            selection=("-only-testing:BreadboardStudioiOSUITests/ScreenTourUITests")
+          fi
           xcodebuild test-without-building \
             -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests \
+            "${selection[@]}" \
             2>&1 | tee tour.log
 
       - name: Shrink the pictures
