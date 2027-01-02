@@ -36,9 +36,10 @@ class QAAppTestCase: XCTestCase {
         }
     }
 
+    /// The simulator lists the browser twice, once at a third of its size where nothing can be tapped.
     private var legacyCreateButton: XCUIElement {
-        let names = NSPredicate(format: "label IN {'Create Document', 'New Document', 'Add'} OR identifier == 'Create Document'")
-        return app.descendants(matching: .any).matching(names).firstMatch
+        let buttons = app.buttons.matching(identifier: "FullDocumentManagerViewControllerNavigationBarCreateButtonIdentifier")
+        return buttons.allElementsBoundByIndex.first { $0.isHittable } ?? buttons.firstMatch
     }
 
     private func createFromBrowser(_ choice: String, expecting next: String) {

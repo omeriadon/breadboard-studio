@@ -10,8 +10,8 @@ public enum WorkspaceMode: Sendable, Equatable {
 /// Every window edits, whatever its size, unless the device is set up as a monitor. The sizes
 /// only decide where the controls go.
 public enum WorkspaceEditingPolicy {
-    /// Where a device keeps "Monitor Only". It is never synced: a phone can be a monitor while an
-    /// iPad edits.
+    /// Where a device keeps whether it is in Monitor mode, across circuits and launches. It is
+    /// never synced: a phone can be a monitor while an iPad edits.
     public static let monitorOnlyKey = "studio.monitorOnly"
 
     /// From this size a window has room for a sidebar beside the canvas.
