@@ -85,6 +85,7 @@ public final class CanvasSettingPreviewView: NSView {
         if scene != .overview { options.showMiniMap = false }
         let sample = Self.sample(scene)
         canvas.displayOptions = options
+        canvas.alwaysShowsMiniMap = true
         canvas.document = sample.document
         if simulates {
             canvas.snapshot = CircuitSimulator().solveDC(document: sample.document)

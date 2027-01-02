@@ -16,7 +16,7 @@ final class CreateSubcircuitSheetController: StudioSheetController, NSTextFieldD
     private let viewModel: StudioViewModel
     private let name = NSTextField(string: "My Custom IC")
     private let summary = NSTextField(string: "Reusable subcircuit packaged from selection.")
-    private let exposedLabel = UI.label("", size: 11, color: .secondaryLabelColor, mono: true)
+    private let exposedLabel = UI.label("", size: 11, color: .studioSecondary, mono: true)
     private var replace: ActionCheckbox!
     private var create: ActionButton!
     private var drafts: [PinDraft] = []
@@ -55,7 +55,7 @@ final class CreateSubcircuitSheetController: StudioSheetController, NSTextFieldD
         let titles = UI.stack([
             UI.label("Package as Custom IC", size: 16, weight: .bold),
             UI.label("\(viewModel.selection.componentIDs.count) selected component(s) will be encapsulated into a reusable chip.",
-                     size: 11.5, color: .secondaryLabelColor),
+                     size: 11.5, color: .studioSecondary),
         ], .vertical, spacing: 2)
         let header = UI.stack([UI.image("shippingbox.fill", size: 20, color: StudioTheme.accent), titles, UI.spacer()], spacing: 10)
 
@@ -71,7 +71,7 @@ final class CreateSubcircuitSheetController: StudioSheetController, NSTextFieldD
 
         let pinRows = drafts.indices.map(pinRow)
         let list = drafts.isEmpty
-            ? [UI.label("Select one or more components on the canvas first.", size: 12, color: .secondaryLabelColor) as NSView]
+            ? [UI.label("Select one or more components on the canvas first.", size: 12, color: .studioSecondary) as NSView]
             : pinRows
         let pinScroll = UI.scroll(UI.column(list, spacing: 6, insets: NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)))
         pinScroll.borderType = .bezelBorder
@@ -88,7 +88,7 @@ final class CreateSubcircuitSheetController: StudioSheetController, NSTextFieldD
 
         install(UI.column([
             header, UI.divider(), metadata,
-            UI.stack([UI.label("EXPOSED PACKAGE PINS", size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor), UI.spacer(), exposedLabel]),
+            UI.stack([UI.label("EXPOSED PACKAGE PINS", size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .studioSecondary), UI.spacer(), exposedLabel]),
             pinScroll, replace, UI.divider(),
             UI.stack([UI.spacer(), cancel, create]),
         ], spacing: StudioMetrics.spaceLG, insets: StudioMetrics.sheetInsets))
@@ -111,7 +111,7 @@ final class CreateSubcircuitSheetController: StudioSheetController, NSTextFieldD
             self?.validate()
         }
         exposed.setAccessibilityLabel("Expose \(draft.componentLabel).\(draft.pinID)")
-        let id = UI.label("\(draft.componentLabel).\(draft.pinID)", size: 11.5, color: .secondaryLabelColor, mono: true)
+        let id = UI.label("\(draft.componentLabel).\(draft.pinID)", size: 11.5, color: .studioSecondary, mono: true)
         id.translatesAutoresizingMaskIntoConstraints = false
         id.widthAnchor.constraint(equalToConstant: 110).isActive = true
         return UI.stack([exposed, id, field, side], spacing: 10)

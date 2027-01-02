@@ -242,6 +242,7 @@ public struct CircuitScene {
         )
 
         let connected = Set(document.wires.flatMap { [$0.start, $0.end] })
+        let ink = CanvasInk(boards: document.breadboards, theme: theme, renderStyle: options.renderStyle)
         let labelSides = ComponentRenderer.componentLabelSides(
             in: document, avoidingWires: options.renderStyle == .schematic,
             telemetry: live.componentTelemetry, isSimulating: simulating,
@@ -270,11 +271,12 @@ public struct CircuitScene {
                     for: component, symbolKind: descriptor.symbolKind,
                     telemetry: telemetry, power: live.componentPowers[component.id]
                 ) : nil,
-                labelSide: labelSides[component.id] ?? .above
+                labelSide: labelSides[component.id] ?? .above,
+                ink: ink
             )
         }
 
-        drawLabels(in: ctx, live: live)
+        drawLabels(in: ctx, live: live, ink: ink)
 
         for center in probePoints {
             ComponentRenderer.drawProbeTargetRing(at: center, isRed: true, theme: theme, in: ctx)
@@ -321,7 +323,7 @@ public struct CircuitScene {
         )
     }
 
-    private func drawLabels(in ctx: CGContext, live: SimulationSnapshot) {
+    private func drawLabels(in ctx: CGContext, live: SimulationSnapshot, ink: CanvasInk) {
         var equations: CircuitEquationContext?
         if options.isSimulating,
            document.labels.contains(where: { EquationEvaluator.expression(inLabel: $0.text) != nil }) {
@@ -338,12 +340,16 @@ public struct CircuitScene {
                     isSelected: isSelected, theme: theme, in: ctx
                 )
             } else {
-                ComponentRenderer.drawCanvasLabel(label, isSelected: isSelected, theme: theme, in: ctx)
+                ComponentRenderer.drawCanvasLabel(
+                    label, isSelected: isSelected,
+                    theme: ink.theme(at: label.position.toCanvasPoint()), in: ctx
+                )
             }
         }
         for label in document.netLabels {
             ComponentRenderer.drawNetLabel(
-                label, isSelected: selection.netLabelIDs.contains(label.id), theme: theme, in: ctx
+                label, isSelected: selection.netLabelIDs.contains(label.id),
+                theme: ink.theme(at: label.position.toCanvasPoint()), in: ctx
             )
         }
     }

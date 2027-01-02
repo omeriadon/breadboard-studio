@@ -299,7 +299,7 @@ final class InlineValuePopoverController: NSObject, NSPopoverDelegate, NSTextFie
     private var target: PrimaryEditableProperty?
 
     private let field = NSTextField()
-    private let previewLabel = UI.label("", size: 10.5, weight: .medium, color: .secondaryLabelColor, mono: true)
+    private let previewLabel = UI.label("", size: 10.5, weight: .medium, color: .studioSecondary, mono: true)
 
     var isShown: Bool { popover.isShown }
 
@@ -329,7 +329,7 @@ final class InlineValuePopoverController: NSObject, NSPopoverDelegate, NSTextFie
         UI.pin(badge, to: badgeBox, insets: NSEdgeInsets(top: 1, left: 5, bottom: 1, right: 5))
 
         let propTitle = UI.label(target.spec.label, size: 11.5, weight: .semibold, color: .labelColor)
-        let shortcutHint = UI.label("⏎ Apply · ⎋ Cancel", size: 9.5, color: .tertiaryLabelColor)
+        let shortcutHint = UI.label("⏎ Apply · ⎋ Cancel", size: 9.5, color: .studioTertiary)
         let header = UI.stack([badgeBox, propTitle, UI.spacer(), shortcutHint], spacing: 6)
 
         field.stringValue = target.formattedValue()
@@ -377,7 +377,7 @@ final class InlineValuePopoverController: NSObject, NSPopoverDelegate, NSTextFie
             let formatted = target.formattedValue(clamped)
             let clampedNote = abs(clamped - parsed) > 1e-12 ? " (clamped)" : ""
             previewLabel.stringValue = "→ \(formatted)\(clampedNote)"
-            previewLabel.textColor = .secondaryLabelColor
+            previewLabel.textColor = .studioSecondary
         } else {
             previewLabel.stringValue = "Enter a number or SI value (e.g. 4.7k, 100n, 3.3V)"
             previewLabel.textColor = .systemRed

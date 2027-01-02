@@ -463,6 +463,9 @@ public struct BreadboardPalette: Sendable {
     public let holeInterior: CGColor
     /// Row letters and column numbers printed on the board.
     public let lettering: CGColor
+    /// Whether what is drawn over the board needs light ink. `nil` for a see-through board,
+    /// which takes after the canvas under it.
+    let needsLightInk: Bool?
 
     /// Unknown names fall back to Classic Ivory.
     public init(finish: String) {
@@ -477,6 +480,7 @@ public struct BreadboardPalette: Sendable {
             holeRim = rgb(0.42, 0.46, 0.53)
             holeInterior = rgb(0.04, 0.04, 0.04)
             lettering = rgb(0.80, 0.83, 0.88)
+            needsLightInk = true
         case "Translucent Blue":
             body = rgb(0.36, 0.66, 0.96, 0.55)
             border = rgb(0.18, 0.47, 0.82, 0.90)
@@ -484,6 +488,7 @@ public struct BreadboardPalette: Sendable {
             holeRim = rgb(0.58, 0.79, 0.98)
             holeInterior = rgb(0.03, 0.22, 0.45)
             lettering = rgb(0.02, 0.10, 0.24)
+            needsLightInk = nil
         default:
             body = rgb(0.95, 0.93, 0.86)
             border = rgb(0.78, 0.75, 0.68)
@@ -491,7 +496,36 @@ public struct BreadboardPalette: Sendable {
             holeRim = rgb(0.66, 0.63, 0.56)
             holeInterior = rgb(0.32, 0.32, 0.32)
             lettering = rgb(0.34, 0.32, 0.28)
+            needsLightInk = false
         }
+    }
+}
+
+/// The colors for parts and text at each spot on the canvas. A board keeps its finish whatever
+/// the canvas theme, so what sits on a cream board needs dark ink even on a dark canvas.
+public struct CanvasInk: Sendable {
+    private let canvas: CanvasTheme
+    private let boards: [(area: CGRect, theme: CanvasTheme)]
+
+    public init(boards: [BreadboardInstance], theme: CanvasTheme, renderStyle: ComponentRenderStyle) {
+        canvas = theme
+        // Schematic boards are drawn in the theme's own colors.
+        self.boards = renderStyle == .schematic ? [] : boards.compactMap { board -> (area: CGRect, theme: CanvasTheme)? in
+            guard let isDark = BreadboardPalette(finish: board.colorTheme).needsLightInk, isDark != theme.isDark else {
+                return nil
+            }
+            let size = board.spec.gridSize
+            let pitch = CGFloat(CircuitMetrics.gridPitch)
+            let area = CGRect(
+                origin: board.position.toCanvasPoint(),
+                size: CGSize(width: CGFloat(size.width) * pitch, height: CGFloat(size.height) * pitch)
+            )
+            return (area, theme.inked(forDarkBackground: isDark))
+        }
+    }
+
+    public func theme(at point: CGPoint) -> CanvasTheme {
+        boards.last { $0.area.contains(point) }?.theme ?? canvas
     }
 }
 
@@ -531,6 +565,18 @@ public struct CanvasTheme: Sendable {
         } else {
             self.resolvedAccent = Self.color(fromHex: effectiveHex, fallback: defaultAccent)
         }
+    }
+
+    /// This theme's colors for a light or dark background, whichever its canvas has.
+    func inked(forDarkBackground isDark: Bool) -> CanvasTheme {
+        guard isDark != self.isDark else { return self }
+        return CanvasTheme(
+            isDark: isDark,
+            accentHex: accentHex,
+            // The other presets come in one brightness only.
+            themePreset: themePreset.forcesDarkAppearance == nil ? themePreset : .xcodeBlue,
+            gridOpacity: gridOpacity
+        )
     }
 
 #if os(macOS)

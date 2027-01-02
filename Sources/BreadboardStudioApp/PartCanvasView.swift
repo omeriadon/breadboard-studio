@@ -81,7 +81,7 @@ final class PartCanvasView: NSView {
         NSColor.controlBackgroundColor.setFill()
         bounds.fill()
 
-        NSColor.tertiaryLabelColor.setFill()
+        NSColor.studioTertiary.setFill()
         for column in 0...Self.columns {
             for row in 0...Self.rows {
                 NSRect(x: CGFloat(column) * Self.unit - 1, y: CGFloat(row) * Self.unit - 1, width: 2, height: 2).fill()

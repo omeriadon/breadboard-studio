@@ -46,7 +46,7 @@ private struct SettingsTabIcon: View {
 
     var body: some View {
         SFGiantSymbolView(name: symbol, size: side * 0.52, weight: .medium, renderingMode: .monochrome)
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .foregroundStyle(Color(nsColor: .studioSecondary))
             .frame(width: side, height: side)
             .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: side * 0.28, style: .continuous))
             .overlay {

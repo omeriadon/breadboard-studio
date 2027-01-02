@@ -70,7 +70,7 @@ final class PCBBoardPanelView: FlippedView {
         case .changes(let changes):
             title = "Updated from Circuit"
             for change in changes {
-                add(PCBPanelRowView(symbol: "arrow.triangle.2.circlepath", color: .secondaryLabelColor, text: change))
+                add(PCBPanelRowView(symbol: "arrow.triangle.2.circlepath", color: .studioSecondary, text: change))
             }
         }
 

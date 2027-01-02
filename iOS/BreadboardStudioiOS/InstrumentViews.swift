@@ -11,30 +11,28 @@ struct ControlBar: View {
     let onToggleScope: () -> Void
     let onToggleMeter: () -> Void
 
-    @ScaledMetric(relativeTo: .footnote) private var modeWidth: CGFloat = 176
-
     var body: some View {
         // Refreshes the clock while the simulation runs.
         let _ = model.readingsRevision
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 mode
-                if model.isSimulating { transport; clock; divider; overlays }
-                instruments
+                if model.isSimulating { transport; clock; divider; overlays(showsTitles: true) }
+                instruments(showsTitles: true)
             }
-            VStack(spacing: 4) {
-                HStack(spacing: 4) {
-                    mode
-                    if model.isSimulating { transport } else { instruments }
-                }
-                if model.isSimulating {
-                    HStack(spacing: 4) {
-                        overlays
-                        instruments
-                        clock
-                    }
-                }
+            // A single row of symbols before a second row.
+            HStack(spacing: 4) {
+                mode
+                if model.isSimulating { transport; clock; overlays(showsTitles: false) }
+                instruments(showsTitles: false)
             }
+            HStack(spacing: 4) {
+                mode
+                if model.isSimulating { transport; overlays(showsTitles: false) }
+                instruments(showsTitles: false)
+            }
+            twoRows(showsTitles: true)
+            twoRows(showsTitles: false)
         }
         .padding(.horizontal, 6)
         .glassChrome(
@@ -42,7 +40,24 @@ struct ControlBar: View {
             trimming: .vertical,
             by: 1
         )
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        // Any larger and the transport no longer fits across a phone.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func twoRows(showsTitles: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                mode
+                if model.isSimulating { transport } else { instruments(showsTitles: showsTitles) }
+            }
+            if model.isSimulating {
+                HStack(spacing: 4) {
+                    overlays(showsTitles: showsTitles)
+                    instruments(showsTitles: showsTitles)
+                    clock
+                }
+            }
+        }
     }
 
     private var mode: some View {
@@ -52,7 +67,7 @@ struct ControlBar: View {
                        .init(value: true, title: "Simulate")],
             selection: Binding(get: { model.isSimulating }, set: { model.setSimulating($0) })
         )
-        .frame(width: min(modeWidth, 230))
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var transport: some View {
@@ -75,7 +90,7 @@ struct ControlBar: View {
     private var clock: some View {
         Text("t = \(model.snapshot.time.formatted(.number.precision(.fractionLength(2)))) s")
             .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.studioSecondary)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 4)
@@ -85,23 +100,23 @@ struct ControlBar: View {
         Divider().frame(height: 28)
     }
 
-    private var overlays: some View {
+    private func overlays(showsTitles: Bool) -> some View {
         HStack(spacing: 2) {
-            PanelButton(title: "Current", symbol: "arrow.forward.circle", isOn: settings.showCurrentFlow, showsTitle: true) {
+            PanelButton(title: "Current", symbol: "arrow.forward.circle", isOn: settings.showCurrentFlow, showsTitle: showsTitles) {
                 settings.showCurrentFlow.toggle()
             }
-            PanelButton(title: "Voltage", symbol: "v.circle", isOn: settings.showVoltageColors, showsTitle: true) {
+            PanelButton(title: "Voltage", symbol: "v.circle", isOn: settings.showVoltageColors, showsTitle: showsTitles) {
                 settings.showVoltageColors.toggle()
             }
         }
     }
 
-    private var instruments: some View {
+    private func instruments(showsTitles: Bool) -> some View {
         HStack(spacing: 2) {
-            PanelButton(title: "Scope", symbol: "waveform.path.ecg", isOn: model.showsProbe, showsTitle: true,
+            PanelButton(title: "Scope", symbol: "waveform.path.ecg", isOn: model.showsProbe, showsTitle: showsTitles,
                         action: onToggleScope)
             PanelButton(title: "Meter", symbol: "gauge.with.dots.needle.50percent", isOn: model.showsMeter,
-                        showsTitle: true, action: onToggleMeter)
+                        showsTitle: showsTitles, action: onToggleMeter)
         }
     }
 }
@@ -109,6 +124,8 @@ struct ControlBar: View {
 /// The multimeter: V(red) − V(black), or the resistance between the two leads.
 struct MeterView: View {
     @ObservedObject var model: EditorModel
+    /// A phone on its side has no height to spare, so everything goes side by side.
+    var isCompact = false
 
     var body: some View {
         let _ = model.readingsRevision
@@ -117,48 +134,91 @@ struct MeterView: View {
             document: model.document, snapshot: model.snapshot, mode: model.meterMode,
             red: probes.redEndpoint, black: probes.blackEndpoint, isSimulating: model.isSimulating
         )
-        VStack(spacing: 8) {
-            PanelHeader(title: "Multimeter", symbol: "gauge.with.dots.needle.50percent") { model.showsMeter = false }
-            GlassSegmented(
-                label: "Meter mode",
-                segments: MeterMode.allCases.map { .init(value: $0, title: $0.rawValue) },
-                selection: $model.meterMode
-            )
-            VStack(spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(reading.value)
-                        .font(.system(.title, design: .monospaced, weight: .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    if let tag = reading.tag {
-                        Text(tag.text)
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(tag == .continuity ? Color.green : .orange)
+        if isCompact {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    modes.frame(width: 190)
+                    readout(reading).frame(width: 150)
+                    leads(reading)
+                    closeButton
+                }
+                VStack(spacing: 2) {
+                    HStack(spacing: 8) {
+                        modes
+                        closeButton
+                    }
+                    HStack(spacing: 8) {
+                        readout(reading).frame(width: 130)
+                        leads(reading)
                     }
                 }
-                Text(probes.placementMode == .none ? reading.note : "Tap a pin or hole")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            .accessibilityElement(children: .combine)
-            HStack(spacing: 6) {
-                lead("Red", color: .red, endpoint: probes.redEndpoint, placement: .placingRed, volts: reading.redVolts)
-                lead("Black", color: .primary, endpoint: probes.blackEndpoint, placement: .placingBlack,
-                     volts: reading.blackVolts)
-                PanelButton(title: "Swap probes", symbol: "arrow.left.arrow.right") {
-                    model.multimeter = MultimeterProbes(
-                        redEndpoint: probes.blackEndpoint, blackEndpoint: probes.redEndpoint
-                    )
-                    model.redraw.send()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        } else {
+            VStack(spacing: 8) {
+                PanelHeader(title: "Multimeter", symbol: "gauge.with.dots.needle.50percent") { model.showsMeter = false }
+                modes
+                readout(reading)
+                leads(reading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private var modes: some View {
+        GlassSegmented(
+            label: "Meter mode",
+            segments: MeterMode.allCases.map { .init(value: $0, title: $0.rawValue) },
+            selection: $model.meterMode
+        )
+    }
+
+    private var closeButton: some View {
+        PanelButton(title: "Close Multimeter", symbol: "xmark") { model.showsMeter = false }
+    }
+
+    private func readout(_ reading: MeterReading) -> some View {
+        VStack(spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(reading.value)
+                    .font(.system(isCompact ? .title3 : .title, design: .monospaced, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if let tag = reading.tag {
+                    Text(tag.text)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(tag == .continuity ? Color.green : .orange)
                 }
-                PanelButton(title: "Clear probes", symbol: "trash") {
-                    model.multimeter = MultimeterProbes()
-                    model.redraw.send()
-                }
+            }
+            Text(model.multimeter.placementMode == .none ? reading.note : "Tap a pin or hole")
+                .font(.caption)
+                .foregroundStyle(Color.studioSecondary)
+                .lineLimit(isCompact ? 1 : nil)
+                .minimumScaleFactor(isCompact ? 0.7 : 1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func leads(_ reading: MeterReading) -> some View {
+        let probes = model.multimeter
+        return HStack(spacing: 6) {
+            lead("Red", color: .red, endpoint: probes.redEndpoint, placement: .placingRed, volts: reading.redVolts)
+            lead("Black", color: .primary, endpoint: probes.blackEndpoint, placement: .placingBlack,
+                 volts: reading.blackVolts)
+            PanelButton(title: "Swap probes", symbol: "arrow.left.arrow.right") {
+                model.multimeter = MultimeterProbes(
+                    redEndpoint: probes.blackEndpoint, blackEndpoint: probes.redEndpoint
+                )
+                model.redraw.send()
+            }
+            PanelButton(title: "Clear probes", symbol: "trash") {
+                model.multimeter = MultimeterProbes()
+                model.redraw.send()
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
     }
 
     private func lead(
@@ -175,7 +235,7 @@ struct MeterView: View {
                     Text(place).font(.caption.weight(.medium)).lineLimit(1)
                 }
                 if model.meterMode == .nodes, let volts {
-                    Text(MeterReading.format(volts: volts)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(MeterReading.format(volts: volts)).font(.caption2.monospacedDigit()).foregroundStyle(Color.studioSecondary)
                 }
             }
             .padding(.horizontal, 6)
@@ -210,7 +270,7 @@ struct PanelHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.studioSecondary)
             Text(title)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)

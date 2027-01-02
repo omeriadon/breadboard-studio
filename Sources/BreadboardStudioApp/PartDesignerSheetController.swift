@@ -20,7 +20,7 @@ final class PartDesignerSheetController: StudioSheetController {
     )
     private let tabs = GlassSegmentedControl([.init("Pins"), .init("Properties")])
     private let list = NSStackView()
-    private let problems = UI.wrapping("", size: 11, color: .secondaryLabelColor)
+    private let problems = UI.wrapping("", size: 11, color: .studioSecondary)
     private var saveButton: ActionButton!
     private var placeButton: ActionButton!
     private var deleteButton: ActionButton!
@@ -213,7 +213,7 @@ final class PartDesignerSheetController: StudioSheetController {
             messages.append("Two pins share a point.")
         }
         problems.stringValue = messages.isEmpty ? "Ready to save." : messages.joined(separator: "\n")
-        problems.textColor = messages.isEmpty ? .secondaryLabelColor : .systemRed
+        problems.textColor = messages.isEmpty ? .studioSecondary : .systemRed
         saveButton.isEnabled = messages.isEmpty
         placeButton.isEnabled = messages.isEmpty
         deleteButton.isEnabled = viewModel.document.customParts.contains { $0.id == canvas.part.id }

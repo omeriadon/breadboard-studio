@@ -22,6 +22,8 @@ final class PaneHeaderView: FlippedView {
     var canMinimise = true { didSet { apply() } }
     var isMinimised = false { didSet { if isMinimised != oldValue { apply() } } }
     var isFloating = false { didSet { if isFloating != oldValue { apply() } } }
+    /// Off where the bar is too narrow for the title beside the pane's own controls.
+    var showsTitle = true { didSet { titleLabel.isHidden = !showsTitle } }
 
     private let title: String
     private let titleLabel: NSTextField

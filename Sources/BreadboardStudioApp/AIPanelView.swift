@@ -27,7 +27,7 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
     private var session = 0
 
     private let providerBadge = UI.label("", size: 10, weight: .semibold, color: .labelColor)
-    private let modelLabel = UI.label("", size: 10.5, color: .secondaryLabelColor)
+    private let modelLabel = UI.label("", size: 10.5, color: .studioSecondary)
     private let setupLabel = UI.wrapping("", size: 11)
     /// Drops an out-of-date binary check when settings change again.
     private var statusCheck: Task<Void, Never>?
@@ -107,16 +107,20 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         link.isBordered = false
         link.contentTintColor = StudioTheme.accent
         link.controlSize = .small
-        setupBanner = UI.stack(
-            [setupLabel, link],
-            .vertical, spacing: 4, insets: NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-        )
+        // A card of its own, so messages scrolling up behind the top bar don't show through the notice.
+        let notice = BoxView(fill: .windowBackgroundColor, stroke: StudioMetrics.cardStrokeColor, radius: StudioMetrics.cardRadius)
+        UI.pin(UI.stack([setupLabel, link], .vertical, spacing: 4), to: notice,
+               insets: NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10))
+        setupBanner = UI.column([notice], insets: NSEdgeInsets(
+            top: StudioMetrics.spaceXS, left: StudioMetrics.panelHorizontal,
+            bottom: StudioMetrics.spaceSM, right: StudioMetrics.panelHorizontal
+        ))
 
         scroll = UI.scroll(messageStack)
 
         spinner.style = .spinning
         spinner.controlSize = .small
-        spinnerRow = UI.stack([spinner, UI.label("Thinking…", color: .secondaryLabelColor), UI.spacer()])
+        spinnerRow = UI.stack([spinner, UI.label("Thinking…", color: .studioSecondary), UI.spacer()])
 
         let dismiss = ActionButton.icon("xmark", label: "Dismiss Error", size: 10) { [weak self] in self?.show(error: nil) }
         errorLabel.isSelectable = true

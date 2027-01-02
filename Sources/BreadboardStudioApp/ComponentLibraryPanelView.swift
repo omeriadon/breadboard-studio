@@ -44,7 +44,7 @@ private enum RowItem {
 final class ComponentLibraryPanelView: FlippedView, ScrollEdgeExtending, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let viewModel: StudioViewModel
     private let search = NSSearchField()
-    private let countLabel = UI.label("", size: 10, weight: .semibold, color: .secondaryLabelColor, mono: true)
+    private let countLabel = UI.label("", size: 10, weight: .semibold, color: .studioSecondary, mono: true)
     private let headerIcon = UI.image("cpu", size: 13, color: .labelColor)
     private let table = LibraryTableView()
     private var rows: [RowItem] = []
@@ -491,11 +491,11 @@ private final class SectionHeaderView: HoverRowView {
     private static let collapsedChevron = StudioTheme.symbol("chevron.right", size: 8, weight: .bold)
 
     private static func makeTitle() -> NSTextField {
-        UI.label("", size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor)
+        UI.label("", size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .studioSecondary)
     }
 
     private static func makeCount() -> NSTextField {
-        UI.label("", size: StudioMetrics.captionSize, color: .tertiaryLabelColor, mono: true)
+        UI.label("", size: StudioMetrics.captionSize, color: .studioTertiary, mono: true)
     }
 
     private static let lineHeight = max(makeTitle().intrinsicContentSize.height, makeCount().intrinsicContentSize.height)
@@ -504,7 +504,7 @@ private final class SectionHeaderView: HoverRowView {
 
     init() {
         super.init(frame: .zero)
-        chevron.contentTintColor = .secondaryLabelColor
+        chevron.contentTintColor = .studioSecondary
         for view in [chevron, titleLabel, countLabel] as [NSView] {
             addSubview(view)
         }
@@ -587,7 +587,7 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
     private var onFavoritesChanged: (() -> Void)?
     private let thumbnail = SchematicThumbnailImageView()
     private let titleLabel = UI.label("", size: 12, weight: .bold)
-    private let subtitleLabel = UI.label("", size: 10.5, color: .secondaryLabelColor)
+    private let subtitleLabel = UI.label("", size: 10.5, color: .studioSecondary)
     private let star = ActionButton("", symbol: nil) {}
     private var isFavorite = false
     private var downPoint: NSPoint?
@@ -688,7 +688,7 @@ private final class LibraryRowView: HoverRowView, NSDraggingSource {
         guard !star.isHidden else { return }
         let label = isFavorite ? "Remove from Favorites" : "Add to Favorites"
         star.image = isFavorite ? Self.filledStar : Self.emptyStar
-        star.contentTintColor = isFavorite ? .systemYellow : .secondaryLabelColor
+        star.contentTintColor = isFavorite ? .systemYellow : .studioSecondary
         star.alphaValue = isFavorite ? 1.0 : (isHovered ? 0.7 : 0.0)
         star.toolTip = label
         star.setAccessibilityLabel(label)

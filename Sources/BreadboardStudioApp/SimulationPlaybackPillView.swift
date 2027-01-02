@@ -24,7 +24,7 @@ final class SimulationPlaybackPillView: NSView {
         let step = TransportButton("forward.frame.fill", label: "Step Once (⌥⇧⌘P)") { viewModel.stepOnce() }
         let reset = TransportButton("arrow.counterclockwise", label: "Reset Simulation (⇧⌘K)") { viewModel.resetSimulation() }
         let prefix = UI.label("t =", size: 12, weight: .medium, mono: true)
-        prefix.textColor = .secondaryLabelColor
+        prefix.textColor = .studioSecondary
         clock.textColor = .labelColor
         clock.alignment = .right
         clock.translatesAutoresizingMaskIntoConstraints = false

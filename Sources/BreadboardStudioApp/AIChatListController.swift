@@ -46,7 +46,7 @@ final class AIChatListController: NSViewController {
         let when = chat.updated.formatted(Calendar.current.isDateInToday(chat.updated)
             ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated))
         let detail = UI.label([when, chat.documentTitle].filter { !$0.isEmpty }.joined(separator: " · "),
-                              size: StudioMetrics.captionSize, color: .secondaryLabelColor)
+                              size: StudioMetrics.captionSize, color: .studioSecondary)
         let text = UI.column([title, detail], spacing: 1, insets: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 4))
 
         let open = ActionButton("") { [weak self] in self?.onOpen(id) }

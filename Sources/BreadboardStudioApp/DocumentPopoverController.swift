@@ -58,7 +58,7 @@ final class DocumentPopoverController: NSViewController, NSPopoverDelegate, NSTe
         let folderLabel = UI.label(
             folder.map { FileManager.default.displayName(atPath: $0.path) } ?? "Unsaved",
             size: StudioMetrics.compactBodySize,
-            color: .secondaryLabelColor
+            color: .studioSecondary
         )
         folderLabel.lineBreakMode = .byTruncatingMiddle
         folderLabel.toolTip = folder?.path

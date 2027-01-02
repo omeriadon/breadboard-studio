@@ -18,7 +18,7 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
     let mode: CommandPaletteMode
     private let search = NSTextField()
     private let table = NSTableView()
-    private let empty = UI.label("No matches", size: 12, color: .secondaryLabelColor)
+    private let empty = UI.label("No matches", size: 12, color: .studioSecondary)
     private var glass: (any GlassSurface)!
     private var results: [PaletteCommand] = []
     private lazy var commands: [PaletteCommand] = {
@@ -163,9 +163,9 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
         icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
         var views: [NSView] = [icon, title, UI.spacer()]
         if let shortcut = command.shortcut {
-            views.append(UI.label(shortcut, color: .secondaryLabelColor))
+            views.append(UI.label(shortcut, color: .studioSecondary))
         }
-        views.append(UI.label(command.category, size: 9.5, weight: .semibold, color: .tertiaryLabelColor))
+        views.append(UI.label(command.category, size: 9.5, weight: .semibold, color: .studioTertiary))
         let cell = NSTableCellView()
         let stack = UI.stack(views, spacing: 9)
         cell.addSubview(stack)

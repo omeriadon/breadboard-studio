@@ -25,7 +25,7 @@ final class CanvasSplitView: NSSplitView, NSSplitViewDelegate {
         NSColor.labelColor.withAlphaComponent(0.28).setFill()
         NSRect(x: rect.midX - 1, y: rect.minY, width: 2, height: rect.height).fill()
         // A grip, to show the line can be dragged.
-        NSColor.secondaryLabelColor.setFill()
+        NSColor.studioSecondary.setFill()
         let grip = NSRect(x: rect.midX - 2.5, y: rect.midY - 22, width: 5, height: 44)
         NSBezierPath(roundedRect: grip, xRadius: 2.5, yRadius: 2.5).fill()
     }
@@ -88,6 +88,14 @@ final class CanvasPaneView: FlippedView {
         controlSize: .small, fillsEqually: false
     )
     private var header: (any GlassSurface)?
+    /// The header's width with everything in it, then without the view names.
+    private lazy var headerWidths: (full: CGFloat, symbols: CGFloat) = {
+        guard let paneHeader else { return (0, 0) }
+        modePicker.showsTitles = true
+        let full = paneHeader.fittingSize.width
+        modePicker.showsTitles = false
+        return (full, paneHeader.fittingSize.width)
+    }()
     private let bar: any GlassSurface
     private var insets = (left: CGFloat(0), right: CGFloat(0), top: CGFloat(0), bottom: CGFloat(0))
 
@@ -176,8 +184,9 @@ final class CanvasPaneView: FlippedView {
         }
         if let header {
             let left = insets.left + 8
-            header.frame = NSRect(x: left, y: y, width: max(0, bounds.width - insets.right - left - 8),
-                                  height: PaneHeaderView.height)
+            let width = max(0, bounds.width - insets.right - left - 8)
+            fitHeader(width: width)
+            header.frame = NSRect(x: left, y: y, width: width, height: PaneHeaderView.height)
             y += PaneHeaderView.height + 6
         }
         if !bar.isHidden {
@@ -197,6 +206,16 @@ final class CanvasPaneView: FlippedView {
             board.topInset = y
             board.needsLayout = true
         }
+    }
+
+    /// Drops the view names, then the title, when `width` cannot hold them.
+    private func fitHeader(width: CGFloat) {
+        // A pane without a size yet says nothing about the room there will be.
+        guard let paneHeader, width > 0 else { return }
+        let widths = headerWidths
+        modePicker.showsTitles = widths.full <= width
+        let showsTitle = widths.symbols <= width
+        if paneHeader.showsTitle != showsTitle { paneHeader.showsTitle = showsTitle }
     }
 
     override func layout() {
@@ -239,11 +258,16 @@ final class PCBOverlayBar: NSView {
     var onAction: ((PCBBarAction) -> Void)?
 
     private let layerPicker = GlassSegmentedControl([.init("Top"), .init("Bottom")], controlSize: .small)
-    private let status = UI.label("", size: 11, color: .secondaryLabelColor, digits: true)
+    private let status = UI.label("", size: 11, color: .studioSecondary, digits: true)
     private var buttons: [PCBBarAction: ActionButton] = [:]
     private let more = NSPopUpButton(frame: .zero, pullsDown: true)
     private var isRouting = false
-    private var isCompact = false
+    /// How much the bar leaves out to fit: nothing, the buttons' titles, or the status and every
+    /// button but Auto-Route, which move to the menu.
+    private enum Density: CaseIterable { case full, symbols, menu }
+    private var density = Density.full
+    /// The width `density` was chosen for, until the status or a title changes.
+    private var fittedWidth: CGFloat?
 
     init() {
         super.init(frame: .zero)
@@ -263,20 +287,20 @@ final class PCBOverlayBar: NSView {
         more.bezelStyle = .push
         more.addItem(withTitle: "")
         more.item(at: 0)?.image = SFGiantIconBridge.image(named: "ellipsis", description: "More board actions")
-        for (tag, action) in PCBBarAction.allCases.enumerated() where action == .arrange || action == .fit {
-            more.addItem(withTitle: action.title)
+        for (tag, action) in PCBBarAction.allCases.enumerated() where action != .autoRoute {
+            more.addItem(withTitle: action == .preview ? "3D Preview" : action.title)
             more.lastItem?.tag = tag
         }
         more.target = self
         more.action = #selector(pickMore)
 
-        UI.pin(
-            UI.stack(
-                [layerPicker, status] + shown.compactMap { buttons[$0] } + [more],
-                spacing: 8, insets: NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
-            ),
-            to: self
+        let row = UI.stack(
+            [layerPicker, status] + shown.compactMap { buttons[$0] } + [more],
+            spacing: 8, insets: NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
         )
+        row.detachesHiddenViews = true
+        UI.pin(row, to: self)
+        relabel()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -289,25 +313,32 @@ final class PCBOverlayBar: NSView {
     private func relabel() {
         for (action, button) in buttons {
             let title = action == .autoRoute && isRouting ? "Cancel Routing" : action.title
-            button.title = isCompact ? "" : title
-            button.imagePosition = isCompact ? .imageOnly : .imageLeading
+            button.title = density == .full ? title : ""
+            button.imagePosition = density == .full ? .imageLeading : .imageOnly
             button.toolTip = action == .preview ? "3D Preview" : title
             button.setAccessibilityLabel(title)
+            button.isHidden = density == .menu && action != .autoRoute
+        }
+        status.isHidden = density == .menu
+        // The menu holds only what has no button.
+        for item in more.itemArray.dropFirst() {
+            item.isHidden = density != .menu && buttons[PCBBarAction.allCases[item.tag]] != nil
         }
         buttons[.autoRoute]?.image = SFGiantIconBridge.image(
             named: isRouting ? "stop.circle" : PCBBarAction.autoRoute.symbol
         )
     }
 
-    /// Drops the titles when `width` cannot hold them.
+    /// Leaves out as little as `width` allows.
     func fit(width: CGFloat) {
-        if isCompact {
-            isCompact = false
-            relabel()
-        }
-        if fittingSize.width > width {
-            isCompact = true
-            relabel()
+        guard width != fittedWidth else { return }
+        fittedWidth = width
+        for candidate in Density.allCases {
+            if density != candidate {
+                density = candidate
+                relabel()
+            }
+            if fittingSize.width <= width { return }
         }
     }
 
@@ -317,6 +348,7 @@ final class PCBOverlayBar: NSView {
         if status.stringValue != text || self.isRouting != isRouting {
             status.stringValue = text
             self.isRouting = isRouting
+            fittedWidth = nil
             relabel()
             superview?.superview?.needsLayout = true
         }

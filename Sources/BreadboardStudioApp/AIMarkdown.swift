@@ -176,9 +176,9 @@ enum Markdown {
                 let style = style(spacing: spacing)
                 style.firstLineHeadIndent = 10
                 style.headIndent = 10
-                result.append(line(text, color: .secondaryLabelColor, style: style))
+                result.append(line(text, color: .studioSecondary, style: style))
             case .rule:
-                result.append(line("────────", color: .tertiaryLabelColor, style: style(spacing: spacing)))
+                result.append(line("────────", color: .studioTertiary, style: style(spacing: spacing)))
             case .table(let header, let alignments, let rows):
                 result.append(table(header: header, alignments: alignments, rows: rows))
             case .code(_, let text, _):
@@ -400,7 +400,7 @@ private final class SidewaysScrollView: NSScrollView {
 
 /// A code block: its language, a copy button and the code, unwrapped.
 final class CodeBlockView: BoxView {
-    private let language = UI.label("", size: StudioMetrics.captionSize, color: .secondaryLabelColor)
+    private let language = UI.label("", size: StudioMetrics.captionSize, color: .studioSecondary)
     private let text = MarkdownTextView(wraps: false)
     private var height: NSLayoutConstraint!
     private(set) var code = ""

@@ -93,7 +93,7 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
     }
 
     private func header(_ title: String) -> NSView {
-        UI.label(title, size: 11, weight: .semibold, color: .secondaryLabelColor)
+        UI.label(title, size: 11, weight: .semibold, color: .studioSecondary)
     }
 
     private func name(_ text: String) -> NSTextField {
@@ -116,7 +116,7 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
             image: StudioTheme.symbol("xmark.circle.fill", size: 13, description: "Remove \(device.name)"),
             target: self, action: #selector(removeDevice))
         remove.isBordered = false
-        remove.contentTintColor = .secondaryLabelColor
+        remove.contentTintColor = .studioSecondary
         remove.tag = index
         remove.toolTip = "Remove"
         remove.setAccessibilityLabel("Remove \(device.name)")
@@ -144,7 +144,7 @@ final class LiveSyncPopoverController: NSObject, NSPopoverDelegate {
     private func nearbyRow(_ peer: NearbyPeer, named deviceName: String, at index: Int) -> NSView {
         let names = UI.column([
             name(deviceName.isEmpty ? "Device" : deviceName),
-            UI.label(peer.documentTitle ?? "Untitled circuit", size: 10, color: .secondaryLabelColor),
+            UI.label(peer.documentTitle ?? "Untitled circuit", size: 10, color: .studioSecondary),
         ], spacing: 1)
         var trailing: [NSView] = []
         var detail: String?
