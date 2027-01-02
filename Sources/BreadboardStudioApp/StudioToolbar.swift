@@ -420,8 +420,9 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
             item.style = on ? .prominent : .plain
             item.backgroundTintColor = on ? settings.accentColor : nil
             // Behind another window a prominent item loses its tint but keeps its white glyph,
-            // which vanishes on the pale disc left in light mode.
-            item.image = on && !isWindowMain ? image.tinted(settings.accentColor) : image
+            // which vanishes on the pale disc left in light mode. Dark mode needs it white.
+            let isPaleDisc = on && !isWindowMain && !NSApp.effectiveAppearance.isDarkAqua
+            item.image = isPaleDisc ? image.tinted(settings.accentColor) : image
         } else {
             // No prominent toolbar items before macOS 26, so the glyph itself takes the accent.
             item.image = on ? image.tinted(settings.accentColor) : image

@@ -67,6 +67,10 @@ final class CustomBreadboardSheetController: StudioSheetController, NSTextFieldD
             [UI.label("Center", size: 12, weight: .medium), check("Terminal strips", \.strips)],
             [UI.label("Finish", size: 12, weight: .medium), finishes],
         ])
+        // On a short screen the picture shrinks, never the fields.
+        for field in [name, columns] {
+            field.setContentCompressionResistancePriority(.required, for: .vertical)
+        }
         form.column(at: 0).width = 120
         form.rowSpacing = 10
         form.setContentHuggingPriority(.required, for: .vertical)

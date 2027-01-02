@@ -60,7 +60,7 @@ final class HotkeyCheatSheetView: NSView {
         let stacks: [NSView] = columns.map { column in
             let grid = NSGridView(views: column.rows.map { row in
                 [UI.label(row.keys, size: 11, weight: .semibold, mono: true),
-                 UI.label(row.action, size: 11.5, color: NSColor.labelColor.withAlphaComponent(0.78))]
+                 UI.label(row.action, size: 11.5, color: .studioSecondary)]
             })
             grid.rowSpacing = 7
             grid.columnSpacing = 10

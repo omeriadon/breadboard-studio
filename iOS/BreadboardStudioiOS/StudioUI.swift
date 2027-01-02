@@ -195,7 +195,7 @@ struct PanelButton: View {
                 }
             }
             .foregroundStyle(isOn ? Color.white : tint)
-            .padding(.horizontal, showsTitle ? 6 : 0)
+            .padding(.horizontal, showsTitle ? 9 : 0)
             .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
             .background {
                 RoundedRectangle(cornerRadius: StudioUI.panelRadius - 10, style: .continuous)
