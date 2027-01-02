@@ -162,6 +162,9 @@ final class CanvasPaneView: FlippedView {
     /// Width the tool rail takes beside the left sidebar in this pane.
     var leadingToolInset: CGFloat = 0
 
+    /// Width the issue pill takes at the top right, beside the board's bar.
+    var trailingPillInset: CGFloat = 0
+
     func setInsets(left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) {
         insets = (left, right, top, bottom)
     }
@@ -190,8 +193,10 @@ final class CanvasPaneView: FlippedView {
             y += PaneHeaderView.height + 6
         }
         if !bar.isHidden {
-            pcbBar.fit(width: bounds.width - insets.left - insets.right - 16)
+            let left = insets.left + 8, right = bounds.width - insets.right - 8 - trailingPillInset
+            pcbBar.fit(width: right - left)
             place(bar, pcbBar.fittingSize)
+            bar.frame.origin.x = max(left, min(bar.frame.minX, right - bar.frame.width))
         }
         if !boardPanelGlass.isHidden {
             let width = min(PCBBoardPanelView.width, max(0, bounds.width - insets.left - insets.right - 16))
@@ -264,9 +269,11 @@ final class PCBOverlayBar: NSView {
     private let column = NSStackView()
     private var leading = NSStackView()
     private var actions = NSStackView()
-    /// How the bar fits: titled buttons, symbols alone, or symbols in a row of their own. Nothing
-    /// moves into a menu.
-    private enum Density: CaseIterable { case full, symbols, stacked }
+    private let overflow = UI.stack([], spacing: 8)
+    private var arranged = Density.full
+    /// How the bar fits: titled buttons, symbols alone, or symbols in one or two rows of their
+    /// own. Nothing moves into a menu.
+    private enum Density: CaseIterable { case full, symbols, stacked, wrapped }
     private var density = Density.full
     /// The width `density` was chosen for, until the status or a title changes.
     private var fittedWidth: CGFloat?
@@ -313,13 +320,17 @@ final class PCBOverlayBar: NSView {
 
     /// One row, or the actions under the layer and status.
     private func arrange() {
-        let isStacked = column.arrangedSubviews.count == 2
-        guard isStacked != (density == .stacked) else { return }
+        guard arranged != density else { return }
+        arranged = density
+        let shown = PCBBarAction.allCases.compactMap { buttons[$0] }
+        let firstRow = density == .wrapped ? (shown.count + 1) / 2 : shown.count
+        actions.setViews(Array(shown.prefix(firstRow)), in: .leading)
+        overflow.setViews(Array(shown.dropFirst(firstRow)), in: .leading)
         column.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        if density == .stacked {
-            column.setViews([leading, actions], in: .leading)
-        } else {
-            column.setViews([UI.stack([leading, actions], spacing: 8)], in: .leading)
+        switch density {
+        case .full, .symbols: column.setViews([UI.stack([leading, actions], spacing: 8)], in: .leading)
+        case .stacked: column.setViews([leading, actions], in: .leading)
+        case .wrapped: column.setViews([leading, actions, overflow], in: .leading)
         }
     }
 

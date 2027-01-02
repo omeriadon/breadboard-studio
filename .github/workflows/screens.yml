@@ -44,7 +44,7 @@ jobs:
           swift test --skip-build --filter MacScreenTour > tour.log 2>&1 || status=$?
           cat tour.log
           echo "swift test exit status: $status"
-          if ! grep -q 'Test run with' tour.log; then
+          if [ "$status" -ne 0 ] || ! grep -q "Suite 'MacScreenTourTests' passed" tour.log; then
             # The run stopped part way: show what macOS recorded about it.
             sleep 30
             for report in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do

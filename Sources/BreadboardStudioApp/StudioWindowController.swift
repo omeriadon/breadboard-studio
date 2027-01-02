@@ -1389,11 +1389,13 @@ extension StudioWindowController {
         let split = viewModel.isSplitView && !isSplitMinimised && splitWindow == nil
         // Clear of the playback and issue pills, which float at the same height.
         let pills = isPlaybackShown || !issuePill.isHidden
-        let top = root.safeAreaInsets.top + 6 + (split && pills ? 40 : 0)
+        let isUnderPlayback = isPlaybackShown && viewModel.viewMode == .pcb
+        let top = root.safeAreaInsets.top + 6 + ((split && pills) || isUnderPlayback ? 40 : 0)
         canvasSplit.frame = root.bounds
 
         primaryPane.leadingToolInset = ToolRailView.size.width + 14
         primaryPane.setInsets(left: leftInset, right: split ? 0 : rightInset, top: top, bottom: drawerInset)
+        primaryPane.trailingPillInset = split || issuePill.isHidden ? 0 : issuePill.fittingSize.width + 8
         secondaryPane.setInsets(left: 0, right: rightInset, top: top, bottom: drawerInset)
         if split {
             let span = unobstructedSpan()
