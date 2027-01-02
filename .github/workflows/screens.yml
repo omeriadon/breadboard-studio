@@ -8,6 +8,10 @@ on:
         description: "Tour tests to run on iOS, such as test21WindowWidths, separated by spaces (all when empty)"
         type: string
         default: ""
+      ipad_only:
+        description: "Take only the iPad pictures"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,6 +26,7 @@ env:
 jobs:
   mac:
     name: Mac screens
+    if: ${{ !inputs.ipad_only }}
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -76,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iPhone, iPad]
+        device: ${{ fromJSON(inputs.ipad_only && '["iPad"]' || '["iPhone", "iPad"]') }}
     env:
       DEVICE_FAMILY: ${{ matrix.device }}
     steps:
