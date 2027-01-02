@@ -80,7 +80,7 @@ extension CircuitDocument {
                       let before = original.worldPosition(for: .componentPin(componentID: componentID, pinID: pinID)),
                       let after = worldPosition(for: .componentPin(componentID: componentID, pinID: pinID)),
                       let oldPoint = original.worldPosition(for: isStart ? old.start : old.end) else { continue }
-                let moved = replugged(from: isStart ? old.start : old.end, at: oldPoint + (after - before), beside: after, taken: taken)
+                let moved = replugged(at: oldPoint + (after - before), beside: after, taken: taken)
                     ?? .componentPin(componentID: componentID, pinID: pinID)
                 if let point = worldPosition(for: moved) { taken.insert(point) }
                 if isStart {
@@ -92,7 +92,7 @@ extension CircuitDocument {
         }
     }
 
-    private func replugged(from old: PinEndpoint, at wanted: GridPoint, beside leg: GridPoint, taken: Set<GridPoint>) -> PinEndpoint? {
+    private func replugged(at wanted: GridPoint, beside leg: GridPoint, taken: Set<GridPoint>) -> PinEndpoint? {
         for board in breadboards {
             guard let legHole = board.hole(atWorldPoint: leg), legHole.kind == .terminalStrip else { continue }
             if let hole = board.hole(atWorldPoint: wanted), hole.stripID == legHole.stripID {

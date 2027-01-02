@@ -90,6 +90,14 @@ private enum Rail: String {
     case bottomNegative = "rail_bot_neg"
 }
 
+private struct PendingWire {
+    var start: PinEndpoint
+    var end: PinEndpoint
+    var net: Int
+    var color: WireColor
+    var routingStyle: WireRoutingStyle
+}
+
 private struct Planner {
     private let document: CircuitDocument
     private let catalog: ComponentCatalog
@@ -102,6 +110,7 @@ private struct Planner {
     private var stripNets: [String: Int] = [:]
     private var bodies: [Box] = []
     private var wires: [Wire] = []
+    private var pendingWires: [PendingWire] = []
     private var spareWires: [Int: [Wire]] = [:]
     private var signalColors: [Int: WireColor] = [:]
 
@@ -151,18 +160,21 @@ private struct Planner {
             }
         }
 
-        // Parts no breadboard can hold are found first, so they do not force a bigger board.
-        reset(board: BreadboardInstance(kind: .half400, label: "BB1", position: .zero))
-        unfit = onBoard.filter { placement(for: $0, spaced: false) == nil }
-        let unfitIDs = Set(unfit.map(\.component.id))
-        onBoard = ordered(onBoard.filter { !unfitIDs.contains($0.component.id) }, sources: sources)
-
         let origin = layoutOrigin()
         let sourceWidth = sources.map { bounds(of: $0.component, $0.descriptor).width }.max() ?? 0
         let boardPosition = GridPoint(x: origin.x + (sources.isEmpty ? 0 : sourceWidth + 4), y: origin.y)
+        let boards = candidateBoards(at: boardPosition)
+
+        // Parts no breadboard can hold are found first against the widest candidate board,
+        // so they do not force a bigger board while still letting wide DIPs fit on full830/custom.
+        if let widest = boards.last {
+            reset(board: widest)
+            unfit = onBoard.filter { !fitsOnBoard($0) }
+        }
+        let unfitIDs = Set(unfit.map(\.component.id))
+        onBoard = ordered(onBoard.filter { !unfitIDs.contains($0.component.id) }, sources: sources)
 
         var placed: [Part] = []
-        let boards = candidateBoards(at: boardPosition)
         // Parts side by side read best, so a longer board is preferred to stacking them.
         for (candidate, spaced) in [(boards[0], true), (boards[1], true), (boards[1], false), (boards[2], false)] {
             reset(board: candidate)
@@ -222,11 +234,14 @@ private struct Planner {
     }
 
     private func candidateBoards(at position: GridPoint) -> [BreadboardInstance] {
-        let theme = document.breadboards.first?.colorTheme ?? "Classic Ivory"
+        let existing = document.breadboards.first
+        let id = existing?.id ?? UUID()
+        let label = existing?.label ?? "BB1"
+        let theme = existing?.colorTheme ?? "Classic Ivory"
         return [
-            BreadboardInstance(kind: .half400, label: "BB1", position: position, colorTheme: theme),
-            BreadboardInstance(kind: .full830, label: "BB1", position: position, colorTheme: theme),
-            BreadboardInstance(kind: .custom, label: "BB1", position: position, colorTheme: theme, customColumns: 100)
+            BreadboardInstance(id: id, kind: .half400, label: label, position: position, colorTheme: theme),
+            BreadboardInstance(id: id, kind: .full830, label: label, position: position, colorTheme: theme),
+            BreadboardInstance(id: id, kind: .custom, label: label, position: position, colorTheme: theme, customColumns: 100)
         ]
     }
 
@@ -292,6 +307,24 @@ private struct Planner {
         let box = bounds(of: component, part.descriptor).box
         component.position = GridPoint(x: target.x - box.minX, y: target.y - box.minY)
         return component
+    }
+
+    /// Whether `part` can sit anywhere on the current empty board.
+    private func fitsOnBoard(_ part: Part) -> Bool {
+        let holes = board.spec.holes.filter { $0.kind == .terminalStrip }
+        guard let first = part.descriptor.pins.first else { return false }
+        let middle = board.position.y + 6
+        for (turn, rotation) in Rotation.allCases.enumerated() {
+            var component = part.component
+            component.rotation = rotation
+            for hole in holes {
+                component.position = board.worldPosition(for: hole) - first.offset.rotated(by: rotation)
+                if score(component, part, turn: turn, middle: middle, spaced: false) != nil {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /// The leftmost spot where every leg has a hole of its own net and the body covers no other part.
@@ -383,6 +416,14 @@ private struct Planner {
         return .breadboardHole(breadboardID: board.id, holeID: hole.id)
     }
 
+    private mutating func releaseHole(_ endpoint: PinEndpoint) {
+        if case .breadboardHole(let id, let holeID) = endpoint,
+           id == board.id,
+           let point = board.worldPosition(forHoleID: holeID) {
+            taken.remove(point)
+        }
+    }
+
     private func point(of endpoint: PinEndpoint, in components: [UUID: ComponentInstance]) -> GridPoint {
         switch endpoint {
         case .breadboardHole(_, let holeID):
@@ -405,19 +446,51 @@ private struct Planner {
         } else {
             isJumper = false
         }
-        // Keeping the original wire's ID keeps probes and buses that point at it.
-        var original: Wire?
-        if spareWires[net]?.isEmpty == false {
-            original = spareWires[net]?.removeFirst()
-        }
-        wires.append(Wire(
-            id: original?.id ?? UUID(),
+        pendingWires.append(PendingWire(
             start: start,
             end: end,
+            net: net,
             color: color,
-            routingStyle: isJumper ? .jumperCurved : .orthogonal,
-            label: original?.label ?? ""
+            routingStyle: isJumper ? .jumperCurved : .orthogonal
         ))
+    }
+
+    private mutating func resolveWires() {
+        var matched: [Wire?] = Array(repeating: nil, count: pendingWires.count)
+
+        // Reuse matching existing wires first so re-running layout keeps every wire ID intact.
+        for (index, pending) in pendingWires.enumerated() {
+            guard var spares = spareWires[pending.net], !spares.isEmpty else { continue }
+            let matchIndex = spares.firstIndex {
+                $0.start == pending.start && $0.end == pending.end
+                    && $0.color == pending.color && $0.routingStyle == pending.routingStyle
+                    && $0.waypoints.isEmpty
+            } ?? spares.firstIndex {
+                $0.start == pending.start && $0.end == pending.end
+            } ?? spares.firstIndex {
+                $0.start == pending.end && $0.end == pending.start
+            }
+            if let matchIndex {
+                matched[index] = spares.remove(at: matchIndex)
+                spareWires[pending.net] = spares
+            }
+        }
+
+        // Keeping any remaining original wire IDs on the same net keeps probes and buses attached.
+        wires = pendingWires.enumerated().map { index, pending in
+            var original = matched[index]
+            if original == nil, spareWires[pending.net]?.isEmpty == false {
+                original = spareWires[pending.net]?.removeFirst()
+            }
+            return Wire(
+                id: original?.id ?? UUID(),
+                start: pending.start,
+                end: pending.end,
+                color: pending.color,
+                routingStyle: pending.routingStyle,
+                label: original?.label ?? ""
+            )
+        }
     }
 
     private mutating func signalColor(for net: Int) -> WireColor {
@@ -458,6 +531,7 @@ private struct Planner {
     private mutating func wire(placed: [Part], loose: [Part]) {
         var components: [UUID: ComponentInstance] = [:]
         var strips: [Int: [String]] = [:]
+        var stripPins: [String: [PinEndpoint]] = [:]
         var pins: [Int: [PinEndpoint]] = [:]
         var order: [Int] = []
         var supplies: [Int] = []
@@ -483,6 +557,9 @@ private struct Planner {
                 if !strips[terminal.net, default: []].contains(hole.stripID) {
                     strips[terminal.net, default: []].append(hole.stripID)
                 }
+                stripPins[hole.stripID, default: []].append(
+                    .componentPin(componentID: part.component.id, pinID: terminal.pinID)
+                )
             }
         }
         for part in loose {
@@ -516,29 +593,90 @@ private struct Planner {
             guard netStrips.count + netPins.count > 1 else { continue }
 
             var used: [Rail] = [choices[0]]
+            var railAnchor: [Rail: PinEndpoint] = [:]
+            var netAnchor: PinEndpoint?
+
             for strip in netStrips {
                 // The nearer rail: lower rows drop to the bottom pair.
-                let rail = choices.count > 1 && strip.hasPrefix("lower") ? choices[1] : choices[0]
-                if !used.contains(rail) { used.append(rail) }
-                let near = GridPoint(x: board.position.x + column(strip), y: board.position.y + (rail == choices[0] ? 2 : 16))
-                if let from = takeHole(strip: rail.rawValue, near: near),
-                   let to = takeHole(strip: strip, near: point(of: from, in: components)) {
-                    addWire(from, to, net: net, color: color)
+                let preferred = choices.count > 1 && strip.hasPrefix("lower") ? choices[1] : choices[0]
+                let orderedRails = [preferred] + choices.filter { $0 != preferred }
+
+                var chosenRail: Rail?
+                var from: PinEndpoint?
+                var tookFrom = false
+                for candidate in orderedRails {
+                    let near = GridPoint(
+                        x: board.position.x + column(strip),
+                        y: board.position.y + (candidate == choices[0] ? 2 : 16)
+                    )
+                    if let hole = takeHole(strip: candidate.rawValue, near: near) {
+                        chosenRail = candidate
+                        from = hole
+                        tookFrom = true
+                        break
+                    }
+                }
+                if from == nil {
+                    from = railAnchor[preferred] ?? netAnchor
+                }
+                guard let fromEndpoint = from else {
+                    if let pinFallback = stripPins[strip]?.first {
+                        netAnchor = pinFallback
+                    }
+                    continue
+                }
+                let toEndpoint = takeHole(strip: strip, near: point(of: fromEndpoint, in: components))
+                    ?? stripPins[strip]?.first
+                guard let toEndpoint else {
+                    if tookFrom { releaseHole(fromEndpoint) }
+                    continue
+                }
+                if let chosenRail {
+                    if !used.contains(chosenRail) { used.append(chosenRail) }
+                    railAnchor[chosenRail] = railAnchor[chosenRail] ?? fromEndpoint
+                }
+                netAnchor = netAnchor ?? toEndpoint
+                if fromEndpoint != toEndpoint {
+                    addWire(fromEndpoint, toEndpoint, net: net, color: color)
+                } else if tookFrom {
+                    releaseHole(fromEndpoint)
                 }
             }
             for pin in netPins {
                 let location = point(of: pin, in: components)
-                if let hole = takeHole(strip: used[0].rawValue, near: GridPoint(x: board.position.x + 1, y: location.y)) {
-                    addWire(pin, hole, net: net, color: color)
+                var target: PinEndpoint?
+                for candidate in [used[0]] + choices.filter({ $0 != used[0] }) {
+                    if let hole = takeHole(strip: candidate.rawValue, near: GridPoint(x: board.position.x + 1, y: location.y)) {
+                        if !used.contains(candidate) { used.append(candidate) }
+                        railAnchor[candidate] = railAnchor[candidate] ?? hole
+                        target = hole
+                        break
+                    }
                 }
+                let endpoint = target ?? railAnchor[used[0]] ?? netAnchor ?? netStrips.first.flatMap { stripPins[$0]?.first }
+                if let endpoint, endpoint != pin {
+                    addWire(pin, endpoint, net: net, color: color)
+                }
+                netAnchor = netAnchor ?? pin
             }
             if used.count > 1 {
                 // Just past the last part, not at the far end of the board.
                 let last = (bodies.map(\.maxX).max() ?? board.position.x) + 1
                 let end = GridPoint(x: last, y: board.position.y)
-                if let top = takeHole(strip: used[0].rawValue, near: end),
-                   let bottom = takeHole(strip: used[1].rawValue, near: GridPoint(x: end.x, y: end.y + 16)) {
+                var tookTop = false
+                let top: PinEndpoint?
+                if let hole = takeHole(strip: used[0].rawValue, near: end) {
+                    top = hole
+                    tookTop = true
+                } else {
+                    top = railAnchor[used[0]]
+                }
+                let bottom = takeHole(strip: used[1].rawValue, near: GridPoint(x: end.x, y: end.y + 16))
+                    ?? railAnchor[used[1]]
+                if let top, let bottom, top != bottom {
                     addWire(top, bottom, net: net, color: color)
+                } else if tookTop, let top {
+                    releaseHole(top)
                 }
             }
         }
@@ -551,37 +689,67 @@ private struct Planner {
 
             for (first, second) in zip(netStrips, netStrips.dropFirst()) {
                 let toward = GridPoint(x: board.position.x + column(second), y: board.position.y + 9)
-                if let from = takeHole(strip: first, near: toward),
-                   let to = takeHole(strip: second, near: point(of: from, in: components)) {
-                    addWire(from, to, net: net, color: color)
+                var tookFrom = false
+                let from: PinEndpoint?
+                if let hole = takeHole(strip: first, near: toward) {
+                    from = hole
+                    tookFrom = true
+                } else {
+                    from = stripPins[first]?.first
+                }
+                guard let fromEndpoint = from else { continue }
+                let toEndpoint = takeHole(strip: second, near: point(of: fromEndpoint, in: components))
+                    ?? stripPins[second]?.first
+                guard let toEndpoint else {
+                    if tookFrom { releaseHole(fromEndpoint) }
+                    continue
+                }
+                if fromEndpoint != toEndpoint {
+                    addWire(fromEndpoint, toEndpoint, net: net, color: color)
+                } else if tookFrom {
+                    releaseHole(fromEndpoint)
                 }
             }
             var previous: PinEndpoint?
             for pin in netPins {
                 let location = point(of: pin, in: components)
-                var hole: PinEndpoint?
+                var target: PinEndpoint?
                 let nearest = netStrips.sorted {
                     abs(board.position.x + column($0) - location.x) < abs(board.position.x + column($1) - location.x)
                 }
-                for strip in nearest where hole == nil {
-                    hole = takeHole(strip: strip, near: location)
+                for strip in nearest where target == nil {
+                    target = takeHole(strip: strip, near: location)
                 }
-                if let hole {
-                    addWire(pin, hole, net: net, color: color)
-                } else if let previous {
+                if target == nil, let fallbackStrip = nearest.first {
+                    target = stripPins[fallbackStrip]?.first
+                }
+                if let target, target != pin {
+                    addWire(pin, target, net: net, color: color)
+                } else if let previous, previous != pin {
                     addWire(previous, pin, net: net, color: color)
                 }
                 previous = pin
             }
         }
+        resolveWires()
     }
 
     // MARK: Net names
 
     /// One of each name per net, moved to a free hole beside a leg of that net.
+    /// Floating labels (with no component pins on their net) are kept clear of the board and parts.
     private mutating func labels(for parts: [Part]) -> [NetLabel] {
         var seen: Set<String> = []
         var result: [NetLabel] = []
+        let boardBottom = board.position.y + board.spec.gridSize.height
+        let partBottom = parts.map { bounds(of: $0.component, $0.descriptor).box.maxY }.max() ?? boardBottom
+        let unknownBottom = document.components
+            .filter { document.descriptor(for: $0.typeID, catalog: catalog) == nil }
+            .map(\.position.y)
+            .max() ?? boardBottom
+        let floatingY = max(boardBottom, partBottom, unknownBottom) + 3
+        var floatingIndex = 0
+
         for label in document.netLabels {
             guard let name = label.netName else { continue }
             let key = NodeKey.point(scope: NetlistBuilder.rootScope, label.position)
@@ -600,7 +768,13 @@ private struct Planner {
                     }
                 }
             }
-            guard let position = home ?? fallback else { continue }
+            let position: GridPoint
+            if let resolved = home ?? fallback {
+                position = resolved
+            } else {
+                position = GridPoint(x: board.position.x + floatingIndex * 4, y: floatingY)
+                floatingIndex += 1
+            }
             var moved = label
             moved.position = position
             result.append(moved)

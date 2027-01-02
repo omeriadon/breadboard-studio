@@ -4349,6 +4349,7 @@ public final class CircuitCanvasNSView: NSView {
     }
 
     public override func magnify(with event: NSEvent) {
+        guard !isCovered(atWindowPoint: event.locationInWindow) else { return }
         let sensitivity = max(0.1, min(4.0, displayOptions.zoomSensitivity))
         let factor = max(0.5, min(2.0, 1.0 + event.magnification * sensitivity))
         zoomBy(factor: factor, anchorViewPoint: eventViewPoint(event))
@@ -4939,16 +4940,30 @@ public final class CircuitCanvasNSView: NSView {
         dy: Int
     ) -> [GridPoint] {
         guard !origWaypoints.isEmpty else { return [] }
-        if startMoved && endMoved {
-            return origWaypoints.map { GridPoint(x: $0.x + dx, y: $0.y + dy) }
-        }
+        var baseStart = origStart
+        var baseEnd = origEnd
         var wps = origWaypoints
+        var adjustStart = startMoved
+        var adjustEnd = endMoved
 
-        if startMoved {
+        if startMoved && endMoved {
+            let shiftedStart = GridPoint(x: origStart.x + dx, y: origStart.y + dy)
+            let shiftedEnd = GridPoint(x: origEnd.x + dx, y: origEnd.y + dy)
+            wps = origWaypoints.map { GridPoint(x: $0.x + dx, y: $0.y + dy) }
+            if newStart == shiftedStart && newEnd == shiftedEnd {
+                return wps
+            }
+            baseStart = shiftedStart
+            baseEnd = shiftedEnd
+            adjustStart = (newStart != shiftedStart)
+            adjustEnd = (newEnd != shiftedEnd)
+        }
+
+        if adjustStart {
             let first = wps[0]
-            let nextAnchor = wps.count >= 2 ? wps[1] : origEnd
-            let firstVert = (origStart.x == first.x)
-            let firstHoriz = (origStart.y == first.y)
+            let nextAnchor = wps.count >= 2 ? wps[1] : baseEnd
+            let firstVert = (baseStart.x == first.x)
+            let firstHoriz = (baseStart.y == first.y)
             if firstVert && first.y == nextAnchor.y {
                 wps[0] = GridPoint(x: newStart.x, y: first.y)
             } else if firstHoriz && first.x == nextAnchor.x {
@@ -4965,12 +4980,12 @@ public final class CircuitCanvasNSView: NSView {
             }
         }
 
-        if endMoved {
+        if adjustEnd {
             let lastIdx = wps.count - 1
             let last = wps[lastIdx]
-            let prevAnchor = wps.count >= 2 ? wps[lastIdx - 1] : origStart
-            let lastVert = (origEnd.x == last.x)
-            let lastHoriz = (origEnd.y == last.y)
+            let prevAnchor = wps.count >= 2 ? wps[lastIdx - 1] : baseStart
+            let lastVert = (baseEnd.x == last.x)
+            let lastHoriz = (baseEnd.y == last.y)
             if lastVert && last.y == prevAnchor.y {
                 wps[lastIdx] = GridPoint(x: newEnd.x, y: last.y)
             } else if lastHoriz && last.x == prevAnchor.x {
@@ -5231,8 +5246,10 @@ public final class CircuitCanvasNSView: NSView {
                 || state.followingEnds.contains(FollowingWireEnd(wireID: wire.id, isStart: true))
             let eMov = isEndpoint(wire.end, inComponents: movingComps, breadboards: movingBBs)
                 || state.followingEnds.contains(FollowingWireEnd(wireID: wire.id, isStart: false))
-            let newStart = sMov ? GridPoint(x: origEP.start.x + dx, y: origEP.start.y + dy) : origEP.start
-            let newEnd = eMov ? GridPoint(x: origEP.end.x + dx, y: origEP.end.y + dy) : origEP.end
+            let newStart = updated.worldPosition(for: wire.start)
+                ?? (sMov ? GridPoint(x: origEP.start.x + dx, y: origEP.start.y + dy) : origEP.start)
+            let newEnd = updated.worldPosition(for: wire.end)
+                ?? (eMov ? GridPoint(x: origEP.end.x + dx, y: origEP.end.y + dy) : origEP.end)
             updated.wires[i].waypoints = rubberBandOrthogonalWaypoints(
                 origWaypoints: origWPs,
                 origStart: origEP.start,

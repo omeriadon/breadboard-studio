@@ -116,7 +116,8 @@ public struct CircuitScene {
     /// The topmost thing within `tolerance` world points. Pins and holes win over the bodies under them.
     public static func hitTest(
         _ point: CGPoint, in document: CircuitDocument, tolerance: CGFloat,
-        appearance: WireAppearance = WireAppearance()
+        appearance: WireAppearance = WireAppearance(),
+        wireWidth: CGFloat = 2.6
     ) -> CircuitHit? {
         func distance(_ other: CGPoint) -> CGFloat { hypot(point.x - other.x, point.y - other.y) }
 
@@ -145,7 +146,7 @@ public struct CircuitScene {
                 .insetBy(dx: -4, dy: -4).contains(point)
         }) { return .component(component.id) }
 
-        let paths = document.wirePaths(appearance: appearance)
+        let paths = document.wirePaths(appearance: appearance, wireWidth: wireWidth)
         for wire in document.wires.reversed() {
             if let path = paths[wire.id], path.distance(to: point) <= tolerance * 0.7 { return .wire(wire.id) }
         }
