@@ -130,7 +130,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard width > 0, UIDevice.current.userInterfaceIdiom == .pad else { return }
         let screen = window.screen.bounds
         guard width < screen.width else { return }
-        window.frame = CGRect(x: ((screen.width - width) / 2).rounded(), y: 0, width: width, height: screen.height)
+        // At the left edge, as the first of two apps side by side.
+        window.frame = CGRect(x: 0, y: 0, width: width, height: screen.height)
         // A narrow window of an iPad is compact, as it is beside another app.
         if width < 640 { window.traitOverrides.horizontalSizeClass = .compact }
     }
