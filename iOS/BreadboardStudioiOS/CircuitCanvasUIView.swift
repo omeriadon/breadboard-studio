@@ -31,7 +31,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         case pan
         case move(start: CGPoint, original: CircuitDocument)
         case wire(start: PinEndpoint)
-        case marquee(start: CGPoint)
+        /// `points` are in world coordinates: a box's two ends, or every step of a lasso.
+        case marquee(points: [CGPoint], rule: BoxSelectionRule)
     }
     private var drag: Drag?
     private var feltEndpoint: PinEndpoint?
@@ -42,7 +43,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     /// First end of a wire made with two taps.
     private var wireStart: PinEndpoint?
     private var wireTip: CGPoint?
-    private var marquee: CGRect?
+    private var marquee: SelectionRegion?
 
     /// The document as this view draws it.
     private var shown: CircuitDocument { model.drawnDocument(in: mode) }
@@ -244,11 +245,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         }
 
         if let marquee {
-            ctx.setFillColor(theme.accentBlue.copy(alpha: 0.12) ?? theme.accentBlue)
-            ctx.fill(marquee)
-            ctx.setStrokeColor(theme.accentBlue)
-            ctx.setLineWidth(1 / zoom)
-            ctx.stroke(marquee)
+            ComponentRenderer.drawSelectionRegion(marquee, zoom: zoom, theme: theme, in: ctx)
         }
     }
 
@@ -402,11 +399,16 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
                 wireStart = start
                 wireTip = world(location)
                 feelSnap(at: location, from: start)
-            case .marquee(let start):
-                let end = world(location)
-                marquee = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
-                                 width: abs(end.x - start.x), height: abs(end.y - start.y))
-                if let marquee { model.selection = CircuitScene.selection(in: marquee, of: shown) }
+            case .marquee(var points, let rule):
+                if rule == .lasso || points.count < 2 {
+                    points.append(world(location))
+                } else {
+                    points[points.count - 1] = world(location)
+                }
+                drag = .marquee(points: points, rule: rule)
+                let region = SelectionRegion(rule: rule, points: points)
+                marquee = region
+                model.selection = CircuitScene.selection(in: region, of: shown)
             case nil:
                 break
             }
@@ -465,8 +467,10 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
             case .wire, nil:
                 break
             }
-            // The Pencil draws a selection box; a finger moves the view.
-            if usingPencil { return .marquee(start: world(start)) }
+            // The Pencil draws a selection; a finger moves the view unless told to select.
+            if usingPencil || model.dragSelects {
+                return .marquee(points: [world(start)], rule: model.settings.boxSelection)
+            }
         case .pan, .probe:
             break
         }

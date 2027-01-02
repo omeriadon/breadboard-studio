@@ -107,6 +107,9 @@ public final class PCBCanvasNSView: NSView {
         case none
         case pan(start: CGPoint, origin: CGPoint)
         case footprints(start: PCBPointMM, origins: [UUID: PCBPointMM], began: Bool)
+        /// A box or lasso, in unpanned, unzoomed canvas points.
+        case select(points: [CGPoint], rule: BoxSelectionRule, additive: Bool,
+                    components: Set<UUID>, traces: Set<UUID>, vias: Set<UUID>)
     }
     private var drag = Drag.none
     private var route: PCBRouteDraft?
@@ -145,6 +148,10 @@ public final class PCBCanvasNSView: NSView {
             x: Double((view.x - pan.x) / zoom / Self.pointsPerMM),
             y: Double((view.y - pan.y) / zoom / Self.pointsPerMM)
         )
+    }
+
+    private func canvasPoint(at view: CGPoint) -> CGPoint {
+        CGPoint(x: (view.x - pan.x) / zoom, y: (view.y - pan.y) / zoom)
     }
 
     private func eventPoint(_ event: NSEvent) -> CGPoint {
@@ -253,14 +260,23 @@ public final class PCBCanvasNSView: NSView {
         ctx.scaleBy(x: zoom, y: zoom)
 
         ComponentRenderer.withViewZoom(zoom) {
-            PCBBoardScene(
-                document: document, copper: copper, silkLabels: silkLabels, airwires: airwires,
-                activeLayer: activeLayer, crossProbe: crossProbe, litNet: hoveredNet, zoom: zoom
-            ).draw(in: ctx)
+            scene.draw(in: ctx)
+            if case .select(let points, let rule, _, _, _, _) = drag, points.count > 1 {
+                ComponentRenderer.drawSelectionRegion(
+                    SelectionRegion(rule: rule, points: points), zoom: zoom, theme: canvasTheme, in: ctx
+                )
+            }
             drawOutlines(canvasTheme, in: ctx)
             drawRoute(canvasTheme, in: ctx)
         }
         ctx.restoreGState()
+    }
+
+    private var scene: PCBBoardScene {
+        PCBBoardScene(
+            document: document, copper: copper, silkLabels: silkLabels, airwires: airwires,
+            activeLayer: activeLayer, crossProbe: crossProbe, litNet: hoveredNet, zoom: zoom
+        )
     }
 
     /// The net under the pointer, through a track or a part's only connection.
@@ -452,8 +468,16 @@ public final class PCBCanvasNSView: NSView {
         } else if let placement = footprint(at: point) {
             pickFootprint(placement.componentID, shift: shift, at: point)
         } else {
-            select(components: [], traces: [], vias: [])
-            drag = .pan(start: view, origin: pan)
+            if !shift { select(components: [], traces: [], vias: []) }
+            // ⌥-drag draws a lasso whatever the selection mode.
+            drag = .select(
+                points: [canvasPoint(at: view)],
+                rule: event.modifierFlags.contains(.option) ? .lasso : theme.boxSelection,
+                additive: shift,
+                components: shift ? selectedComponentIDs : [],
+                traces: shift ? selectedTraceIDs : [],
+                vias: shift ? selectedViaIDs : []
+            )
         }
     }
 
@@ -486,6 +510,19 @@ public final class PCBCanvasNSView: NSView {
         switch drag {
         case .none:
             break
+        case .select(var points, let rule, let additive, let components, let traces, let vias):
+            if rule == .lasso || points.count < 2 {
+                points.append(canvasPoint(at: view))
+            } else {
+                points[points.count - 1] = canvasPoint(at: view)
+            }
+            drag = .select(points: points, rule: rule, additive: additive,
+                           components: components, traces: traces, vias: vias)
+            let picked = scene.items(in: SelectionRegion(rule: rule, points: points))
+            select(components: components.union(picked.components),
+                   traces: traces.union(picked.traces),
+                   vias: vias.union(picked.vias))
+            needsDisplay = true
         case .pan(let start, let origin):
             pan = CGPoint(x: origin.x + view.x - start.x, y: origin.y + view.y - start.y)
         case .footprints(let start, let origins, var began):
@@ -547,6 +584,7 @@ public final class PCBCanvasNSView: NSView {
 
     public override func mouseUp(with event: NSEvent) {
         drag = .none
+        needsDisplay = true
     }
 
     private func routeClick(at point: PCBPointMM, finish: Bool) {

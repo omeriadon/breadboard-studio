@@ -20,15 +20,34 @@ public enum NewDocumentKind: String, CaseIterable, Codable, Sendable {
     public var title: String { self == .freeForm ? "Free-form" : "Breadboard" }
 }
 
-/// Which items a selection box picks up.
+/// How dragging across empty canvas selects.
 public enum BoxSelectionRule: String, CaseIterable, Codable, Sendable {
-    case touching, enclosed, byDirection
+    case touching, enclosed, byDirection, lasso
 
     public var title: String {
         switch self {
-        case .touching: "Touching"
-        case .enclosed: "Inside only"
+        case .touching: "Crossing"
+        case .enclosed: "Window"
         case .byDirection: "By direction"
+        case .lasso: "Lasso"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .touching: "rectangle.dashed"
+        case .enclosed: "rectangle.inset.filled"
+        case .byDirection: "arrow.left.and.right.square"
+        case .lasso: "lasso"
+        }
+    }
+
+    public var explanation: String {
+        switch self {
+        case .touching: "Picks everything the box touches"
+        case .enclosed: "Picks only what is wholly inside the box"
+        case .byDirection: "Drag right for a window, left for a crossing box"
+        case .lasso: "Picks what is wholly inside the loop you draw"
         }
     }
 
@@ -36,7 +55,7 @@ public enum BoxSelectionRule: String, CaseIterable, Codable, Sendable {
     public func needsEnclosure(leftward: Bool) -> Bool {
         switch self {
         case .touching: false
-        case .enclosed: true
+        case .enclosed, .lasso: true
         case .byDirection: !leftward
         }
     }
