@@ -399,17 +399,19 @@ extension CircuitDocument {
             var items = result[keyPath: path]
             items.removeAll { beforeByID[$0.id] != nil && !afterIDs.contains($0.id) }
             var present = Set(items.map(\.id))
-            var previous: UUID?
-            for item in after {
-                defer { if present.contains(item.id) { previous = item.id } }
+            // Newest last, so that what follows an added item is already in place.
+            var following: UUID?
+            for item in after.reversed() {
+                defer { if present.contains(item.id) { following = item.id } }
                 guard beforeByID[item.id] != item else { continue }
                 if present.contains(item.id) {
                     if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item }
                 } else {
-                    // Where the other device has it: appending would leave this copy in another
-                    // order, and undoing would then count as rearranging their work.
-                    let index = previous.flatMap { id in items.firstIndex { $0.id == id } }.map { $0 + 1 }
-                    items.insert(item, at: index ?? 0)
+                    // Where the other device has it: appending something it inserted earlier on
+                    // would leave this copy in another order, and undo would then count as
+                    // rearranging their work.
+                    let index = following.flatMap { id in items.firstIndex { $0.id == id } }
+                    items.insert(item, at: index ?? items.count)
                     present.insert(item.id)
                 }
             }
