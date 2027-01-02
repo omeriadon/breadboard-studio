@@ -258,7 +258,11 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         let point = world(viewPoint)
         func test(_ reach: CGFloat) -> CircuitHit? {
             // The appearance in use, so a tap follows corners and crossing hops as they are drawn.
-            CircuitScene.hitTest(point, in: document, tolerance: reach / zoom, appearance: model.settings.wireAppearance)
+            CircuitScene.hitTest(
+                point, in: document, tolerance: reach / zoom,
+                appearance: model.settings.wireAppearance,
+                wireWidth: model.displayOptions.wireThickness
+            )
         }
         // A Pencil is precise; a finger covers about 44 points.
         let reach: CGFloat = usingPencil ? 9 : 22

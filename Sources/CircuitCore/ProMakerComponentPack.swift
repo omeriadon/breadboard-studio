@@ -270,7 +270,7 @@ public struct ProMakerComponentPack: ComponentPack {
     private static var sensors: [ComponentDescriptor] {
         [
             chip(
-                "temp_sensor_tmp36", "TMP36 Temperature Sensor", "10 mV per °C, 0.75 V at 25 °C.",
+                "temp_sensor_tmp36", "TMP36 Temperature Module", "10 mV per °C, 0.75 V at 25 °C.",
                 pins: [("vcc", "VS", .powerPositive), ("vout", "VOUT", .output), ("gnd", "GND", .ground)],
                 properties: [numeric("temperatureC", "Temperature", 25, -40, 125, 0.5, "°C")],
                 category: .boards
