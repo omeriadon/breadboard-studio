@@ -186,9 +186,12 @@ extension ThermalPhysicsEngine {
             guard c.component.typeID == "capacitor_electrolytic" else {
                 return nil
             }
+            let maximumVoltage = c.component.properties["maxVoltage"]?.doubleValue
+                ?? c.component.properties["voltageRating"]?.doubleValue
+                ?? c.double("maxVoltage", 25)
             return ThermalProfile(
                 thermalResistance: 50, timeConstant: 10, maximumTemperatureC: 105,
-                maximumVoltage: c.double("maxVoltage", c.double("voltageRating", 25)), maximumReverseVoltage: 1
+                maximumVoltage: maximumVoltage, maximumReverseVoltage: 1
             )
         case "npn_bjt", "pnp_bjt":
             return ThermalProfile(

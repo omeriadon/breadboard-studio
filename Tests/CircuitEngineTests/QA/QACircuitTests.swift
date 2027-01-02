@@ -394,6 +394,20 @@ struct QAEdgeCaseTests {
         #expect(findings.contains { $0.componentID == bench.id("C1") && $0.severity != .info })
     }
 
+    @Test func legacyVoltageRatingKeyStillTriggersOverVoltageWarningAndStress() {
+        var bench = QABench()
+        bench.supply("V1", 15)
+        bench.resistor("R1", 100)
+        bench.add("capacitor_electrolytic", "C1", ["voltageRating": .double(10)])
+        bench.ground()
+        bench.connect("V1.pos", "R1.a")
+        bench.connect("R1.b", "C1.pos")
+        bench.connect("C1.neg", "V1.neg", "GND1.gnd")
+        let snapshot = bench.run(0.5, dt: 0.001).last!
+        #expect((snapshot.componentFailureStates[bench.id("C1")] ?? .nominal) >= .overloaded)
+        #expect(snapshot.diagnostics.contains { $0.componentID == bench.id("C1") && $0.severity == .warning })
+    }
+
     @Test func rapidSwitchTogglingNeverDesynchronises() {
         var bench = QABench()
         bench.supply("V1", 5)

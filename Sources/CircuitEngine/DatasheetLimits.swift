@@ -78,7 +78,7 @@ extension StampContext {
     }
 
     /// A two-terminal part whose current follows straight lines between `points`, which rise in both.
-    mutating func curve(from a: String, to b: String, offset: Double = 0, _ points: [(v: Double, i: Double)], key: String) {
+    mutating func curve(from a: String, to b: String, _ points: [(v: Double, i: Double)], key: String) {
         let target = voltage(a, b)
         let previous = state[key] ?? 0
         // A bounded step keeps Newton from jumping back and forth across a corner.

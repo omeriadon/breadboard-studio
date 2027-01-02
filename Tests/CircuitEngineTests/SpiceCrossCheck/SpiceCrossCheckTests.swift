@@ -134,13 +134,16 @@ import CircuitCore
             let simulator = CircuitSimulator()
             var times: [Double] = []
             var traces = [[Double]](repeating: [], count: item.probes.count)
+            var converged = true
             for frame in 0..<frames {
                 let snapshot = simulator.step(document: document, dt: stop / Double(frames))
+                converged = converged && snapshot.isConverged
                 times.append(stop * Double(frame + 1) / Double(frames))
                 for (p, probe) in item.probes.enumerated() {
                     traces[p].append(bench.voltage(probe, in: snapshot))
                 }
             }
+            #expect(converged)
             for (p, probe) in item.probes.enumerated() {
                 let expected = Self.shape(reference.x, reference.values[p])
                 let actual = Self.shape(times, traces[p])
@@ -163,5 +166,66 @@ import CircuitCore
             }
         }
         #expect(worst <= 1, "\(where_)")
+    }
+
+    @Test func opAmpReportsSupplyAndInputRangeProblems() {
+        func warnings(vcc: Double, vee: Double, input: Double) -> [String] {
+            var bench = SpiceBench()
+            bench.source("p", "0", vcc)
+            bench.source("n", "0", vee)
+            bench.source("in", "0", input)
+            bench.resistor("out", "0", 10_000)
+            let op = bench.part("op_amp", ["inPos": "in", "inNeg": "out", "out": "out", "vcc": "p", "vee": "n"])
+            let snapshot = CircuitSimulator().solveDC(document: bench.document())
+            #expect(snapshot.isConverged)
+            return snapshot.diagnostics
+                .filter { $0.componentID == op.id && $0.severity == .warning }
+                .map(\.message)
+        }
+
+        #expect(warnings(vcc: 15, vee: -15, input: 1).isEmpty)
+        #expect(warnings(vcc: 25, vee: -25, input: 0).contains { $0.contains("±22 V") })
+        #expect(warnings(vcc: 5, vee: 0, input: 2.5).contains { $0.contains("±10 V") })
+        #expect(warnings(vcc: -12, vee: 12, input: 0).contains { $0.contains("reversed") })
+        #expect(warnings(vcc: 15, vee: -15, input: 14).contains { $0.contains("within 2 V") })
+    }
+
+    @Test func timer555ReportsOutOfRangeAndReversedSupply() {
+        func warnings(supply: Double) -> [String] {
+            var bench = SpiceBench()
+            bench.source("vcc", "0", supply)
+            let timer = bench.part("timer_555", ["vcc": "vcc", "rst": "vcc", "gnd": "0", "trig": "0", "thr": "0", "out": "out"])
+            bench.resistor("out", "0", 10_000)
+            let snapshot = CircuitSimulator().solveDC(document: bench.document())
+            #expect(snapshot.isConverged)
+            return snapshot.diagnostics
+                .filter { $0.componentID == timer.id && $0.severity == .warning }
+                .map(\.message)
+        }
+
+        #expect(warnings(supply: 9).isEmpty)
+        #expect(warnings(supply: 3).contains { $0.contains("4.5 V to 16 V") })
+        #expect(warnings(supply: 20).contains { $0.contains("4.5 V to 16 V") })
+        #expect(warnings(supply: -5).contains { $0.contains("reversed") })
+    }
+
+    @Test func mosfetReportsGateVoltagePastItsRating() {
+        func warnings(pChannel: Bool, gate: Double) -> [String] {
+            var bench = SpiceBench()
+            bench.source("vdd", "0", pChannel ? -5 : 5)
+            bench.source("g", "0", gate)
+            bench.resistor("vdd", "d", 1_000)
+            let mos = bench.part(pChannel ? "p_mosfet" : "n_mosfet", ["drain": "d", "gate": "g", "source": "0"])
+            let snapshot = CircuitSimulator().solveDC(document: bench.document())
+            #expect(snapshot.isConverged)
+            return snapshot.diagnostics
+                .filter { $0.componentID == mos.id && $0.severity == .warning }
+                .map(\.message)
+        }
+
+        #expect(warnings(pChannel: false, gate: 5).isEmpty)
+        #expect(warnings(pChannel: false, gate: 25).contains { $0.contains("20 V") })
+        #expect(warnings(pChannel: true, gate: -5).isEmpty)
+        #expect(warnings(pChannel: true, gate: -25).contains { $0.contains("20 V") })
     }
 }

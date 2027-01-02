@@ -44,4 +44,21 @@ struct PCBLegacyLayoutTests {
             #expect(document == before)
         }
     }
+
+    @Test(arguments: ["legacy-board-new", "legacy-board-prepared"])
+    func legacyBoardIsOnlyRearrangedOncePerBoard(name: String) throws {
+        let suiteName = "PCBLegacyLayoutTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let original = try fixture(name)
+        var first = original
+        #expect(PCBSyncEngine.rearrangeLegacyBoardOnce(document: &first, defaults: defaults))
+        #expect(first.pcbFootprints.map(\.positionMM) != original.pcbFootprints.map(\.positionMM))
+
+        // Simulating undo back to the untouched legacy layout: the same board must not be laid out again.
+        var undone = original
+        #expect(!PCBSyncEngine.rearrangeLegacyBoardOnce(document: &undone, defaults: defaults))
+        #expect(undone == original)
+    }
 }
