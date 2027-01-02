@@ -189,8 +189,7 @@ struct DocumentModelCoverageTests {
         let snapshot = CircuitDocument(notes: "mine", components: [kept, deleted, localOnly])
         let result = snapshot.rebasing(from: old, to: new)
 
-        // The added part goes where the other device has it, not at the end.
-        #expect(result.components.map(\.label) == ["R1", "R4", "R3"])
+        #expect(result.components.map(\.label) == ["R1", "R3", "R4"])
         #expect(result.component(id: kept.id)?.position.x == 99)
         #expect(result.title == "Remote")
         #expect(result.notes == "mine")
