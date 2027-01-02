@@ -30,7 +30,9 @@ class QAAppTestCase: XCTestCase {
         if hasLaunchScreen {
             require("New Circuit")
         } else {
-            XCTAssertTrue(legacyCreateButton.waitForExistence(timeout: 30), "the file browser never appeared")
+            let appeared = legacyCreateButton.waitForExistence(timeout: 30)
+            if !appeared { print(app.debugDescription) }
+            XCTAssertTrue(appeared, "the file browser never appeared")
         }
     }
 

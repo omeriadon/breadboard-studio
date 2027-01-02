@@ -272,7 +272,7 @@ jobs:
             "${selection[@]}"
 
       - name: Keep the test results
-        if: failure()
+        if: ${{ failure() || inputs.ios_version != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: ui-test-results-${{ matrix.device }}-${{ matrix.shard }}
