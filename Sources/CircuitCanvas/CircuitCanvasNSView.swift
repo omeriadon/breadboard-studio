@@ -266,6 +266,9 @@ public final class CircuitCanvasNSView: NSView {
         let originalNetLabels: [UUID: GridPoint]
         let originalWireWaypoints: [UUID: [GridPoint]]
         let originalWireEndpoints: [UUID: (start: GridPoint, end: GridPoint)]
+        /// The document before the move, and the jumper ends that travel with the moving parts.
+        let originalDocument: CircuitDocument
+        let followingEnds: Set<FollowingWireEnd>
         var freeOffset: CGPoint
         var didMove: Bool
     }
@@ -770,6 +773,7 @@ public final class CircuitCanvasNSView: NSView {
         let movingBBIDs: Set<UUID>
         let freeMovingComps: Set<UUID>
         let freeMovingBBs: Set<UUID>
+        let freeFollowingEnds: Set<FollowingWireEnd>
         let freeDragOffset: CGPoint
         let movingLabelIDs: Set<UUID>
         if case .moving(let state) = dragMode {
@@ -779,10 +783,12 @@ public final class CircuitCanvasNSView: NSView {
             if state.freeOffset != .zero {
                 freeMovingComps = movingCompIDs
                 freeMovingBBs = movingBBIDs
+                freeFollowingEnds = state.followingEnds
                 freeDragOffset = state.freeOffset
             } else {
                 freeMovingComps = []
                 freeMovingBBs = []
+                freeFollowingEnds = []
                 freeDragOffset = .zero
             }
         } else {
@@ -791,6 +797,7 @@ public final class CircuitCanvasNSView: NSView {
             movingBBIDs = []
             freeMovingComps = []
             freeMovingBBs = []
+            freeFollowingEnds = []
             freeDragOffset = .zero
         }
 
@@ -877,7 +884,9 @@ public final class CircuitCanvasNSView: NSView {
             var canvasPts = gridPts.map { $0.toCanvasPoint() }
             if freeDragOffset != .zero && !canvasPts.isEmpty {
                 let startMoving = isEndpoint(wire.start, inComponents: freeMovingComps, breadboards: freeMovingBBs)
+                    || freeFollowingEnds.contains(FollowingWireEnd(wireID: wire.id, isStart: true))
                 let endMoving = isEndpoint(wire.end, inComponents: freeMovingComps, breadboards: freeMovingBBs)
+                    || freeFollowingEnds.contains(FollowingWireEnd(wireID: wire.id, isStart: false))
                 if startMoving && endMoving {
                     canvasPts = canvasPts.map { CGPoint(x: $0.x + freeDragOffset.x, y: $0.y + freeDragOffset.y) }
                 } else if startMoving {
@@ -1958,7 +1967,9 @@ public final class CircuitCanvasNSView: NSView {
             componentIDs: selection.componentIDs,
             breadboardIDs: selection.breadboardIDs,
             labelIDs: selection.labelIDs,
-            netLabelIDs: selection.netLabelIDs
+            netLabelIDs: selection.netLabelIDs,
+            // M moves a part on its own.
+            carriesWires: mode != .detach
         )
         grab = GrabState(original: original, prepared: prepared, move: move, anchor: anchor, lastApplied: prepared)
         window?.makeFirstResponder(self)
@@ -5033,17 +5044,24 @@ public final class CircuitCanvasNSView: NSView {
         componentIDs: Set<UUID>,
         breadboardIDs: Set<UUID>,
         labelIDs: Set<UUID> = [],
-        netLabelIDs: Set<UUID> = []
+        netLabelIDs: Set<UUID> = [],
+        carriesWires: Bool = true
     ) -> MoveDragState {
         let orig = collectDragOriginals(componentIDs: componentIDs, breadboardIDs: breadboardIDs)
         let movingComps = Set(orig.components.keys)
         let movingBBs = Set(orig.breadboards.keys)
 
+        let following = carriesWires
+            ? Set(document.followingWireEnds(movingComponents: movingComps, movingBoards: movingBBs).keys)
+            : []
+
         var origWireWPs: [UUID: [GridPoint]] = [:]
         var origWireEndpoints: [UUID: (start: GridPoint, end: GridPoint)] = [:]
         for wire in document.wires where wire.routingStyle == .orthogonal && !wire.waypoints.isEmpty {
             let sMov = isEndpoint(wire.start, inComponents: movingComps, breadboards: movingBBs)
+                || following.contains(FollowingWireEnd(wireID: wire.id, isStart: true))
             let eMov = isEndpoint(wire.end, inComponents: movingComps, breadboards: movingBBs)
+                || following.contains(FollowingWireEnd(wireID: wire.id, isStart: false))
             if (sMov || eMov),
                let sGrid = document.worldPosition(for: wire.start),
                let eGrid = document.worldPosition(for: wire.end) {
@@ -5067,6 +5085,8 @@ public final class CircuitCanvasNSView: NSView {
             ),
             originalWireWaypoints: origWireWPs,
             originalWireEndpoints: origWireEndpoints,
+            originalDocument: document,
+            followingEnds: following,
             freeOffset: .zero,
             didMove: false
         )
@@ -5175,12 +5195,27 @@ public final class CircuitCanvasNSView: NSView {
                 restored.netLabels[i].position = orig
             }
         }
+        restoreFollowingEnds(in: &restored, state: state)
         for i in restored.wires.indices {
             if let origWPs = state.originalWireWaypoints[restored.wires[i].id] {
                 restored.wires[i].waypoints = origWPs
             }
         }
         return restored
+    }
+
+    private func restoreFollowingEnds(in document: inout CircuitDocument, state: MoveDragState) {
+        guard !state.followingEnds.isEmpty else { return }
+        let originals = Dictionary(state.originalDocument.wires.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for i in document.wires.indices {
+            guard let original = originals[document.wires[i].id] else { continue }
+            if state.followingEnds.contains(FollowingWireEnd(wireID: original.id, isStart: true)) {
+                document.wires[i].start = original.start
+            }
+            if state.followingEnds.contains(FollowingWireEnd(wireID: original.id, isStart: false)) {
+                document.wires[i].end = original.end
+            }
+        }
     }
 
     private func applyMovedPositions(state: MoveDragState, dx: Int, dy: Int) {
@@ -5207,12 +5242,18 @@ public final class CircuitCanvasNSView: NSView {
         }
         let movingComps = Set(state.originalComponents.keys)
         let movingBBs = Set(state.originalBreadboards.keys)
+        if !state.followingEnds.isEmpty {
+            restoreFollowingEnds(in: &updated, state: state)
+            updated.carryWireEnds(from: state.originalDocument, movingComponents: movingComps, movingBoards: movingBBs)
+        }
         for i in updated.wires.indices {
             let wire = updated.wires[i]
             guard let origWPs = state.originalWireWaypoints[wire.id],
                   let origEP = state.originalWireEndpoints[wire.id] else { continue }
             let sMov = isEndpoint(wire.start, inComponents: movingComps, breadboards: movingBBs)
+                || state.followingEnds.contains(FollowingWireEnd(wireID: wire.id, isStart: true))
             let eMov = isEndpoint(wire.end, inComponents: movingComps, breadboards: movingBBs)
+                || state.followingEnds.contains(FollowingWireEnd(wireID: wire.id, isStart: false))
             let newStart = sMov ? GridPoint(x: origEP.start.x + dx, y: origEP.start.y + dy) : origEP.start
             let newEnd = eMov ? GridPoint(x: origEP.end.x + dx, y: origEP.end.y + dy) : origEP.end
             updated.wires[i].waypoints = rubberBandOrthogonalWaypoints(

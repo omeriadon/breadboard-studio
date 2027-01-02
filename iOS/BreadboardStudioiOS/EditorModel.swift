@@ -695,6 +695,14 @@ final class EditorModel: ObservableObject {
                     updated.components[index].position = item.position + delta
                 }
             }
+            // Jumpers plugged into a moving leg's row go with it.
+            let originalEnds = Dictionary(original.wires.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for index in updated.wires.indices {
+                guard let wire = originalEnds[updated.wires[index].id] else { continue }
+                updated.wires[index].start = wire.start
+                updated.wires[index].end = wire.end
+            }
+            updated.carryWireEnds(from: original, movingComponents: componentIDs, movingBoards: selection.breadboardIDs)
             for item in original.labels where selection.labelIDs.contains(item.id) {
                 if let index = updated.labels.firstIndex(where: { $0.id == item.id }) {
                     updated.labels[index].position = item.position + delta
