@@ -444,6 +444,8 @@ struct AdaptiveWorkspaceView: View {
         let canEdit = new.mode == .fullEditor
         model.canEdit = canEdit
         model.movesOnlySelected = new.arrangement != .wide
+        // A monitor opens a circuit already running.
+        if !canEdit, !model.isSimulating { model.play() }
         chrome.canEdit = canEdit
         chrome.arrangement = new.arrangement
         chrome.showsPanel = false
@@ -493,7 +495,7 @@ private struct EmptyViewHint: View {
                     .accessibilityHidden(true)
                 Text("Nothing here yet")
                     .font(.headline)
-                Text(model.canEdit ? "Choose a part, then tap the canvas." : "This device is set to Monitor Only.")
+                Text(model.canEdit ? "Choose a part, then tap the canvas." : "Switch to Edit to add parts.")
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
             }

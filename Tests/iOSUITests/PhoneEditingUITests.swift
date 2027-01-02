@@ -60,27 +60,32 @@ final class PhoneEditingUITests: QAAppTestCase {
         tap("Wire")
         shoot("board-fitted")
         let pending = app.staticTexts["Tap where the wire ends"]
-        point(0, 60).tap()
-        if !pending.waitForExistence(timeout: 2) {
-            shoot("board-zoomed")
-            point(0, 60).tap()
+        // Where the board lies depends on the screen, so look down it for a hole. On a small
+        // screen the first tap only moves in.
+        let rows: [CGFloat] = [0, 30, 60, 90, 120, 150, 180]
+        let places: [CGPoint] = rows.flatMap { [CGPoint(x: 0, y: $0), CGPoint(x: -40, y: $0)] }
+        let start = places.first { (place: CGPoint) -> Bool in
+            point(place.x, place.y).tap()
+            return pending.waitForExistence(timeout: 1.5)
         }
-        XCTAssertTrue(pending.waitForExistence(timeout: 5), "no hole was picked")
+        guard let start else { return XCTFail("no hole was picked") }
         shoot("board-wire-started")
         // A drag looks around without dropping the wire.
-        point(0, 60).press(forDuration: 0.05, thenDragTo: point(-60, 60))
+        point(start.x, start.y).press(forDuration: 0.05, thenDragTo: point(start.x - 60, start.y))
         XCTAssertTrue(pending.exists, "moving the view dropped the wire")
-        point(60, 100).tap()
+        point(start.x + 60, start.y).tap()
         XCTAssertTrue(pending.waitForNonExistence(timeout: 5), "the wire never ended")
         XCTAssertTrue(requireOnScreen("Undo").isEnabled, "no wire was added")
         shoot("board-wired")
-        // One more by dragging, past the magnifier.
-        point(-60, 100).press(forDuration: 0.1, thenDragTo: point(40, 180))
+        tap("Undo")
+        XCTAssertFalse(requireOnScreen("Undo").isEnabled, "more than one wire was added")
+        // And by dragging, past the magnifier.
+        let dragged = places.contains { (place: CGPoint) -> Bool in
+            point(place.x, place.y).press(forDuration: 0.1, thenDragTo: point(place.x + 70, place.y + 40))
+            return requireOnScreen("Undo").isEnabled
+        }
+        XCTAssertTrue(dragged, "no drag added a wire")
         shoot("board-wired-by-dragging")
-        tap("Undo")
-        XCTAssertTrue(requireOnScreen("Undo").isEnabled, "the drag added no wire")
-        tap("Undo")
-        XCTAssertFalse(requireOnScreen("Undo").isEnabled, "more than two wires were added")
     }
 
     func testEditingControlsFitOnTheSide() {
@@ -92,29 +97,30 @@ final class PhoneEditingUITests: QAAppTestCase {
         shoot("landscape")
     }
 
-    func testMonitorOnlyHidesEditingAndComesBack() {
-        openNewCircuit()
+    func testMonitorHidesEditingUntilEditIsChosen() {
+        // The launch argument would hold the mode where it is.
         app.terminate()
-        // Without the launch argument, so that the switch itself decides.
         app.launchArguments = []
         app.launch()
         openNewCircuit()
-        func setMonitor(_ isOn: Bool) {
-            tap("Settings")
-            if button("General").waitForExistence(timeout: 3) { tap("General") }
-            let toggle = app.switches["Monitor Only"].firstMatch
-            XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no Monitor Only switch")
-            if (toggle.value as? String == "1") != isOn {
-                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-            }
-            shoot("monitor-setting-\(isOn)")
-            tap("Close")
+        tap("Monitor")
+        addTeardownBlock { @MainActor in
+            // Left on, it would open every later circuit as a monitor.
+            if self.app.state == .runningForeground, self.button("Edit").exists { self.button("Edit").tap() }
         }
-        setMonitor(true)
+        XCTAssertTrue(requireOnScreen("Monitor").isSelected, "Monitor is not the chosen mode")
+        XCTAssertTrue(app.staticTexts["Switch to Edit to add parts."].exists, "still offering parts")
         XCTAssertTrue(button("Wire").waitForNonExistence(timeout: 10), "a monitor still offers tools")
-        require("Simulate")
+        // Monitoring starts the circuit by itself.
+        require("Pause")
+        for title in ["Edit", "Simulate", "Monitor", "Pause", "Scope", "Meter"] {
+            XCTAssertTrue(requireOnScreen(title).isHittable, "\(title) is covered or off screen")
+        }
         shoot("monitor")
-        setMonitor(false)
-        require("Wire")
+        tap("Simulate")
+        require("Step")
+        tap("Edit")
+        XCTAssertTrue(requireOnScreen("Wire").isHittable, "the tools never came back")
+        shoot("monitor-left")
     }
 }

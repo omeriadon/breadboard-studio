@@ -3,13 +3,16 @@ import CircuitCore
 import CircuitEngine
 import SwiftUI
 
-/// Edit/Simulate, transport and instruments, along the bottom of the canvas.
+/// Edit, Simulate or Monitor, transport and instruments, along the bottom of the canvas.
 struct ControlBar: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var settings: StudioSettings
     /// A small window shows one instrument at a time.
     let onToggleScope: () -> Void
     let onToggleMeter: () -> Void
+    @AppStorage(WorkspaceEditingPolicy.monitorOnlyKey) private var isMonitor = false
+
+    private enum Mode { case edit, simulate, monitor }
 
     var body: some View {
         // Refreshes the clock while the simulation runs.
@@ -48,13 +51,12 @@ struct ControlBar: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 mode
-                if model.isSimulating { transport } else { instruments(showsTitles: showsTitles) }
+                instruments(showsTitles: showsTitles)
             }
             if model.isSimulating {
                 HStack(spacing: 4) {
+                    transport
                     overlays(showsTitles: showsTitles)
-                    instruments(showsTitles: showsTitles)
-                    clock
                 }
             }
         }
@@ -63,11 +65,25 @@ struct ControlBar: View {
     private var mode: some View {
         GlassSegmented(
             label: "Mode",
-            segments: [.init(value: false, title: model.canEdit ? "Edit" : "View"),
-                       .init(value: true, title: "Simulate")],
-            selection: Binding(get: { model.isSimulating }, set: { model.setSimulating($0) })
+            segments: [.init(value: Mode.edit, title: "Edit"),
+                       .init(value: .simulate, title: "Simulate"),
+                       .init(value: .monitor, title: "Monitor")],
+            selection: Binding(
+                get: { isMonitor ? .monitor : model.isSimulating ? .simulate : .edit },
+                set: { choose($0) }
+            )
         )
         .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// Monitor watches the running circuit and never changes it, apart from switches and knobs.
+    private func choose(_ mode: Mode) {
+        isMonitor = mode == .monitor
+        switch mode {
+        case .edit: model.setSimulating(false)
+        case .simulate: model.setSimulating(true)
+        case .monitor: model.play()
+        }
     }
 
     private var transport: some View {
