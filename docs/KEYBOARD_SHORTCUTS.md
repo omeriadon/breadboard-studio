@@ -48,6 +48,10 @@ Taken from the code: the menu bar in `AppDelegate`, the key handlers in `Circuit
 | ⌥⌘B | Bill of materials |
 | ⌘+ / ⌘− | Zoom in / out |
 | ⌘0 / ⌘9 | Actual size / Zoom to fit |
+| ⌥⌘T | Show / hide toolbar |
+| ⇧⌘T | Show / hide tab bar |
+| ⇧⌘\ | Show all tabs |
+| ⌃⌘F | Enter / exit full screen |
 | ⌘M | Minimise |
 | ⌃⇥ / ⌃⇧⇥ | Next / previous tab |
 | ⇧⌘1 | Welcome window |
@@ -90,7 +94,9 @@ Taken from the code: the menu bar in `AppDelegate`, the key handlers in `Circuit
 | ⌫ or ⌦ | Delete the selected traces and vias |
 | Arrows / ⇧ arrows | Move the selected footprints one / five grid squares |
 | Space + drag | Pan |
+| ⌥ or ⌘ + scroll, pinch | Zoom |
 | ⇧ click | Add to the selection |
+| ⌥ + drag | Lasso select |
 
 ## Mac: panels
 
@@ -107,11 +113,14 @@ Taken from the code: the menu bar in `AppDelegate`, the key handlers in `Circuit
 | Keys | Action |
 |---|---|
 | ⌘Z / ⇧⌘Z | Undo / Redo |
+| Arrows / ⇧ arrows | Move the selection one / five grid squares |
 | R | Rotate the selected parts |
 | ⌫ | Delete the selection |
 | Space | Play or pause |
 | ⌘+ / ⌘− / ⌘0 | Zoom in / out / reset |
-| Esc | Close settings |
+| ⌃⌘4 | 3D preview |
+| ⌘F | Find a component |
+| Esc | Cancel placement, or close settings |
 
 These come from the code. None has been tried on a physical iPad.
 
@@ -127,6 +136,6 @@ Clashes with macOS conventions, left for the owner to decide:
 
 Missing or hard to find:
 
-- The iPad has no shortcuts for duplicate, save, copy, paste, select all, tools or view switching.
+- The iPad has no shortcuts for duplicate, save, copy, paste, select all, tools, or switching between breadboard, schematic, and PCB views.
 
 Suggested changes: move simulation to ⌘R, keep ⌘P free for printing, and add the iPad shortcuts above.

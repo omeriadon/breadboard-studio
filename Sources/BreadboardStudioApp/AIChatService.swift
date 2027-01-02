@@ -362,11 +362,19 @@ public final class AIChatClient: Sendable {
     """
 
     /// The system prompt for a request about `document`.
-    static func system(circuitContext: String?, document: CircuitDocument, usesMCP: Bool) -> String {
-        var system = systemPrompt + "\n\n" + AICircuitActionExecutor.instructions(for: document)
-        if usesMCP { system += "\n\n" + mcpPrompt }
-        if let circuitContext, !circuitContext.isEmpty {
-            system += "\n\nThe circuit currently open:\n<circuit>\n\(circuitContext)\n</circuit>"
+    static func system(
+        circuitContext: String?,
+        document: CircuitDocument?,
+        usesMCP: Bool,
+        includeCircuitContext: Bool = true
+    ) -> String {
+        let effectiveDocument = includeCircuitContext ? (document ?? CircuitDocument()) : CircuitDocument()
+        let effectiveUsesMCP = includeCircuitContext && usesMCP
+        let effectiveContext = includeCircuitContext ? circuitContext : nil
+        var system = systemPrompt + "\n\n" + AICircuitActionExecutor.instructions(for: effectiveDocument)
+        if effectiveUsesMCP { system += "\n\n" + mcpPrompt }
+        if let effectiveContext, !effectiveContext.isEmpty {
+            system += "\n\nThe circuit currently open:\n<circuit>\n\(effectiveContext)\n</circuit>"
         }
         return system
     }
@@ -390,12 +398,19 @@ public final class AIChatClient: Sendable {
         attachments: [AIAttachment],
         circuitContext: String?,
         settings: AISettings,
-        document: CircuitDocument = CircuitDocument(),
+        document: CircuitDocument? = nil,
         mcp: AIMCPServer? = nil,
         onEvent: @escaping EventHandler = { _ in }
     ) async throws -> String {
-        let mcp = settings.provider == .claudeCode ? mcp : nil
-        let system = Self.system(circuitContext: circuitContext, document: document, usesMCP: mcp != nil)
+        let circuitContext = settings.includeCircuitContext ? circuitContext : nil
+        let document = settings.includeCircuitContext ? document : nil
+        let mcp = (settings.includeCircuitContext && settings.provider == .claudeCode) ? mcp : nil
+        let system = Self.system(
+            circuitContext: circuitContext,
+            document: document,
+            usesMCP: mcp != nil,
+            includeCircuitContext: settings.includeCircuitContext
+        )
         let reply = Reply(onEvent: onEvent)
         if settings.provider.isCLI {
             try await sendCLI(messages, attachments: attachments, system: system, settings: settings,
@@ -452,10 +467,12 @@ public final class AIChatClient: Sendable {
         defer { stage.remove() }
         let files = try stage.stage(attachments)
         // The config lives in the staging folder, so it goes when the request ends.
-        let mcpConfig = try mcp.map { try $0.writeConfig(in: stage.url) }
+        let effectiveMCP = settings.includeCircuitContext ? mcp : nil
+        let mcpConfig = try effectiveMCP.map { try $0.writeConfig(in: stage.url) }
         let invocation = try CLIInvocation(
             provider: provider, model: settings.model, effort: settings.effort, system: system,
-            messages: messages, files: files, directory: stage.url, mcpConfig: mcpConfig
+            messages: messages, files: files, directory: stage.url, mcpConfig: mcpConfig,
+            includeCircuitContext: settings.includeCircuitContext
         )
 
         // Codex only streams text through its app server; `exec` is the way back for a version without it.
@@ -887,7 +904,8 @@ struct CLIInvocation: Sendable {
 
     init(
         provider: AIProvider, model: String, effort: String = "", system: String,
-        messages: [AIMessage], files: [AIStagingDirectory.File], directory: URL, mcpConfig: URL? = nil
+        messages: [AIMessage], files: [AIStagingDirectory.File], directory: URL, mcpConfig: URL? = nil,
+        includeCircuitContext: Bool = true
     ) throws {
         self.provider = provider
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -913,10 +931,11 @@ struct CLIInvocation: Sendable {
                            "--setting-sources", "",
                            "--permission-mode", "dontAsk", "--strict-mcp-config", "--no-session-persistence",
                            "--tools", files.isEmpty ? "" : "Read", "--system-prompt", system]
-            if let mcpConfig {
+            let effectiveMCPConfig = includeCircuitContext ? mcpConfig : nil
+            if let effectiveMCPConfig {
                 // Safe mode also ignores `--mcp-config`, so it is replaced by narrower switches.
                 // The tools that replace the whole document cannot be undone, so they stay off.
-                command += ["--disable-slash-commands", "--mcp-config", mcpConfig.path,
+                command += ["--disable-slash-commands", "--mcp-config", effectiveMCPConfig.path,
                             "--allowedTools", "mcp__breadboard__*",
                             "--disallowedTools", "mcp__breadboard__load_template,mcp__breadboard__import_spice"]
             } else {

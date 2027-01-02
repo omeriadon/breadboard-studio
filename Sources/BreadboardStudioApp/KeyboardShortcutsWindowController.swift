@@ -49,6 +49,12 @@ final class KeyboardShortcutsWindowController: NSWindowController {
         ("Cancel a wire or gesture, then leave the tool", "esc"),
         ("Remove the last bend, or delete the selection", "⌫"),
         ("Flip the elbow while wiring", "⇥ or F"),
+        ("Add a bend on a wire", "double-click wire"),
+        ("Remove a wire bend", "⌥ click or right-click bend"),
+        ("Move connected wire ends together", "⌥ drag wire end"),
+        ("Edit a label", "double-click label"),
+        ("Probe a part's power (simulating)", "⌥ click part"),
+        ("Add to or remove from selection", "⇧ click"),
         ("Pan", "Space-drag"),
         ("Zoom", "⌥ or ⌘ scroll"),
     ]
@@ -58,9 +64,13 @@ final class KeyboardShortcutsWindowController: NSWindowController {
         ("Switch copper layer", "/"),
         ("Rotate footprints", "R ⇧R"),
         ("Move footprints one or five squares", "arrows, ⇧ arrows"),
-        ("Finish a route", "↩"),
+        ("Finish a route", "↩ or double-click"),
         ("Cancel a route, then leave the tool", "esc"),
         ("Delete traces and vias", "⌫"),
+        ("Add to selection", "⇧ click"),
+        ("Lasso select", "⌥ drag"),
+        ("Pan", "Space-drag"),
+        ("Zoom", "⌥ or ⌘ scroll"),
     ]
 
     private func shortcuts(in menu: NSMenu) -> [(String, String)] {
