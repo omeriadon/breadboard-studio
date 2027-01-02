@@ -1,5 +1,8 @@
 import CryptoKit
 import Foundation
+#if canImport(Compression)
+import Compression
+#endif
 
 public enum SyncError: Error, Equatable, Sendable {
     case oversizedFrame(Int)
@@ -24,6 +27,8 @@ public enum SyncError: Error, Equatable, Sendable {
     case invalidPublicKey
     /// iCloud couldn't be reached, so only nearby devices are syncing.
     case cloudUnavailable
+    /// The other device has a circuit format this app is too old to read.
+    case newerDocument
 }
 
 public enum SyncMessageType: UInt8, CaseIterable, Sendable {
@@ -49,7 +54,8 @@ public enum SyncMessageType: UInt8, CaseIterable, Sendable {
 /// `magic(4) version(1) type(1) reserved(2) sequence(8) length(4) sha256(32) payload`.
 public struct SyncFrame: Equatable, Sendable {
     public static let magic: [UInt8] = [0x42, 0x53, 0x59, 0x4E] // "BSYN"
-    public static let protocolVersion: UInt8 = 1
+    /// 2 added the schematic layout and undo stamps, which version 1 would reject.
+    public static let protocolVersion: UInt8 = 2
     public static let headerLength = 52
     public static let maxPayloadLength = 16 * 1024 * 1024
 
@@ -188,7 +194,13 @@ struct StateMessage: Codable {
 }
 
 /// Sealed, so only an authenticated peer can send it.
-struct NoticeMessage: Codable { var removed: Bool }
+struct NoticeMessage: Codable {
+    /// The receiver has been removed.
+    var removed: Bool
+    /// Sent between one account's devices: others the sender has removed, or let back in.
+    var revoked: [UUID]?
+    var restored: [UUID]?
+}
 
 struct AckMessage: Codable { var sequence: UInt64 }
 
@@ -200,6 +212,52 @@ struct HeartbeatMessage: Codable {
 struct EmptyMessage: Codable {}
 
 enum SyncCoding {
+    /// Marks a compressed body. JSON never starts with this byte.
+    private static let compressedMarker: UInt8 = 1
+    static let compressionThreshold = 1024
+    /// The largest body a peer may ask this device to expand.
+    static let maximumExpandedLength = 64 * 1024 * 1024
+
+    /// Shrinks a large body where the system can: `marker(1) length(4) deflate`.
+    static func packed(_ data: Data) -> Data {
+        #if canImport(Compression)
+        guard data.count > compressionThreshold, data.count <= maximumExpandedLength else { return data }
+        var output = [UInt8](repeating: 0, count: data.count)
+        let written = data.withUnsafeBytes { input in
+            compression_encode_buffer(
+                &output, output.count, input.bindMemory(to: UInt8.self).baseAddress!, data.count,
+                nil, COMPRESSION_ZLIB)
+        }
+        guard written > 0, written + 5 < data.count else { return data }
+        var result = Data([compressedMarker])
+        result.appendBigEndian(UInt32(data.count))
+        result.append(contentsOf: output[0..<written])
+        return result
+        #else
+        return data
+        #endif
+    }
+
+    static func unpacked(_ data: Data) throws -> Data {
+        guard data.first == compressedMarker else { return data }
+        #if canImport(Compression)
+        guard data.count > 5 else { throw SyncError.invalidPayload }
+        let length = data.dropFirst().prefix(4).reduce(0) { $0 << 8 | Int($1) }
+        guard length > 0, length <= maximumExpandedLength else { throw SyncError.oversizedFrame(length) }
+        var output = [UInt8](repeating: 0, count: length)
+        let body = Data(data.dropFirst(5))
+        let written = body.withUnsafeBytes { input in
+            compression_decode_buffer(
+                &output, length, input.bindMemory(to: UInt8.self).baseAddress!, body.count,
+                nil, COMPRESSION_ZLIB)
+        }
+        guard written == length else { throw SyncError.invalidPayload }
+        return Data(output)
+        #else
+        throw SyncError.invalidPayload
+        #endif
+    }
+
     static func encode<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

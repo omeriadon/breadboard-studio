@@ -32,6 +32,7 @@ final class LiveSyncController: ObservableObject {
     var onRemoteDocument: ((_ merged: CircuitDocument, _ isLocalNormalization: Bool) -> Void)?
     /// Puts back the last version every device agreed on.
     var onRevert: ((CircuitDocument) -> Void)?
+    var onEditReplaced: (() -> Void)?
 
     var connectedDeviceIDs: Set<UUID> { Set(devices.map(\.id)) }
     /// Whether the toolbar button is tinted.
@@ -109,6 +110,7 @@ final class LiveSyncController: ObservableObject {
             case .errorOccurred(let error):
                 if let message = Self.message(for: error) { self?.errorMessage = message }
             case .peerJoined, .errorRecovered: self?.errorMessage = nil
+            case .editReplaced: self?.onEditReplaced?()
             default: break
             }
             self?.refresh()
@@ -189,13 +191,13 @@ final class LiveSyncController: ObservableObject {
         refresh()
     }
 
-    func documentDidChange(_ document: CircuitDocument) {
+    func documentDidChange(_ document: CircuitDocument, restoring: Bool = false) {
         guard let session else { return }
         // A remote apply lands here too; the session sees no difference and sends nothing.
         let wasPushing = isPushing
         isPushing = true
         defer { isPushing = wasPushing }
-        session.localDocumentDidChange(document)
+        session.localDocumentDidChange(document, restoring: restoring)
     }
 
     func refresh() {
@@ -217,6 +219,7 @@ final class LiveSyncController: ObservableObject {
     static func message(for error: SyncError) -> String? {
         switch error {
         case .transport: "Can’t reach nearby devices. Check Wi-Fi, and Local Network access in Settings."
+        case .unsupportedVersion, .newerDocument: "Update Breadboard Studio on both devices to share this circuit."
         default: nil
         }
     }

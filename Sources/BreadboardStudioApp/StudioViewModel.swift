@@ -33,6 +33,8 @@ public final class StudioViewModel: ObservableObject {
     }
     /// Set by live sync: called after every change to the open circuit.
     var onDocumentEdited: (() -> Void)?
+    /// Set while undo or redo changes the document, so that Live Share can tell.
+    private(set) var isRestoringHistory = false
     /// Set by live sync: called after a different circuit takes this one's place.
     var onDocumentReplaced: (() -> Void)?
     /// The schematic of the circuit, and the one held still under a drag.
@@ -643,6 +645,8 @@ public final class StudioViewModel: ObservableObject {
         if !isApplyingBridgeEdit { editedByUserDuringAIRequest = true }
         commitUndoGroup()
         guard let previous = history.undo(current: document) else { return }
+        isRestoringHistory = true
+        defer { isRestoringHistory = false }
         document = previous
         pruneSelection()
         documentDidChange()
@@ -656,6 +660,8 @@ public final class StudioViewModel: ObservableObject {
             updateHistoryFlags()
             return
         }
+        isRestoringHistory = true
+        defer { isRestoringHistory = false }
         document = next
         pruneSelection()
         documentDidChange()

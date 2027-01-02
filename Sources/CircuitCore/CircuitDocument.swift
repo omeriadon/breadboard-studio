@@ -352,6 +352,34 @@ public final class CircuitHistory {
 }
 
 extension CircuitDocument {
+    private mutating func dropWires(attachedTo gone: Set<UUID>) {
+        guard !gone.isEmpty else { return }
+        wires.removeAll { wire in
+            [wire.start, wire.end].contains { endpoint in
+                switch endpoint {
+                case .componentPin(let id, _), .breadboardHole(let id, _): gone.contains(id)
+                case .gridJunction: false
+                }
+            }
+        }
+    }
+
+    /// Brings back any part or board that `wires`, drawn on another device, is attached to,
+    /// so that undoing here can't take their wire with it.
+    private mutating func keepTargets(of wires: [Wire], from source: CircuitDocument) {
+        for endpoint in wires.flatMap({ [$0.start, $0.end] }) {
+            switch endpoint {
+            case .componentPin(let id, _):
+                if component(id: id) == nil, let part = source.component(id: id) { components.append(part) }
+            case .breadboardHole(let id, _):
+                if !breadboards.contains(where: { $0.id == id }),
+                   let board = source.breadboards.first(where: { $0.id == id }) { breadboards.append(board) }
+            case .gridJunction:
+                break
+            }
+        }
+    }
+
     /// This document with everything that changed between `old` and `new` applied to it. Used to
     /// carry another device's edits into undo snapshots, so undo never takes them back.
     ///
@@ -370,13 +398,19 @@ extension CircuitDocument {
             let afterIDs = Set(after.map(\.id))
             var items = result[keyPath: path]
             items.removeAll { beforeByID[$0.id] != nil && !afterIDs.contains($0.id) }
-            var indexByID = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for item in after where beforeByID[item.id] != item {
-                if let index = indexByID[item.id] {
-                    items[index] = item
+            var present = Set(items.map(\.id))
+            var previous: UUID?
+            for item in after {
+                defer { if present.contains(item.id) { previous = item.id } }
+                guard beforeByID[item.id] != item else { continue }
+                if present.contains(item.id) {
+                    if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item }
                 } else {
-                    indexByID[item.id] = items.count
-                    items.append(item)
+                    // Where the other device has it: appending would leave this copy in another
+                    // order, and undoing would then count as rearranging their work.
+                    let index = previous.flatMap { id in items.firstIndex { $0.id == id } }.map { $0 + 1 }
+                    items.insert(item, at: index ?? 0)
+                    present.insert(item.id)
                 }
             }
             result[keyPath: path] = items
@@ -394,8 +428,20 @@ extension CircuitDocument {
         apply(\.labels)
         apply(\.netLabels)
         apply(\.wireBuses)
-        if old.schematicPositions != new.schematicPositions { result.schematicPositions = new.schematicPositions }
-        if old.schematicRoutes != new.schematicRoutes { result.schematicRoutes = new.schematicRoutes }
+        func applyEntries<T: Equatable>(_ path: WritableKeyPath<CircuitDocument, [String: T]>) {
+            let before = old[keyPath: path], after = new[keyPath: path]
+            for key in Set(before.keys).union(after.keys) where before[key] != after[key] {
+                result[keyPath: path][key] = after[key]
+            }
+        }
+        applyEntries(\.schematicPositions)
+        applyEntries(\.schematicRoutes)
+        // A wire kept from before would be drawn to nothing once the other device has deleted
+        // what it joins, and undo would seem to do nothing.
+        result.dropWires(
+            attachedTo: Set(old.components.map(\.id)).subtracting(new.components.map(\.id))
+                .union(Set(old.breadboards.map(\.id)).subtracting(new.breadboards.map(\.id))))
+        result.keepTargets(of: new.wires.filter { !old.wires.contains($0) }, from: new)
         return result
     }
 }
