@@ -127,7 +127,12 @@ final class ScreenTourUITests: QAAppTestCase {
         shoot("templates")
         drag(from: CGPoint(x: 0.5, y: 0.75), to: CGPoint(x: 0.5, y: 0.25))
         shoot("templates-scrolled")
-        drag(from: CGPoint(x: 0.5, y: 0.35), to: CGPoint(x: 0.5, y: 0.8))
+        // Dragging the list back down can take the whole sheet with it, so it is opened afresh.
+        app.terminate()
+        launch()
+        guard showTemplatesSheet() else {
+            return
+        }
 
         if press("Analog") {
             shoot("templates-category")
