@@ -144,7 +144,7 @@ final class QAEditorUITests: QAAppTestCase {
         openNewCircuit()
         let window = app.windows.firstMatch.frame
         XCTAssertEqual(window.width, width, accuracy: 1, "the window was not narrowed")
-        for title in ["Breadboard", "Schematic", "PCB", "3D", "Split View", "Simulate",
+        for title in ["Breadboard", "Schematic", "PCB", "3D", "Split View", "Edit", "Simulate", "Monitor",
                       "Zoom to Fit", "Panels", "Live Share", "Settings"] {
             assertOnScreen(title, in: window)
         }
