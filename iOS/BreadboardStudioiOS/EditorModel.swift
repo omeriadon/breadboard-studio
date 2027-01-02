@@ -317,11 +317,17 @@ final class EditorModel: ObservableObject {
             : .message("\(left) connection\(left == 1 ? "" : "s") could not be routed")
     }
 
-    /// Removes tracks and vias, so the caller asks first when there are any.
     /// Builds the circuit on a breadboard, organised, as one undo step.
-    func layOutOnBreadboard() {
+    /// Returns whether the breadboard layout changed.
+    @discardableResult
+    func layOutOnBreadboard() -> Bool {
         do {
-            let result = try BreadboardAutoLayout.layOut(drawnDocument(in: .breadboard))
+            let current = drawnDocument(in: .breadboard)
+            let result = try BreadboardAutoLayout.layOut(current)
+            guard result.document != current else {
+                showNotice("The circuit is already laid out")
+                return false
+            }
             haptic(.place)
             edit(in: .breadboard) { $0 = result.document }
             selection.clear()
@@ -329,8 +335,10 @@ final class EditorModel: ObservableObject {
             if !result.partsBesideBoard.isEmpty {
                 showNotice("Beside the board: \(result.partsBesideBoard.joined(separator: ", "))")
             }
+            return true
         } catch {
             showNotice(error.localizedDescription)
+            return false
         }
     }
 
@@ -724,13 +732,37 @@ final class EditorModel: ObservableObject {
                 }
             }
             // Jumpers plugged into a moving leg's row go with it.
-            let originalEnds = Dictionary(original.wires.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for index in updated.wires.indices {
-                guard let wire = originalEnds[updated.wires[index].id] else { continue }
-                updated.wires[index].start = wire.start
-                updated.wires[index].end = wire.end
+            // Only restore endpoints belonging to the active drag's following set so concurrent
+            // Live Share edits on unrelated wires survive, and skip on schematic views.
+            if mode != .schematic {
+                let followingEnds = Set(
+                    original.followingWireEnds(
+                        movingComponents: componentIDs,
+                        movingBoards: selection.breadboardIDs
+                    ).keys
+                )
+                if !followingEnds.isEmpty {
+                    let originalEnds = Dictionary(
+                        original.wires.map { ($0.id, $0) },
+                        uniquingKeysWith: { first, _ in first }
+                    )
+                    for index in updated.wires.indices {
+                        let wireID = updated.wires[index].id
+                        guard let wire = originalEnds[wireID] else { continue }
+                        if followingEnds.contains(FollowingWireEnd(wireID: wireID, isStart: true)) {
+                            updated.wires[index].start = wire.start
+                        }
+                        if followingEnds.contains(FollowingWireEnd(wireID: wireID, isStart: false)) {
+                            updated.wires[index].end = wire.end
+                        }
+                    }
+                    updated.carryWireEnds(
+                        from: original,
+                        movingComponents: componentIDs,
+                        movingBoards: selection.breadboardIDs
+                    )
+                }
             }
-            updated.carryWireEnds(from: original, movingComponents: componentIDs, movingBoards: selection.breadboardIDs)
             for item in original.labels where selection.labelIDs.contains(item.id) {
                 if let index = updated.labels.firstIndex(where: { $0.id == item.id }) {
                     updated.labels[index].position = item.position + delta

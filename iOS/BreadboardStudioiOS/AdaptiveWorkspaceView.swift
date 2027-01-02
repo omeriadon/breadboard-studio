@@ -67,7 +67,7 @@ struct AdaptiveWorkspaceView: View {
                 height: proxy.size.height
             )
             let fitsBoth = proxy.size.width >= WorkspaceEditingPolicy.dualSidebarWidth
-            let isSplit = model.splitView != nil && arrangement == .wide
+            let isSplit = model.splitView != nil
             ZStack {
                 // Full bleed, so the grid runs on behind the glass.
                 if !isSplit {
@@ -177,7 +177,7 @@ struct AdaptiveWorkspaceView: View {
 
             ZStack {
                 if isSplit {
-                    splitPanes
+                    splitPanes(arrangement: arrangement)
                 } else {
                     // The space the chrome leaves clear is where the circuit gets framed.
                     Color.clear
@@ -260,14 +260,16 @@ struct AdaptiveWorkspaceView: View {
     }
 
     private func viewBar(arrangement: WorkspaceArrangement) -> some View {
-        HStack(spacing: inset) {
+        HStack(spacing: arrangement == .wide ? inset : 6) {
             viewPicker(label: "View", selection: Binding(get: { model.primaryView }, set: { model.show($0) }))
-            if arrangement == .wide {
-                PanelButton(title: "Split View", symbol: "rectangle.split.2x1", isOn: model.splitView != nil) {
-                    model.toggleSplit()
-                }
-                .glassChrome(Capsule(), trimming: .vertical)
+            PanelButton(
+                title: "Split View",
+                symbol: arrangement == .narrow ? "rectangle.split.1x2" : "rectangle.split.2x1",
+                isOn: model.splitView != nil
+            ) {
+                model.toggleSplit()
             }
+            .glassChrome(Capsule(), trimming: .vertical)
         }
         .frame(maxWidth: 520)
     }
@@ -293,17 +295,19 @@ struct AdaptiveWorkspaceView: View {
         }
     }
 
-    private var splitPanes: some View {
-        GeometryReader { proxy in
+    private func splitPanes(arrangement: WorkspaceArrangement) -> some View {
+        let paneSpacing: CGFloat = arrangement == .short ? 4 : inset
+        return GeometryReader { proxy in
             let isSideBySide = proxy.size.width > proxy.size.height
             let layout = isSideBySide
                 ? AnyLayout(HStackLayout(spacing: inset)) : AnyLayout(VStackLayout(spacing: inset))
             layout {
                 pane(model.primaryView, isSecond: false)
-                    // Its view is chosen in the bar above; this keeps both circuits level.
-                    .padding(.top, isSideBySide ? StudioUI.touch + inset : 0)
+                    // On wide windows, align both circuits horizontally below the second pane's picker.
+                    // Short landscape phones have tight vertical space and use the full height.
+                    .padding(.top, isSideBySide && arrangement == .wide ? StudioUI.touch + inset : 0)
                 if let second = model.splitView {
-                    VStack(spacing: inset) {
+                    VStack(spacing: paneSpacing) {
                         viewPicker(
                             label: "Split view",
                             selection: Binding(get: { second }, set: { model.showInSplit($0) })
@@ -350,7 +354,8 @@ struct AdaptiveWorkspaceView: View {
                 .font(.subheadline.weight(.medium))
             Button("Cancel") { model.placement = nil }
                 .font(.subheadline.weight(.semibold))
-                .frame(minHeight: StudioUI.touch)
+                .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
+                .contentShape(.rect)
         }
         .padding(.horizontal, 16)
         .glassSurface(Capsule())
@@ -556,8 +561,9 @@ private struct ToolRail: View {
             }
             SelectionModeMenu(model: model, settings: model.settings)
             PanelButton(title: "Lay Out on Breadboard", symbol: "wand.and.stars") {
-                model.layOutOnBreadboard()
-                handle.zoomToFit()
+                if model.layOutOnBreadboard() {
+                    Task { @MainActor in handle.zoomToFit() }
+                }
             }
             if !model.selection.isEmpty {
                 Divider()

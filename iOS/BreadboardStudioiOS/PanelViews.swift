@@ -218,7 +218,7 @@ struct ComponentLibraryView: View {
         HStack(spacing: 8) {
             SchematicThumbnailView(subject: subject)
             VStack(alignment: .leading, spacing: 1.5) {
-                Text(title)
+                StudioUI.markupText(title, baseSize: 15, weight: .semibold)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -318,12 +318,12 @@ struct InspectorView: View {
             Image(systemName: icon)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.studioSecondary)
-            Text(title)
+            StudioUI.markupText(title, baseSize: 17, weight: .semibold)
                 .font(.headline)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if let badge {
-                Text(badge)
+                StudioUI.markupText(badge, baseSize: 11, weight: .semibold, design: .monospaced)
                     .font(.caption2.monospaced().weight(.semibold))
                     .foregroundStyle(Color.studioSecondary)
                     .padding(.horizontal, 6)
@@ -642,7 +642,7 @@ struct ScopeView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Circle().fill(color).frame(width: 8, height: 8)
-                Text(channel.quantity.title(in: model.document))
+                StudioUI.markupText(channel.quantity.title(in: model.document), baseSize: 16)
                 Spacer()
                 Text(values.last.map { EngineeringFormatter.format($0, unit: channel.quantity.unit) } ?? "—")
                     .monospacedDigit()

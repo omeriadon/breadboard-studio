@@ -22,7 +22,11 @@ struct LiveSyncSheet: View {
                                 Text(request.name)
                                 Spacer(minLength: 0)
                                 Button("Decline") { sync.answer(request.id, allow: false) }
+                                    .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
+                                    .contentShape(.rect)
                                 Button("Allow") { sync.answer(request.id, allow: true) }
+                                    .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
+                                    .contentShape(.rect)
                             }
                             .buttonStyle(.borderless)
                         }
@@ -39,6 +43,8 @@ struct LiveSyncSheet: View {
                                 }
                                 .labelStyle(.iconOnly)
                                 .foregroundStyle(.secondary)
+                                .frame(width: StudioUI.touch, height: StudioUI.touch)
+                                .contentShape(.rect)
                                 .buttonStyle(.borderless)
                             }
                             .swipeActions {
