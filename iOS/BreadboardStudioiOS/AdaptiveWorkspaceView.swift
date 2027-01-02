@@ -368,7 +368,8 @@ struct AdaptiveWorkspaceView: View {
     private func splitPanes(arrangement: WorkspaceArrangement) -> some View {
         let paneSpacing: CGFloat = arrangement == .short ? 4 : inset
         return GeometryReader { proxy in
-            let isSideBySide = proxy.size.width > proxy.size.height
+            // Circuits are wide, so a narrow window stacks them even when it is a little wider than tall.
+            let isSideBySide = proxy.size.width > proxy.size.height && proxy.size.width >= 640
             let layout = isSideBySide
                 ? AnyLayout(HStackLayout(spacing: inset)) : AnyLayout(VStackLayout(spacing: inset))
             layout {
