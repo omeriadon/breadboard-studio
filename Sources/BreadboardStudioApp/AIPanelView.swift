@@ -322,7 +322,9 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         target?.beginAIRequest()
         requestTarget = target
         let document = target?.document ?? CircuitDocument()
-        chat.documentTitle = document.title
+        if settings.includeCircuitContext {
+            chat.documentTitle = document.title
+        }
         save()
 
         let reply = AIMessage(role: .assistant, text: "")
@@ -330,7 +332,7 @@ final class AIPanelView: FlippedView, ScrollEdgeExtending, NSTextViewDelegate {
         liveID = reply.id
         transcript = AITranscript()
         // The tools can read the circuit, so they go too when it is not to be shared.
-        let shared = settings.includeCircuitContext ? document : CircuitDocument()
+        let shared: CircuitDocument? = settings.includeCircuitContext ? document : nil
         let mcp = settings.includeCircuitContext ? AIMCPServer.current(document: target?.bridgeID) : nil
         request = Task { [weak self, weak target, client] in
             do {

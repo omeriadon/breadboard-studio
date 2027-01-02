@@ -245,4 +245,99 @@ struct QAAssistantTests {
         settings.save(to: defaults)
         #expect(!AISettings.load(from: defaults).includeCircuitContext)
     }
+
+    @Test func disabledCircuitContextStripsCircuitDataAndMCPFromRequests() async throws {
+        let secretChip = SubcircuitDefinition(
+            typeID: "secret_proprietary_asic",
+            name: "Secret ASIC",
+            components: [],
+            wires: [],
+            pinMappings: []
+        )
+        let secretDocument = CircuitDocument(
+            title: "TOP_SECRET_BOARD",
+            components: [ComponentInstance(typeID: "resistor", label: "R_SECRET", position: .zero)],
+            subcircuits: [secretChip]
+        )
+        let secretContext = "TOP_SECRET_BOARD\nR_SECRET 4.7k\nNET_SECRET_RAIL"
+        let fakeMCP = AIMCPServer(executable: "/usr/bin/true", port: 12345, document: "secret-bridge-id")
+
+        // 1. OpenAI/Ollama HTTP request strips circuit context, local document descriptors, and MCP prompt.
+        let httpClient = QAChatStub.client()
+        let privateOllama = AISettings(provider: .ollama, model: "test-model", includeCircuitContext: false)
+        _ = try await httpClient.send(
+            messages: question,
+            attachments: [],
+            circuitContext: secretContext,
+            settings: privateOllama,
+            document: secretDocument,
+            mcp: fakeMCP
+        )
+        let rawHTTPBody = String(decoding: try #require(QAChatStub.requests.first), as: UTF8.self)
+        #expect(!rawHTTPBody.contains("<circuit>"))
+        #expect(!rawHTTPBody.contains("TOP_SECRET_BOARD"))
+        #expect(!rawHTTPBody.contains("R_SECRET"))
+        #expect(!rawHTTPBody.contains("NET_SECRET_RAIL"))
+        #expect(!rawHTTPBody.contains("secret_proprietary_asic"))
+        #expect(!rawHTTPBody.contains("mcp__breadboard__"))
+
+        // 2. Claude CLI request strips circuit context, local descriptors, MCP config file, and MCP CLI flags.
+        let dump = FileManager.default.temporaryDirectory.appendingPathComponent("qa-privacy-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: dump) }
+        let script = try fakeCLI("""
+        {
+          printf '%s\\n' "$@"
+          [ -e .mcp.json ] && echo 'HAS_MCP_FILE'
+        } > '\(dump.path)'
+        echo ok
+        """)
+        defer { try? FileManager.default.removeItem(at: script) }
+        let privateClaude = AISettings(provider: .claudeCode, cliPath: script.path, includeCircuitContext: false)
+        _ = try await AIChatClient().send(
+            messages: question,
+            attachments: [],
+            circuitContext: secretContext,
+            settings: privateClaude,
+            document: secretDocument,
+            mcp: fakeMCP
+        )
+        let capturedArgs = try String(contentsOf: dump, encoding: .utf8)
+        #expect(!capturedArgs.contains("--mcp-config"))
+        #expect(!capturedArgs.contains("--allowedTools"))
+        #expect(!capturedArgs.contains("mcp__breadboard__"))
+        #expect(!capturedArgs.contains("HAS_MCP_FILE"))
+        #expect(capturedArgs.contains("--safe-mode"))
+        #expect(!capturedArgs.contains("<circuit>"))
+        #expect(!capturedArgs.contains("TOP_SECRET_BOARD"))
+        #expect(!capturedArgs.contains("R_SECRET"))
+        #expect(!capturedArgs.contains("NET_SECRET_RAIL"))
+        #expect(!capturedArgs.contains("secret_proprietary_asic"))
+
+        // 3. Direct prompt & CLI invocation builders also enforce includeCircuitContext == false.
+        let directSystem = AIChatClient.system(
+            circuitContext: secretContext,
+            document: secretDocument,
+            usesMCP: true,
+            includeCircuitContext: false
+        )
+        #expect(!directSystem.contains("<circuit>"))
+        #expect(!directSystem.contains("TOP_SECRET_BOARD"))
+        #expect(!directSystem.contains("secret_proprietary_asic"))
+        #expect(!directSystem.contains("mcp__breadboard__"))
+
+        let invocation = try CLIInvocation(
+            provider: .claudeCode,
+            model: "",
+            system: directSystem,
+            messages: question,
+            files: [],
+            directory: FileManager.default.temporaryDirectory,
+            mcpConfig: URL(fileURLWithPath: "/tmp/fake-mcp.json"),
+            includeCircuitContext: false
+        )
+        #expect(!invocation.arguments.contains("--mcp-config"))
+        #expect(!invocation.arguments.contains("--allowedTools"))
+        #expect(!invocation.arguments.contains("mcp__breadboard__*"))
+        #expect(invocation.arguments.contains("--safe-mode"))
+    }
 }

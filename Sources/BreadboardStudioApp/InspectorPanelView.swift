@@ -275,7 +275,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             field.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
             let stepper = ActionStepper(value: number(), range: range, step: step, handler: commit)
             field.onCommit = { text in
-                if let parsed = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                if let parsed = SIValueParser.parse(text, expectedUnit: unit), parsed.isFinite {
                     commit(parsed)
                 }
                 // Snap back to the stored value if the entry was clamped or unreadable.

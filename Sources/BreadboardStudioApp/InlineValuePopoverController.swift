@@ -5,10 +5,12 @@ import CircuitCore
 ///
 /// Examples:
 /// - `"4.7k"` / `"4.7 kΩ"` / `"4k7"` → `4700`
+/// - `"2R2"` → `2.2`
+/// - `"1,000"` / `"10,000 Ω"` → `1000` / `10000`
 /// - `"100n"` / `"100nF"` → `1e-7`
 /// - `"10u"` / `"10µF"` → `1e-5`
-/// - `"2.2M"` / `"2.2 MΩ"` → `2.2e6`
-/// - `"3.3V"` → `3.3`
+/// - `"2.2M"` / `"2.2 MΩ"` / `"1Meg"` → `2.2e6` / `1e6`
+/// - `"3.3V"` / `"3.3v"` → `3.3`
 /// - `"1kHz"` → `1000`
 /// - `"50%"` → `0.5`
 public enum SIValueParser: Sendable {
@@ -27,50 +29,49 @@ public enum SIValueParser: Sendable {
 
     /// Base units that may trail a number or SI prefix (longest first for clean stripping).
     private static let unitSuffixes: [String] = [
-        "ohms", "ohm", "cells", "cell", "degc", "°c",
-        "hz", "cm", "Ω", "ω", "v", "a", "f", "h", "w", "s", "r", "c", "k",
+        "ohms", "ohm", "cells", "cell", "degc", "°c", "℃",
+        "hz", "cm", "Ω", "\u{2126}", "ω", "v", "a", "f", "h", "w", "s", "r", "c", "k",
     ]
 
     /// Parses an engineering string into a base-unit `Double`.
     /// - Parameters:
-    ///   - input: User-typed text such as `"4.7k"`, `"100n"`, `"3.3V"`, `"1kHz"`, `"50%"`.
+    ///   - input: User-typed text such as `"4.7k"`, `"4k7"`, `"2R2"`, `"1,000"`, `"100n"`, `"3.3V"`, `"1kHz"`, `"50%"`.
     ///   - expectedUnit: Optional property unit hint (e.g. `"cm"`, `"%"`, `"°C"`, `"Ω"`).
     public static func parse(_ input: String, expectedUnit: String? = nil) -> Double? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
+        let normalized = stripGroupingCommas(trimmed)
+
         // Percentage: "50%" -> 0.5
-        if trimmed.hasSuffix("%") {
-            let numberPart = trimmed.dropLast().trimmingCharacters(in: .whitespaces)
-            guard let value = Double(numberPart), value.isFinite else { return nil }
+        if normalized.hasSuffix("%") {
+            let numberPart = normalized.dropLast().trimmingCharacters(in: .whitespaces)
+            guard !numberPart.isEmpty,
+                  numberPart.allSatisfy({ "0123456789.+-eE".contains($0) }),
+                  let value = Double(numberPart), value.isFinite else { return nil }
             return value / 100.0
         }
 
-        // Plain Double (covers integers, decimals, and scientific notation like "1e-6", "4.7e3")
-        if let direct = Double(trimmed), direct.isFinite {
-            return direct
-        }
-
-        // Shorthand European/electronics notation: e.g. "4k7" -> 4700, "2M2" -> 2.2e6, "4R7" -> 4.7
-        if let shorthand = parseShorthand(trimmed) {
+        // Shorthand European/electronics notation: e.g. "4k7" -> 4700, "2M2" -> 2.2e6, "2R2" -> 2.2
+        if let shorthand = parseShorthand(normalized, expectedUnit: expectedUnit) {
             return shorthand
         }
 
         // Split leading numeric token from trailing prefix + unit.
-        // Allow optional sign, digits, decimal point, and scientific exponent (only if followed by digits).
-        let chars = Array(trimmed)
+        // Allow optional sign, ASCII digits, decimal point, and scientific exponent (only if followed by digits).
+        let chars = Array(normalized)
         var idx = 0
         if idx < chars.count, chars[idx] == "+" || chars[idx] == "-" {
             idx += 1
         }
         var hasDigits = false
-        while idx < chars.count, chars[idx].isNumber {
+        while idx < chars.count, chars[idx].isASCII, chars[idx].isNumber {
             hasDigits = true
             idx += 1
         }
         if idx < chars.count, chars[idx] == "." {
             idx += 1
-            while idx < chars.count, chars[idx].isNumber {
+            while idx < chars.count, chars[idx].isASCII, chars[idx].isNumber {
                 hasDigits = true
                 idx += 1
             }
@@ -83,7 +84,7 @@ public enum SIValueParser: Sendable {
                 idx += 1
             }
             var expDigits = false
-            while idx < chars.count, chars[idx].isNumber {
+            while idx < chars.count, chars[idx].isASCII, chars[idx].isNumber {
                 expDigits = true
                 idx += 1
             }
@@ -114,18 +115,25 @@ public enum SIValueParser: Sendable {
 
         // Special-case temperature units like "°C", "C", "K" when expected unit is temperature.
         if let expectedUnit, (expectedUnit == "°C" || expectedUnit == "K"),
-           ["°c", "c", "k"].contains(suffix.lowercased()) {
+           ["°c", "℃", "c", "k"].contains(suffix.lowercased()) {
             return base
+        }
+
+        // "meg" in any case means mega (1e6), matched before single-letter "M"/"m".
+        if suffix.lowercased().hasPrefix("meg") {
+            let rest = String(suffix.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+            if rest.isEmpty || isRecognizedUnit(rest, expectedUnit: expectedUnit) {
+                let result = scaled(base, by: 1e6)
+                return result.isFinite ? result : nil
+            }
         }
 
         // Check if the suffix starts with an SI prefix character.
         if let first = suffix.first, let multiplier = multipliers[first] {
             let rest = String(suffix.dropFirst()).trimmingCharacters(in: .whitespaces)
-            if rest.isEmpty {
-                return base * multiplier
-            }
-            if isRecognizedUnit(rest, expectedUnit: expectedUnit) {
-                return base * multiplier
+            if rest.isEmpty || isRecognizedUnit(rest, expectedUnit: expectedUnit) {
+                let result = scaled(base, by: multiplier)
+                return result.isFinite ? result : nil
             }
         }
 
@@ -137,6 +145,29 @@ public enum SIValueParser: Sendable {
         return nil
     }
 
+    /// Removes thousands-grouping commas from a leading numeric token (e.g. `"1,000"`, `"10,000 Ω"`, `"-1,234.5 V"`).
+    /// Leaves malformed comma placement (such as `"1,00"` or `"1,0000"`) untouched so parsing rejects it.
+    private static func stripGroupingCommas(_ text: String) -> String {
+        guard text.contains(","),
+              let match = text.prefixMatch(of: /[+\-]?\d{1,3}(,\d{3})+(\.\d+)?/) else {
+            return text
+        }
+        let nextIndex = match.range.upperBound
+        if nextIndex < text.endIndex {
+            let next = text[nextIndex]
+            if next.isNumber || next == "," {
+                return text
+            }
+        }
+        let stripped = String(text[match.range]).filter { $0 != "," }
+        return stripped + String(text[nextIndex...])
+    }
+
+    /// Dividing by a power of ten avoids binary rounding error when scaling by negative powers.
+    private static func scaled(_ value: Double, by multiplier: Double) -> Double {
+        multiplier < 1 ? value / (1.0 / multiplier).rounded() : value * multiplier
+    }
+
     private static func isRecognizedUnit(_ text: String, expectedUnit: String?) -> Bool {
         let lower = text.lowercased()
         if let expectedUnit, !expectedUnit.isEmpty,
@@ -146,8 +177,8 @@ public enum SIValueParser: Sendable {
         return unitSuffixes.contains(lower) || unitSuffixes.contains(text)
     }
 
-    /// Parses compact electronics notation such as `4k7` (4700), `2M2` (2.2e6), `4R7` (4.7), `1u5` (1.5e-6).
-    private static func parseShorthand(_ input: String) -> Double? {
+    /// Parses compact electronics notation such as `4k7` (4700), `2M2` (2.2e6), `2R2` (2.2), `1u5` (1.5e-6).
+    private static func parseShorthand(_ input: String, expectedUnit: String?) -> Double? {
         let chars = Array(input)
         var sign = 1.0
         var start = 0
@@ -156,7 +187,7 @@ public enum SIValueParser: Sendable {
 
         var intDigits = ""
         var i = start
-        while i < chars.count, chars[i].isNumber {
+        while i < chars.count, chars[i].isASCII, chars[i].isNumber {
             intDigits.append(chars[i])
             i += 1
         }
@@ -174,13 +205,20 @@ public enum SIValueParser: Sendable {
 
         i += 1
         var fracDigits = ""
-        while i < chars.count, chars[i].isNumber {
+        while i < chars.count, chars[i].isASCII, chars[i].isNumber {
             fracDigits.append(chars[i])
             i += 1
         }
-        guard !fracDigits.isEmpty, i == chars.count else { return nil }
+        guard !fracDigits.isEmpty else { return nil }
+        if i < chars.count {
+            let trailing = String(chars[i...]).trimmingCharacters(in: .whitespaces)
+            guard trailing.isEmpty || isRecognizedUnit(trailing, expectedUnit: expectedUnit) else {
+                return nil
+            }
+        }
         guard let numeric = Double("\(intDigits).\(fracDigits)"), numeric.isFinite else { return nil }
-        return sign * numeric * multiplier
+        let result = scaled(sign * numeric, by: multiplier)
+        return result.isFinite ? result : nil
     }
 }
 

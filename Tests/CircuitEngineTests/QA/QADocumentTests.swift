@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import BreadboardStudioApp
 import CircuitCore
 import CircuitEngine
 
@@ -200,6 +201,44 @@ struct QAValueAndNetTests {
             }
         }
         check()
+    }
+
+    @Test(arguments: QASICase.all)
+    func popoverSIValueParserMatchesSIValue(row: QASICase) {
+        let parsed = SIValueParser.parse(row.text)
+        if let value = row.value {
+            #expect(parsed != nil && abs(parsed! - value) <= abs(value) * 1e-9, "\(row.text) parsed as \(String(describing: parsed))")
+        } else {
+            #expect(parsed == nil, "\(row.text) parsed as \(String(describing: parsed))")
+        }
+    }
+
+    @Test func siValueParserGroupingCommasAndShorthand() {
+        let valid: [(String, String?, Double)] = [
+            ("1,000", nil, 1_000),
+            ("10,000 Ω", "Ω", 10_000),
+            ("1,000,000 Hz", "Hz", 1_000_000),
+            ("-1,250.5 V", "V", -1_250.5),
+            ("+2,500", nil, 2_500),
+            ("4k7", "Ω", 4_700),
+            ("4k7Ω", "Ω", 4_700),
+            ("-4k7", "Ω", -4_700),
+            ("2R2", "Ω", 2.2),
+            ("3.3v", "V", 3.3),
+            ("100nF", "F", 100e-9),
+            ("3,950 K", "K", 3_950),
+            ("50%", "%", 0.5),
+        ]
+        for (text, unit, expected) in valid {
+            let parsed = SIValueParser.parse(text, expectedUnit: unit)
+            let tolerance = max(abs(expected) * 1e-9, 1e-15)
+            #expect(parsed != nil && abs(parsed! - expected) <= tolerance, "\(text) parsed as \(String(describing: parsed))")
+        }
+
+        let invalid = ["1,00", "1,0000", "1,000,00", ",000", "4k7 apples", "0x10", "inf", "nan"]
+        for text in invalid {
+            #expect(SIValueParser.parse(text) == nil, "\(text) should be rejected")
+        }
     }
 
     @Test(arguments: [("VCC", "vcc"), ("GND", "gnd"), ("+5V", "+5v"), ("+3.3V", "+3.3v"), ("VBAT", "vbat")])
