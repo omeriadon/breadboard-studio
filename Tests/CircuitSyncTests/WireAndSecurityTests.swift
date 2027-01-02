@@ -81,7 +81,7 @@ private func sample() throws -> Data {
     @Test func advertisementCarriesOnlyAHash() {
         let advertisement = SyncAdvertisement(
             instanceID: fixedID(1), documentHash: DocumentIdentity.advertisementHash(for: Fixture.documentID))
-        #expect(advertisement.txtRecord["proto"] == "1")
+        #expect(advertisement.txtRecord["proto"] == "2")
         #expect(advertisement.txtRecord["docHash"]?.count == 16)
         #expect(!advertisement.txtRecord.values.contains { $0.contains(Fixture.documentID.uuidString) })
     }
