@@ -10,15 +10,19 @@ final class StatusBarPanelView: FlippedView {
     private let viewModel: StudioViewModel
     private let message = UI.label("", size: 11, mono: true)
     private let cursor = UI.label("", size: 11, weight: .semibold, mono: true)
-    private let dot = BoxView(fill: .secondaryLabelColor, radius: 3)
+    private let dot = BoxView(fill: .studioSecondary, radius: 3)
     private let state = UI.label("", size: 10.5, weight: .semibold)
-    private let power = UI.label("", size: 10.5, weight: .medium, color: .secondaryLabelColor, mono: true)
+    private let power = UI.label("", size: 10.5, weight: .medium, color: .studioSecondary, mono: true)
     private var freeForm: ActionButton!
+    /// Its width with the title.
+    private var freeFormWidth: CGFloat = 0
     private var scale: ActionButton!
     private let position = UI.label("", size: 11, weight: .semibold, mono: true)
     private let routing = GlassSegmentedControl(
         WireRoutingMode.allCases.map { .init($0.title) }, controlSize: .small
     )
+    /// Everything that is never cut short, Free-Form aside.
+    private var fixedViews: [NSView] = []
     private var scalePopover: DocumentScalePopoverController?
     private var observers: Set<AnyCancellable> = []
 
@@ -34,6 +38,9 @@ final class StatusBarPanelView: FlippedView {
         freeForm.controlSize = .small
         freeForm.setButtonType(.pushOnPushOff)
         freeForm.toolTip = "Allow Free-Form Placement"
+        freeForm.setAccessibilityLabel("Free-Form")
+        freeForm.setContentCompressionResistancePriority(.required, for: .horizontal)
+        freeFormWidth = freeForm.fittingSize.width
 
         scale = ActionButton("", symbol: nil) { [weak self] in self?.showScalePopover() }
         scale.bezelStyle = .accessoryBarAction
@@ -59,6 +66,7 @@ final class StatusBarPanelView: FlippedView {
         }
         let modeGroup = UI.stack([dot, state], spacing: 5)
         modeGroup.setHuggingPriority(.required, for: .horizontal)
+        fixedViews = [cursor, position, scale, routing, modeGroup, power]
         let row = UI.stack([message, UI.spacer(), cursor, position, scale, routing, freeForm, modeGroup, power], spacing: 12)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
@@ -73,6 +81,19 @@ final class StatusBarPanelView: FlippedView {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateScale() }
             .store(in: &observers)
+    }
+
+    /// Free-Form keeps only its symbol where its title would be cut short.
+    override func layout() {
+        let needed = fixedViews.filter { !$0.isHidden }.reduce(30 + freeFormWidth + 24) {
+            $0 + $1.fittingSize.width + 12
+        }
+        let title = needed > bounds.width ? "" : "Free-Form"
+        if freeForm.title != title {
+            freeForm.title = title
+            freeForm.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        }
+        super.layout()
     }
 
     private func updateScale() {
@@ -100,7 +121,7 @@ final class StatusBarPanelView: FlippedView {
     func updateStatusText() {
         let name = viewModel.currentFileURL?.lastPathComponent ?? "Unsaved Circuit"
         message.stringValue = viewModel.hoveredStatus ?? (viewModel.hasUnsavedChanges ? "\(name) — Edited" : name)
-        message.textColor = viewModel.hoveredStatus == nil ? .secondaryLabelColor : .labelColor
+        message.textColor = viewModel.hoveredStatus == nil ? .studioSecondary : .labelColor
         cursor.stringValue = viewModel.cursorLocationText ?? ""
         position.stringValue = viewModel.cursorPositionText ?? ""
         position.isHidden = viewModel.cursorPositionText == nil
@@ -119,7 +140,7 @@ final class StatusBarPanelView: FlippedView {
         let color: NSColor
         if !viewModel.isSimulating {
             state.stringValue = "Editing"
-            color = .secondaryLabelColor
+            color = .studioSecondary
         } else if viewModel.isPaused {
             state.stringValue = viewModel.snapshot.time == 0 ? "Ready" : "Paused"
             color = .systemOrange
@@ -132,10 +153,10 @@ final class StatusBarPanelView: FlippedView {
 
         let allowed = viewModel.settings.allowFreeFormPlacement
         freeForm.state = allowed ? .on : .off
-        freeForm.contentTintColor = allowed ? StudioTheme.accent : .secondaryLabelColor
+        freeForm.contentTintColor = allowed ? StudioTheme.accent : .studioSecondary
 
         let snapshot = viewModel.snapshot
         power.stringValue = "P = \(EngineeringFormatter.format(snapshot.totalPowerWatts, unit: "W"))"
-
+        needsLayout = true
     }
 }

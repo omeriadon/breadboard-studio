@@ -38,7 +38,7 @@ final class InspectorForm {
 
     /// Label column on the left, control flush right.
     func row(_ label: String, _ controls: [NSView], top: Bool = false) {
-        let title = UI.label(label, color: .secondaryLabelColor)
+        let title = UI.label(label, color: .studioSecondary)
         title.toolTip = label
         title.translatesAutoresizingMaskIntoConstraints = false
         title.widthAnchor.constraint(equalToConstant: Self.labelWidth).isActive = true
@@ -80,7 +80,7 @@ final class InspectorForm {
         let columns = items.map { item in
             let value = UI.label("", size: 11.5, weight: .semibold, digits: true)
             value.alignment = .center
-            let title = UI.label(item.title, size: 9.5, color: .secondaryLabelColor)
+            let title = UI.label(item.title, size: 9.5, color: .studioSecondary)
             title.alignment = .center
             onUpdate { value.stringValue = item.value() }
             return UI.column([title, value], spacing: 1)

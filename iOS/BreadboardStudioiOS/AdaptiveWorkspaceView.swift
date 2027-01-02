@@ -51,6 +51,8 @@ struct AdaptiveWorkspaceView: View {
     @State private var inspectorTab = SidebarTab.properties
     @State private var panelTab = SidebarTab.outline
     @State private var detent = PresentationDetent.height(Self.smallDetent)
+    /// How tall the panel's sheet is now, down to the edge of the screen.
+    @State private var sheetHeight = Self.smallDetent
 
     private static let smallDetent: CGFloat = 320
     private let sidebarWidth: CGFloat = 300
@@ -69,8 +71,14 @@ struct AdaptiveWorkspaceView: View {
             ZStack {
                 // Full bleed, so the grid runs on behind the glass.
                 if !isSplit {
-                    ViewContent(model: model, handle: handle, view: model.primaryView)
-                        .ignoresSafeArea()
+                    if model.primaryView == .board3D {
+                        // The board itself stays between the sidebars, in the centre column.
+                        Board3DBackdrop()
+                            .ignoresSafeArea()
+                    } else {
+                        ViewContent(model: model, handle: handle, view: model.primaryView)
+                            .ignoresSafeArea()
+                    }
                 }
                 HStack(spacing: inset) {
                     if arrangement == .wide, chrome.showsLibrary {
@@ -110,6 +118,9 @@ struct AdaptiveWorkspaceView: View {
             }
             .sheet(isPresented: sheetShown(arrangement)) {
                 TabbedPanel(tabs: panelTabs, selection: $panelTab, model: model) { chrome.showsPanel = false }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: {
+                        sheetHeight = $0
+                    }
                     .presentationDetents([.height(Self.smallDetent), .medium, .large], selection: $detent)
                     .presentationDragIndicator(.visible)
                     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
@@ -172,13 +183,15 @@ struct AdaptiveWorkspaceView: View {
                     Color.clear
                         .allowsHitTesting(false)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { handle.visibleFrame = $0 }
+                    if model.primaryView == .board3D {
+                        ViewContent(model: model, handle: handle, view: .board3D)
+                    }
+                    EmptyViewHint(model: model, view: model.primaryView)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
-                if model.canEdit, !model.isSimulating, !model.primaryView.isBoard {
-                    ToolRail(model: model)
-                }
+                if !isSplit, showsTools { ToolRail(model: model) }
             }
             .overlay(alignment: .top) {
                 if model.placement != nil {
@@ -192,16 +205,10 @@ struct AdaptiveWorkspaceView: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if model.primaryView != .board3D || isSplit { ZoomControls(handle: handle) }
+                if !isSplit, model.primaryView != .board3D { ZoomControls(handle: handle) }
             }
             .overlay(alignment: .bottomLeading) {
-                if model.primaryView == .pcb || (isSplit && model.splitView == .pcb) {
-                    BoardControls(model: model)
-                } else if model.primaryView == .board3D || (isSplit && model.splitView == .board3D) {
-                    Board3DControls(model: model)
-                        // Clear of the zoom buttons, which a split view keeps.
-                        .padding(.trailing, isSplit ? 60 : 0)
-                }
+                if !isSplit { boardControls(for: model.primaryView) }
             }
             .overlay(alignment: .topTrailing) {
                 if arrangement == .wide, model.showsMeter {
@@ -226,11 +233,11 @@ struct AdaptiveWorkspaceView: View {
             }
             if arrangement != .wide, model.showsMeter {
                 ScrollView {
-                    MeterView(model: model)
+                    MeterView(model: model, isCompact: arrangement == .short)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: arrangement == .short ? 160 : 200)
-                .fixedSize(horizontal: false, vertical: arrangement == .narrow)
+                .frame(maxHeight: 320)
+                .fixedSize(horizontal: false, vertical: true)
                 .glassPanel()
             }
             ControlBar(
@@ -273,32 +280,68 @@ struct AdaptiveWorkspaceView: View {
         )
     }
 
+    private var showsTools: Bool {
+        model.canEdit && !model.isSimulating && !model.primaryView.isBoard
+    }
+
+    @ViewBuilder
+    private func boardControls(for view: StudioView) -> some View {
+        switch view {
+        case .pcb: BoardControls(model: model)
+        case .board3D: Board3DControls(model: model)
+        case .breadboard, .schematic: EmptyView()
+        }
+    }
+
     private var splitPanes: some View {
         GeometryReader { proxy in
-            let layout = proxy.size.width > proxy.size.height
+            let isSideBySide = proxy.size.width > proxy.size.height
+            let layout = isSideBySide
                 ? AnyLayout(HStackLayout(spacing: inset)) : AnyLayout(VStackLayout(spacing: inset))
             layout {
-                pane(model.primaryView)
+                pane(model.primaryView, isSecond: false)
                     // Its view is chosen in the bar above; this keeps both circuits level.
-                    .padding(.top, StudioUI.touch + inset)
+                    .padding(.top, isSideBySide ? StudioUI.touch + inset : 0)
                 if let second = model.splitView {
                     VStack(spacing: inset) {
                         viewPicker(
                             label: "Split view",
                             selection: Binding(get: { second }, set: { model.showInSplit($0) })
                         )
-                        pane(second)
+                        pane(second, isSecond: true)
                     }
                 }
             }
         }
     }
 
-    private func pane(_ view: StudioView) -> some View {
+    /// One half of a split, with the controls that act on it inside its own bounds.
+    private func pane(_ view: StudioView, isSecond: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: StudioUI.panelRadius, style: .continuous)
+        // One set of zoom buttons serves both panes. The 3D view has no use for them.
+        let hasZoom = isSecond ? view != .board3D : model.splitView == .board3D && view != .board3D
         return ViewContent(model: model, handle: handle, view: view)
             .clipShape(shape)
             .overlay { shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1) }
+            .overlay { EmptyViewHint(model: model, view: view) }
+            .overlay(alignment: .topLeading) {
+                if !isSecond, showsTools {
+                    ToolRail(model: model)
+                        .padding(inset)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if !isSecond || view != model.primaryView {
+                    boardControls(for: view)
+                        .padding(inset)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if hasZoom {
+                    ZoomControls(handle: handle)
+                        .padding(inset)
+                }
+            }
     }
 
     private var placementBanner: some View {
@@ -339,9 +382,9 @@ struct AdaptiveWorkspaceView: View {
     }
 
     private func sheetClearance(_ proxy: GeometryProxy) -> CGFloat {
-        let screen = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
-        let height: CGFloat = detent == .height(Self.smallDetent) ? Self.smallDetent : detent == .medium ? screen / 2 : 0
-        return max(0, height - proxy.safeAreaInsets.bottom)
+        guard detent != .large else { return 0 }
+        // The sheet floats a little above the screen's edge.
+        return max(0, sheetHeight + inset - proxy.safeAreaInsets.bottom)
     }
 
     // MARK: - State
@@ -386,6 +429,48 @@ struct ViewContent: View {
             BoardCanvasView(model: model, handle: handle)
         } else {
             Board3DView(model: model)
+        }
+    }
+}
+
+/// Says what to do about a view with nothing in it.
+private struct EmptyViewHint: View {
+    @ObservedObject var model: EditorModel
+    let view: StudioView
+
+    var body: some View {
+        if isEmpty, model.placement == nil {
+            VStack(spacing: 6) {
+                Image(systemName: view.symbol)
+                    .font(.title2)
+                    .accessibilityHidden(true)
+                Text("Nothing here yet")
+                    .font(.headline)
+                Text(model.canEdit ? "Choose a part in the Library, then tap the canvas." : "Parts are added on a larger screen.")
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+            }
+            .foregroundStyle(Color.studioSecondary)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .padding(.horizontal, 64)
+            .frame(maxWidth: 420)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var isEmpty: Bool {
+        let document = model.document
+        switch view {
+        case .breadboard:
+            return document.components.isEmpty && document.breadboards.isEmpty && document.wires.isEmpty
+                && document.labels.isEmpty && document.netLabels.isEmpty
+        case .schematic:
+            return document.components.isEmpty && document.labels.isEmpty && document.netLabels.isEmpty
+        case .board3D:
+            return document.components.isEmpty && document.pcbBoards.isEmpty && document.pcbFootprints.isEmpty
+        case .pcb:
+            // The layout says so itself.
+            return false
         }
     }
 }

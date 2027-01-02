@@ -118,7 +118,7 @@ final class SavedPartRowView: HoverRowView, NSDraggingSource, NSTextFieldDelegat
 
     init(part: SavedPart, subtitle: String, kind: SymbolKind?) {
         self.part = part
-        subtitleLabel = UI.label(subtitle, size: 10.5, color: .secondaryLabelColor)
+        subtitleLabel = UI.label(subtitle, size: 10.5, color: .studioSecondary)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         if let kind { thumbnail.subject = .component(typeID: part.typeID, kind: kind) }

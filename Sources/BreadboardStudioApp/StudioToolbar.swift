@@ -50,9 +50,14 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
     /// the toolbar doesn't show it.
     private(set) weak var documentChevron: NSButton?
 
-    /// Zoom readouts always show at least three digits, so they don't change width.
+    /// The button showing it has a fixed width, so the number of digits doesn't move the toolbar.
     static func zoomText(_ percentage: Int) -> String {
-        String(format: "%03d%%", percentage)
+        "\(percentage)%"
+    }
+
+    /// Whether the window is the app's main one, which its toolbar is drawn to show.
+    var isWindowMain = false {
+        didSet { if isWindowMain != oldValue { update() } }
     }
 
     private static let zoomFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
@@ -291,7 +296,7 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
         button.showsBorderOnlyWhileMouseInside = true
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleNone
-        button.contentTintColor = .secondaryLabelColor
+        button.contentTintColor = .studioSecondary
         // The toolbar draws borderless button glyphs at full strength whatever their tint.
         button.alphaValue = 0.5
         button.setAccessibilityLabel(title)
@@ -409,12 +414,17 @@ final class StudioToolbarController: NSObject, NSToolbarDelegate, NSMenuDelegate
 
     private func highlight(_ identifier: NSToolbarItem.Identifier, _ on: Bool, symbol: String) {
         guard let item = items[identifier] else { return }
+        let description = item.image?.accessibilityDescription ?? item.label
+        let image = StudioTheme.symbol(symbol, size: 14, description: description)
         if #available(macOS 26.0, *) {
             item.style = on ? .prominent : .plain
             item.backgroundTintColor = on ? settings.accentColor : nil
+            // Behind another window a prominent item loses its tint but keeps its white glyph,
+            // which vanishes on the pale disc left in light mode. Dark mode needs it white.
+            let isPaleDisc = on && !isWindowMain && !NSApp.effectiveAppearance.isDarkAqua
+            item.image = isPaleDisc ? image.tinted(settings.accentColor) : image
         } else {
             // No prominent toolbar items before macOS 26, so the glyph itself takes the accent.
-            let image = StudioTheme.symbol(symbol, size: 14, description: item.label)
             item.image = on ? image.tinted(settings.accentColor) : image
         }
     }

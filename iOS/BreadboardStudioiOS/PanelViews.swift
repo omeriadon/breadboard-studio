@@ -82,10 +82,10 @@ struct ComponentLibraryView: View {
                     VStack(spacing: 6) {
                         Image(systemName: "magnifyingglass")
                             .font(.title3)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color.studioSecondary)
                         Text("No parts match “\(trimmedQuery)”")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.studioSecondary)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
@@ -145,16 +145,16 @@ struct ComponentLibraryView: View {
                 HStack(spacing: 5) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.studioSecondary)
                         .frame(width: 10)
                     Text(title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     Text("\(count)")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.studioSecondary)
                 }
                 .padding(.horizontal, 6)
                 .frame(minHeight: StudioUI.touch)
@@ -225,7 +225,7 @@ struct ComponentLibraryView: View {
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.studioSecondary)
                         .lineLimit(1)
                 }
             }
@@ -317,7 +317,7 @@ struct InspectorView: View {
         return HStack(spacing: 6) {
             Image(systemName: icon)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.studioSecondary)
             Text(title)
                 .font(.headline)
                 .lineLimit(1)
@@ -325,7 +325,7 @@ struct InspectorView: View {
             if let badge {
                 Text(badge)
                     .font(.caption2.monospaced().weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.studioSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Color.primary.opacity(0.08), in: Capsule())
@@ -378,7 +378,7 @@ struct InspectorView: View {
                     HStack {
                         Text("Status")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.studioSecondary)
                         Spacer()
                         Text(failure)
                             .font(.subheadline.weight(.semibold))
@@ -395,26 +395,28 @@ struct InspectorView: View {
             HStack {
                 Text("Color")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.studioSecondary)
                 Spacer()
                 Picker("Color", selection: wireBinding(id, \.color, wire.color)) {
                     ForEach(WireColor.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+                .fixedSize()
                 .tint(Color.studioAccent)
             }
             Divider().opacity(0.45)
             HStack {
                 Text("Routing")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.studioSecondary)
                 Spacer()
                 Picker("Routing", selection: wireBinding(id, \.routingStyle, wire.routingStyle)) {
                     ForEach(WireRoutingStyle.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+                .fixedSize()
                 .tint(Color.studioAccent)
             }
         }
@@ -443,7 +445,7 @@ struct InspectorView: View {
         HStack {
             Text(label)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.studioSecondary)
             Spacer()
             Text(value)
                 .font(.subheadline.monospacedDigit().weight(.medium))
@@ -477,7 +479,7 @@ private struct InspectorCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.studioSecondary)
                 .textCase(.uppercase)
                 .tracking(0.4)
                 .padding(.horizontal, 4)
@@ -510,7 +512,7 @@ private struct CommitField: View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.studioSecondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
             TextField(placeholder ?? title, text: $draft)
@@ -557,7 +559,7 @@ struct PropertyRow: View {
                 HStack {
                     Text(property.label)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.studioSecondary)
                     Spacer()
                     Text(current.formatted(.number.precision(.fractionLength(0...2))))
                         .font(.caption.monospacedDigit().weight(.medium))
@@ -578,14 +580,14 @@ struct PropertyRow: View {
             Toggle(isOn: Binding(get: { value.boolValue ?? false }, set: { set(.bool($0)) })) {
                 Text(property.label)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.studioSecondary)
             }
             .tint(Color.studioAccent)
         case .picker(let options):
             HStack {
                 Text(property.label)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.studioSecondary)
                 Spacer()
                 Picker(property.label, selection: Binding(get: { value.stringValue ?? "" }, set: { set(.string($0)) })) {
                     ForEach(options, id: \.self) { Text($0).tag($0) }
@@ -650,22 +652,58 @@ struct ScopeView: View {
                     .contentShape(.rect)
             }
             .font(.callout)
-            Canvas { context, size in
-                guard values.count > 1 else { return }
-                var path = Path()
-                for (index, value) in values.enumerated() {
-                    let point = CGPoint(
-                        x: size.width * CGFloat(index) / CGFloat(values.count - 1),
-                        y: size.height * (1 - CGFloat((value - low) / (high - low)))
-                    )
-                    if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            HStack(spacing: 6) {
+                if !values.isEmpty {
+                    scale(high: high, low: low, unit: channel.quantity.unit)
                 }
-                context.stroke(path, with: .color(color), lineWidth: 1.5)
+                plot(values, low: low, high: high, color: color)
             }
-            .frame(height: 60)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityHidden(true)
         }
+    }
+
+    /// The values the plot's two guide lines stand for.
+    private func scale(high: Double, low: Double, unit: String) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(EngineeringFormatter.format(high, unit: unit))
+            Spacer(minLength: 0)
+            Text(EngineeringFormatter.format(low, unit: unit))
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(Color.studioSecondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .frame(width: 52, height: Self.plotHeight, alignment: .trailing)
+    }
+
+    private static let plotHeight: CGFloat = 60
+
+    private func plot(_ values: [Double], low: Double, high: Double, color: Color) -> some View {
+        Canvas { context, size in
+            // Keeps a steady trace off the plot's edge.
+            let margin: CGFloat = 8
+            let height = size.height - margin * 2
+            var guides = Path()
+            for y in [margin, size.height - margin] {
+                guides.move(to: CGPoint(x: 0, y: y))
+                guides.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            context.stroke(guides, with: .color(.primary.opacity(0.18)), lineWidth: 0.5)
+
+            guard values.count > 1 else { return }
+            var path = Path()
+            for (index, value) in values.enumerated() {
+                let point = CGPoint(
+                    x: size.width * CGFloat(index) / CGFloat(values.count - 1),
+                    y: margin + height * (1 - CGFloat((value - low) / (high - low)))
+                )
+                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            }
+            context.stroke(path, with: .color(color), lineWidth: 1.5)
+        }
+        .frame(height: Self.plotHeight)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     @ViewBuilder

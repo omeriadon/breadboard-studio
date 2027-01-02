@@ -281,7 +281,7 @@ enum UI {
         field.attributedStringValue = result
     }
 
-    static func wrapping(_ text: String, size: CGFloat = 10.5, color: NSColor = .secondaryLabelColor) -> NSTextField {
+    static func wrapping(_ text: String, size: CGFloat = 10.5, color: NSColor = .studioSecondary) -> NSTextField {
         let field = NSTextField(wrappingLabelWithString: text)
         field.font = .systemFont(ofSize: size)
         field.textColor = color
@@ -291,15 +291,15 @@ enum UI {
     }
 
     static func sectionHeader(_ title: String, detail: String? = nil) -> NSStackView {
-        let heading = label(title.uppercased(), size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .secondaryLabelColor)
+        let heading = label(title.uppercased(), size: StudioMetrics.sectionHeaderSize, weight: .semibold, color: .studioSecondary)
         var views: [NSView] = [heading, spacer()]
         if let detail {
-            views.append(label(detail, size: StudioMetrics.captionSize, color: .tertiaryLabelColor, digits: true))
+            views.append(label(detail, size: StudioMetrics.captionSize, color: .studioTertiary, digits: true))
         }
         return stack(views, spacing: StudioMetrics.spaceSM)
     }
 
-    static func image(_ symbol: String, size: CGFloat = StudioMetrics.controlIconSize, color: NSColor = .secondaryLabelColor, weight: NSFont.Weight = .medium) -> NSImageView {
+    static func image(_ symbol: String, size: CGFloat = StudioMetrics.controlIconSize, color: NSColor = .studioSecondary, weight: NSFont.Weight = .medium) -> NSImageView {
         let view = NSImageView(image: StudioTheme.symbol(symbol, size: size, weight: weight))
         view.contentTintColor = color
         view.setContentHuggingPriority(.required, for: .horizontal)

@@ -348,6 +348,21 @@ final class LaunchHeroLockupView: UIView {
     private var iconWidthConstraint: NSLayoutConstraint?
     private var iconHeightConstraint: NSLayoutConstraint?
 
+    /// The system puts the launch buttons a fixed share of the way down the window, so the
+    /// window's height decides how much fits above them.
+    private enum Arrangement {
+        case fullColumn
+        case shortColumn
+        case row
+    }
+
+    private var arrangement: Arrangement {
+        guard traitCollection.horizontalSizeClass == .regular else { return .row }
+        guard let height = window?.bounds.height else { return .fullColumn }
+        return height >= 1120 ? .fullColumn : height >= 700 ? .shortColumn : .row
+    }
+    private var appliedArrangement: Arrangement?
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
@@ -442,6 +457,17 @@ final class LaunchHeroLockupView: UIView {
         ])
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if arrangement != appliedArrangement { applyAppearanceAndMetrics() }
+    }
+
+    /// Turning an iPad changes this view's width, but no trait.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if arrangement != appliedArrangement { applyAppearanceAndMetrics() }
+    }
+
     /// Only the button takes touches, so the rest of the screen stays reachable.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         joinButton.frame.contains(point)
@@ -465,18 +491,26 @@ final class LaunchHeroLockupView: UIView {
         let isDark = traitCollection.userInterfaceStyle == .dark
         let isRegular = traitCollection.horizontalSizeClass == .regular
 
-        let iconSize: CGFloat = isRegular ? 100 : 36
-        NSLayoutConstraint.deactivate(isRegular ? rowConstraints : columnConstraints)
-        NSLayoutConstraint.activate(isRegular ? columnConstraints : rowConstraints)
-        contentStack.axis = isRegular ? .vertical : .horizontal
-        contentStack.setCustomSpacing(10, after: appIconView)
-        // A phone has little room above the Recents sheet.
-        accentTraceRule.isHidden = !isRegular
-        taglineLabel.isHidden = !isRegular
+        let arrangement = arrangement
+        appliedArrangement = arrangement
+        let isColumn = arrangement != .row
+
+        let iconSize: CGFloat = switch arrangement {
+        case .fullColumn: 100
+        case .shortColumn: 52
+        case .row: 36
+        }
+        NSLayoutConstraint.deactivate(isColumn ? rowConstraints : columnConstraints)
+        NSLayoutConstraint.activate(isColumn ? columnConstraints : rowConstraints)
+        contentStack.axis = isColumn ? .vertical : .horizontal
+        contentStack.setCustomSpacing(arrangement == .shortColumn ? 4 : 10, after: appIconView)
+        // Only a tall window has room for these above the launch buttons.
+        accentTraceRule.isHidden = arrangement != .fullColumn
+        taglineLabel.isHidden = arrangement != .fullColumn
         iconWidthConstraint?.constant = iconSize
         iconHeightConstraint?.constant = iconSize
 
-        brandTitleLabel.updateStyle(isRegular: isRegular, isDark: isDark)
+        brandTitleLabel.updateStyle(isRegular: isColumn, isDark: isDark)
         styleJoinButton(isRegular: isRegular)
 
         let taglineFont = UIFont.monospacedSystemFont(ofSize: isRegular ? 12 : 10.5, weight: .semibold)

@@ -81,13 +81,13 @@ private final class PowerPortListView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: height))
 
         let icon = NSImageView(image: StudioTheme.symbol("bolt.fill", size: 11, weight: .semibold, description: "Power"))
-        icon.contentTintColor = .secondaryLabelColor
+        icon.contentTintColor = .studioSecondary
         icon.frame = NSRect(x: 12, y: 8, width: 14, height: 14)
         addSubview(icon)
         let title = UI.label("Power Port", size: 11.5, weight: .semibold, color: .labelColor)
         title.frame = NSRect(x: 30, y: 7, width: 100, height: 16)
         addSubview(title)
-        let hint = UI.label("1–7 · ⏎ · ⎋", size: 9.5, color: .tertiaryLabelColor)
+        let hint = UI.label("1–7 · ⏎ · ⎋", size: 9.5, color: .studioTertiary)
         hint.frame = NSRect(x: Self.width - 82, y: 9, width: 74, height: 13)
         addSubview(hint)
 
@@ -146,7 +146,7 @@ private final class PowerPortListView: NSView {
                 at: NSPoint(x: rect.minX + 9, y: rect.midY - 7),
                 withAttributes: [
                     .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
-                    .foregroundColor: NSColor.secondaryLabelColor,
+                    .foregroundColor: NSColor.studioSecondary,
                 ]
             )
             // The schematic symbol exactly as the canvas draws it, centred in the row.
@@ -165,7 +165,7 @@ private final class PowerPortListView: NSView {
             }
             (kind as NSString).draw(
                 at: NSPoint(x: rect.minX + 126, y: rect.midY - 7),
-                withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
+                withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.studioSecondary]
             )
         }
     }

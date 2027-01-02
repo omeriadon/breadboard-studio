@@ -152,7 +152,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     private let inset: CGFloat = 10
     private let sidebarInset: CGFloat = 6
     private let playbackGap: CGFloat = 6
-    private static let instrumentsHeight: CGFloat = 270
+    static let instrumentsHeight: CGFloat = 270
     private static let playbackSlide: TimeInterval = 0.22
     /// How much of the canvas the pane docked along the bottom, and the gap above it, cover.
     private var drawerInset: CGFloat = 0
@@ -191,7 +191,6 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         inspectorGlass = SidebarContainerView([
             page(.properties, inspector),
             page(.billOfMaterials, nil),
-            page(.netlist, nil),
             ("sparkles", "AI Assistant", nil),
         ])
         playbackPill = SimulationPlaybackPillView(viewModel: viewModel)
@@ -549,7 +548,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         tabMarks = marks
         let text = NSMutableAttributedString()
         let dots: [(Bool, NSColor, String)] = [
-            (marks[0], .systemGreen, "Simulating"), (marks[1], .secondaryLabelColor, "Unsaved changes"),
+            (marks[0], .systemGreen, "Simulating"), (marks[1], .studioSecondary, "Unsaved changes"),
         ]
         for (shown, color, _) in dots where shown {
             text.append(NSAttributedString(string: "●", attributes: [
@@ -843,6 +842,8 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
                 for pane in [instrumentsPane.surface, meterPane.surface, analyzerPane.surface, splitBar] as [NSView]
                 where !pane.isHidden && pane.frame.intersects(railFrame.insetBy(dx: -8, dy: -8)) {
                     pane.frame.origin.x = railFrame.maxX + 8
+                    // Narrower rather than under the far sidebar.
+                    pane.frame.size.width = min(pane.frame.width, max(0, maxX - pane.frame.minX))
                 }
             }
         }
@@ -1123,7 +1124,12 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidBecomeMain(_ notification: Notification) {
+        toolbarController.isWindowMain = true
         windows.becameMain(self)
+    }
+
+    func windowDidResignMain(_ notification: Notification) {
+        toolbarController.isWindowMain = false
     }
 
     /// Ends everything the document had running and takes its torn-off panes with it.

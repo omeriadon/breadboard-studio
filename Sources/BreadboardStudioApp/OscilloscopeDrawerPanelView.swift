@@ -10,7 +10,7 @@ final class OscilloscopeDrawerPanelView: FlippedView {
     private let tabs = GlassSegmentedControl(
         [.init("Oscilloscope"), .init("Logic Analyzer")], controlSize: .small, fillsEqually: false
     )
-    private let time = UI.label("", size: 11, weight: .medium, color: .secondaryLabelColor, mono: true)
+    private let time = UI.label("", size: 11, weight: .medium, color: .studioSecondary, mono: true)
     private var clearButton: ActionButton!
 
     private let plot = ScopePlotView()
@@ -27,7 +27,7 @@ final class OscilloscopeDrawerPanelView: FlippedView {
     )
     private let triggerSource = NSPopUpButton()
     private var triggerSlider: ActionSlider!
-    private let triggerReadout = UI.label("", size: 10.5, weight: .medium, color: .secondaryLabelColor, mono: true)
+    private let triggerReadout = UI.label("", size: 10.5, weight: .medium, color: .studioSecondary, mono: true)
     private var cursorButton: ActionButton!
     private var statsButton: ActionButton!
     private var triggerEdge: TriggerEdge?
@@ -83,7 +83,7 @@ final class OscilloscopeDrawerPanelView: FlippedView {
         let empty = UI.stack([
             UI.image(StudioTheme.oscilloscopeSymbol, size: 26),
             fullWidthLabel("Nothing probed yet", size: 13, weight: .semibold),
-            fullWidthLabel("No probes. ⌥-click a wire or pin.", size: 11.5, color: .secondaryLabelColor),
+            fullWidthLabel("No probes. ⌥-click a wire or pin.", size: 11.5, color: .studioSecondary),
             add,
         ], .vertical, spacing: 8, alignment: .centerX)
         emptyScope = centred(empty)
@@ -310,7 +310,7 @@ final class OscilloscopeDrawerPanelView: FlippedView {
             ("Duty Cycle", stats?.dutyCycle.map { String(format: "%.1f%%", $0 * 100) } ?? "—"),
         ]
         for (name, text) in rows {
-            let title = UI.label(name, size: 11, color: .secondaryLabelColor)
+            let title = UI.label(name, size: 11, color: .studioSecondary)
             title.translatesAutoresizingMaskIntoConstraints = false
             title.widthAnchor.constraint(equalToConstant: 72).isActive = true
             let number = UI.label(text, size: 11.5, weight: .semibold, mono: true)
@@ -381,8 +381,8 @@ private final class ChannelCardView: HoverRowView {
     private let color: NSColor
     private let unit: String
     private let value = UI.label("", size: 12, weight: .bold, mono: true)
-    private let low = UI.label("", size: 9.5, color: .secondaryLabelColor, mono: true)
-    private let high = UI.label("", size: 9.5, color: .secondaryLabelColor, mono: true)
+    private let low = UI.label("", size: 9.5, color: .studioSecondary, mono: true)
+    private let high = UI.label("", size: 9.5, color: .studioSecondary, mono: true)
 
     init(label: String, color: NSColor, unit: String, onRemove: @escaping () -> Void) {
         self.color = color

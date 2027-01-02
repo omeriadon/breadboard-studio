@@ -13,7 +13,7 @@ final class TemplatesSheetController: StudioSheetController {
         close.keyEquivalent = "\u{1b}"
         let titles = UI.stack([
             UI.label("Starter Templates & Guided Labs", size: 18, weight: .bold),
-            UI.label("Open a ready-to-run circuit, or build one step by step.", size: 12.5, color: .secondaryLabelColor),
+            UI.label("Open a ready-to-run circuit, or build one step by step.", size: 12.5, color: .studioSecondary),
         ], .vertical, spacing: 3)
         let header = UI.stack([titles, UI.spacer(), close], insets: NSEdgeInsets(top: 18, left: 20, bottom: 10, right: 20))
 

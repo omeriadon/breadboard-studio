@@ -8,7 +8,7 @@ final class DocumentScalePopoverController: NSObject, NSTextFieldDelegate {
     private let popover = NSPopover()
     private let units = GlassSegmentedControl(LengthUnit.allCases.map { .init($0.symbol, toolTip: $0.displayName) })
     private let spacing = NSTextField()
-    private let unitLabel = UI.label("", size: 11, color: .secondaryLabelColor)
+    private let unitLabel = UI.label("", size: 11, color: .studioSecondary)
     private var reset: ActionButton!
 
     init(viewModel: StudioViewModel) {

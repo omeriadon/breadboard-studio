@@ -31,26 +31,6 @@ struct StarterTemplatesSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if !categories.isEmpty {
-                    Section {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                categoryChip(title: "All", isSelected: selectedCategory == nil) {
-                                    selectedCategory = nil
-                                }
-                                ForEach(categories, id: \.self) { category in
-                                    categoryChip(title: category, isSelected: selectedCategory == category) {
-                                        selectedCategory = category
-                                    }
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        .listRowBackground(Color.clear)
-                    }
-                }
-
                 Section {
                     ForEach(filteredTemplates) { template in
                         Button {
@@ -61,19 +41,48 @@ struct StarterTemplatesSheet: View {
                         .buttonStyle(.plain)
                     }
                 } header: {
-                    Text("Choose a circuit to create")
+                    if !filteredTemplates.isEmpty { Text("Choose a circuit to create") }
                 }
             }
             .listStyle(.insetGrouped)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .sidebarTopBar { categoryBar }
+            .overlay {
+                if filteredTemplates.isEmpty { ContentUnavailableView.search(text: searchText) }
+            }
             .navigationTitle("Starter Templates")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "Search circuits & PCB templates")
+            // In the bar, because a floating field covers the list on a phone.
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Search circuits & PCB templates"
+            )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
                 }
             }
         }
+    }
+
+    /// Runs to the edges of the sheet, so chips slide off it rather than being cut short of it.
+    private var categoryBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                categoryChip(title: "All", isSelected: selectedCategory == nil) {
+                    selectedCategory = nil
+                }
+                ForEach(categories, id: \.self) { category in
+                    categoryChip(title: category, isSelected: selectedCategory == category) {
+                        selectedCategory = category
+                    }
+                }
+            }
+        }
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .frame(height: StudioUI.touch)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private func categoryChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -87,6 +96,8 @@ struct StarterTemplatesSheet: View {
                     in: Capsule()
                 )
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .frame(minHeight: StudioUI.touch)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
@@ -106,14 +117,16 @@ private struct TemplateRow: View {
                     .foregroundStyle(accentColor)
             }
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
                     Text(template.title)
                         .font(.headline)
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     Spacer(minLength: 4)
                     Text(template.category)
                         .font(.caption2.weight(.semibold))
+                        .fixedSize()
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(accentColor.opacity(0.14), in: Capsule())
@@ -122,7 +135,8 @@ private struct TemplateRow: View {
                 Text(template.subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
             }
         }
         .padding(.vertical, 4)

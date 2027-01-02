@@ -11,7 +11,7 @@ enum WelcomeAction {
 final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private let perform: (WelcomeAction) -> Void
     private let table = NSTableView()
-    private let emptyLabel = UI.label("No Recent Circuits", size: 13, color: .secondaryLabelColor)
+    private let emptyLabel = UI.label("No Recent Circuits", size: 13, color: .studioSecondary)
     private var recents: [URL] = []
 
     private static let size = NSSize(width: 760, height: 580)
@@ -74,7 +74,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
         let icon = WelcomeIconView(image: NSApp.applicationIconImage, outset: Self.glowOutset)
         let title = UI.label("Breadboard Studio", size: 28, weight: .bold)
-        let version = UI.label("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development")", size: 12.5, color: .secondaryLabelColor)
+        let version = UI.label("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development")", size: 12.5, color: .studioSecondary)
         for label in [title, version] {
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
@@ -176,7 +176,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     }
 
     private func newButton() -> NSView {
-        let chevron = UI.image("chevron.down", size: 9, color: .secondaryLabelColor, weight: .semibold)
+        let chevron = UI.image("chevron.down", size: 9, color: .studioSecondary, weight: .semibold)
         let content = UI.stack([rowIcon("plus"), rowLabel("New"), chevron], spacing: 6)
         return capsule("New", content: content, centered: true) { [weak self] button in
             self?.showNewMenu(below: button)
@@ -269,7 +269,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         icon.heightAnchor.constraint(equalToConstant: 32).isActive = true
         let name = UI.label(url.deletingPathExtension().lastPathComponent, size: 13, weight: .medium)
         let path = UI.label((url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath,
-                            size: 11, color: .secondaryLabelColor)
+                            size: 11, color: .studioSecondary)
         path.lineBreakMode = .byTruncatingMiddle
         let cell = NSTableCellView()
         cell.toolTip = url.path

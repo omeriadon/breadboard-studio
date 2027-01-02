@@ -52,8 +52,8 @@ import Testing
         #expect(!viewModel.isSimulating)
     }
 
-    @Test func zoomReadoutsKeepThreeDigits() {
-        #expect(StudioToolbarController.zoomText(75) == "075%")
+    @Test func zoomReadoutsHaveNoLeadingZero() {
+        #expect(StudioToolbarController.zoomText(75) == "75%")
         #expect(StudioToolbarController.zoomText(100) == "100%")
         #expect(StudioToolbarController.zoomText(1250) == "1250%")
     }

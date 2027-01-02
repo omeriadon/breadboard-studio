@@ -9,7 +9,7 @@ import CircuitEngine
 final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
     private let viewModel: StudioViewModel
     private let titleLabel = UI.label("", size: 13, weight: .bold)
-    private let subtitleLabel = UI.label("", size: 11, color: .secondaryLabelColor)
+    private let subtitleLabel = UI.label("", size: 11, color: .studioSecondary)
     private let actions = UI.stack([], spacing: 2)
     private let body_ = UI.stack([], .vertical, spacing: 0)
     private var scroll: NSScrollView!
@@ -283,7 +283,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                 field.stringValue = Self.format(number())
                 field.refresh(field.stringValue)
             }
-            let unitLabel = UI.label(unit, size: 11, color: .secondaryLabelColor)
+            let unitLabel = UI.label(unit, size: 11, color: .studioSecondary)
             unitLabel.widthAnchor.constraint(equalToConstant: 22).isActive = true
             form.row(spec.label, UI.stack([field, unitLabel, stepper], spacing: 4), alignment: .center)
             form.onUpdate {
@@ -340,7 +340,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
             ) {
                 set(.string($0), undo: false)
             }
-            form.full(UI.label(spec.label, color: .secondaryLabelColor))
+            form.full(UI.label(spec.label, color: .studioSecondary))
             form.full(editor.scroll)
             let problems = UI.wrapping("", color: .systemOrange)
             problems.isSelectable = true
@@ -418,12 +418,12 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                     let fallback = descriptor.defaultPropertyMap[key]?.stringValue ?? "LOW"
                     let mode = component?.stringProperty(key, default: fallback) ?? fallback
                     control.selectedSegment = modes.firstIndex { $0.0 == mode } ?? 0
-                    control.selectedSegmentBezelColor = mode == "HIGH" ? StudioTheme.accent
+                    control.selectionColor = mode == "HIGH" ? StudioTheme.accent
                         : mode == "BLINK" ? .systemOrange
                         : mode == "INPUT" ? .systemGreen : nil
                     let volts = viewModel.snapshot.componentTelemetry[componentID]?.pinVoltages[pin.id] ?? 0
                     voltage.stringValue = String(format: "%.1fV", volts)
-                    voltage.textColor = volts > 1.6 ? .labelColor : .secondaryLabelColor
+                    voltage.textColor = volts > 1.6 ? .labelColor : .studioSecondary
                 }
             }
             if grid.numberOfColumns > 1 {
@@ -687,7 +687,7 @@ final class InspectorPanelView: FlippedView, ScrollEdgeExtending {
                 buttons[0].setAccessibilityLabel("Distribute Horizontally")
                 buttons[1].setAccessibilityLabel("Distribute Vertically")
                 buttons.forEach { $0.isEnabled = viewModel.canDistributeSelection }
-                form.full(UI.label("Distribute", color: .secondaryLabelColor))
+                form.full(UI.label("Distribute", color: .studioSecondary))
                 form.buttonGrid([buttons])
             }
         }
@@ -834,7 +834,7 @@ private final class InspectorGridForm {
     /// `.center` or `.top`; `fills: false` keeps a control at its natural width.
     @discardableResult
     func row(_ label: String, _ control: NSView, alignment: NSGridCell.Placement? = nil, fills: Bool = true) -> RowHandle {
-        let title = UI.label(label, color: .secondaryLabelColor)
+        let title = UI.label(label, color: .studioSecondary)
         title.alignment = .right
         title.toolTip = label.isEmpty ? nil : label
         // Long property names take a second line rather than truncating.

@@ -42,7 +42,7 @@ final class LogicAnalyzerPanelView: FlippedView {
     private let spiModePopUp = NSPopUpButton()
     private var captureButton: ActionButton!
     private var exportButton: ActionButton!
-    private let status = UI.label("", size: 11, color: .secondaryLabelColor)
+    private let status = UI.label("", size: 11, color: .studioSecondary)
     private let waveforms = LogicWaveformView()
 
     private var signals: [Signal] = []

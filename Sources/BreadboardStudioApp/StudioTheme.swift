@@ -13,6 +13,16 @@ private func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> 
     NSColor(srgbRed: r, green: g, blue: b, alpha: a)
 }
 
+extension NSColor {
+    /// Secondary and tertiary text. The system's own fade too far to read on the floating glass.
+    static let studioSecondary = NSColor(name: nil) { $0.isDarkAqua ? NSColor(white: 1, alpha: 0.68) : NSColor(white: 0, alpha: 0.62) }
+    static let studioTertiary = NSColor(name: nil) { $0.isDarkAqua ? NSColor(white: 1, alpha: 0.54) : NSColor(white: 0, alpha: 0.52) }
+}
+
+extension NSAppearance {
+    var isDarkAqua: Bool { bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
+}
+
 /// Shared layout, spacing, typography, and stroke tokens for consistent, balanced proportions across all views.
 enum StudioMetrics {
     // Spacing scale

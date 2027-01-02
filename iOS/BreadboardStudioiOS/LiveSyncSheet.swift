@@ -51,10 +51,14 @@ struct LiveSyncSheet: View {
                     NearbyJoinSections(model: join, connected: sync.connectedDeviceIDs)
                 }
             }
+            // A popover's glass lets the canvas show through and washes out the text.
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Live Share")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+                // A confirming button is filled, which in dark makes it a white disc.
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Close", systemImage: "xmark") { dismiss() }.tint(.primary)
                 }
             }

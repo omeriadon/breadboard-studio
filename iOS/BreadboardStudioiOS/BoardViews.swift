@@ -70,19 +70,23 @@ final class BoardCanvasUIView: UIView, ZoomableCanvas, UIGestureRecognizerDelega
         )
     }
 
-    private var fitArea: CGRect {
+    private var fitArea: CGRect { clearFrame.insetBy(dx: 16, dy: 16) }
+
+    /// The part of the view no chrome covers.
+    private var clearFrame: CGRect {
         var area = bounds.inset(by: safeAreaInsets)
         if window != nil, !visibleFrame.isEmpty {
             let clear = convert(visibleFrame, from: nil).intersection(bounds)
             if !clear.isEmpty { area = clear }
         }
-        return area.insetBy(dx: 16, dy: 16)
+        return area
     }
 
     private func fitIfFollowing() {
         guard followsContent, let content = scene.bounds else { return }
-        let area = fitArea
-        guard area.width > 0, area.height > 0, content.width > 0, content.height > 0 else { return }
+        let fullArea = fitArea
+        guard fullArea.width > 0, fullArea.height > 0, content.width > 0, content.height > 0 else { return }
+        let area = CanvasFit.area(for: content.size, in: fullArea, clearOf: clearFrame, limit: 4)
         zoom = max(0.25, min(4, min(area.width / content.width, area.height / content.height)))
         offset = CGPoint(x: area.midX - content.midX * zoom, y: area.midY - content.midY * zoom)
     }
@@ -211,7 +215,7 @@ struct BoardControls: View {
                            .init(value: .backCopper, title: "Back")],
                 selection: $model.boardLayer
             )
-            .frame(width: 130)
+            .fixedSize(horizontal: true, vertical: false)
             Menu {
                 if model.canEdit {
                     Button(model.isAutoRouting ? "Cancel Auto-Route" : "Auto-Route",
@@ -319,12 +323,29 @@ struct BoardResultsView: View {
 /// The board in 3D, built by the same code as the Mac's preview.
 struct Board3DView: View {
     @ObservedObject var model: EditorModel
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         let document = model.boardDocument
         Board3DSceneView(
+            isDark: colorScheme == .dark,
             input: PCB3DInput(document), document: document, mask: model.boardMask,
             preset: model.cameraPreset, resets: model.cameraResets
         )
+    }
+}
+
+/// What lies behind the 3D board. It follows the appearance, so that the title and the glass over
+/// it stay readable.
+struct Board3DBackdrop: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Color(uiColor: Self.color(isDark: colorScheme == .dark))
+    }
+
+    static func color(isDark: Bool) -> UIColor {
+        isDark ? UIColor(white: 0.12, alpha: 1) : UIColor(white: 0.88, alpha: 1)
     }
 }
 
@@ -341,7 +362,7 @@ struct Board3DControls: View {
                 },
                 selection: Binding(get: { model.cameraPreset }, set: { model.aimCamera($0) })
             )
-            .frame(maxWidth: 240)
+            .fixedSize(horizontal: true, vertical: false)
             Menu {
                 Picker("Solder Mask", selection: Binding(get: { model.boardMask }, set: { model.solderMask = $0 })) {
                     ForEach(PCB3DMask.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -358,7 +379,18 @@ struct Board3DControls: View {
     }
 }
 
+/// Says when its size changes, because the camera is aimed for a tall or a wide view.
+private final class Board3DSCNView: SCNView {
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+    }
+}
+
 private struct Board3DSceneView: UIViewRepresentable {
+    let isDark: Bool
     let input: PCB3DInput
     let document: CircuitDocument
     let mask: PCB3DMask
@@ -376,21 +408,21 @@ private struct Board3DSceneView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> SCNView {
-        let view = SCNView()
+    func makeUIView(context: Context) -> Board3DSCNView {
+        let view = Board3DSCNView()
         let coordinator = context.coordinator
         view.scene = coordinator.scene
         view.allowsCameraControl = true
         view.antialiasingMode = .multisampling4X
-        view.backgroundColor = UIColor(white: 0.12, alpha: 1)
         coordinator.camera = PCB3DSceneBuilder.addCameraAndLights(to: coordinator.scene)
         view.pointOfView = coordinator.camera
         view.accessibilityLabel = "3D board"
         return view
     }
 
-    func updateUIView(_ view: SCNView, context: Context) {
+    func updateUIView(_ view: Board3DSCNView, context: Context) {
         let coordinator = context.coordinator
+        view.backgroundColor = Board3DBackdrop.color(isDark: isDark)
         if coordinator.shown?.input != input || coordinator.shown?.mask != mask {
             coordinator.shown = (input, mask)
             coordinator.model.removeFromParentNode()
@@ -398,6 +430,10 @@ private struct Board3DSceneView: UIViewRepresentable {
             coordinator.scene.rootNode.addChildNode(coordinator.model)
         }
         aim(view, coordinator)
+        view.onLayout = { [weak view, weak coordinator] in
+            guard let view, let coordinator else { return }
+            aim(view, coordinator)
+        }
     }
 
     /// Rebuilding leaves the camera where the person put it.

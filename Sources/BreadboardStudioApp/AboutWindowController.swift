@@ -63,15 +63,15 @@ final class AboutWindowController: NSWindowController {
         icon.heightAnchor.constraint(equalToConstant: 96).isActive = true
 
         let title = UI.label("Breadboard Studio", size: 22, weight: .bold)
-        let versionLabel = UI.label(versionText, size: 11, weight: .medium, color: .secondaryLabelColor, digits: true)
+        let versionLabel = UI.label(versionText, size: 11, weight: .medium, color: .studioSecondary, digits: true)
         versionLabel.isSelectable = true
 
         let github = ActionButton("GitHub", symbol: "arrow.up.forward.square") {
             if let url = URL(string: Self.repository) { NSWorkspace.shared.open(url) }
         }
 
-        let credits = UI.label("Built with Luminare, Haze & SF Giant", size: 10.5, color: .secondaryLabelColor)
-        let copyright = UI.label("© 2026 Adon Omeri", size: 10.5, color: .tertiaryLabelColor)
+        let credits = UI.label("Built with Luminare, Haze & SF Giant", size: 10.5, color: .studioSecondary)
+        let copyright = UI.label("© 2026 Adon Omeri", size: 10.5, color: .studioTertiary)
 
         let stack = UI.stack(
             [icon, title, versionLabel, github, credits, copyright],

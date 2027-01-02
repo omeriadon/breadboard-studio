@@ -162,19 +162,29 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
 
     /// The clear area, less the tool rail and the playback pill that float inside it.
     private var fitArea: CGRect {
+        clearFrame.inset(
+            by: UIEdgeInsets(top: 8, left: model.canEdit && !model.isSimulating ? 68 : 12, bottom: 8, right: 12)
+        )
+    }
+
+    /// The part of the view no chrome covers.
+    private var clearFrame: CGRect {
         var area = bounds.inset(by: safeAreaInsets)
         if window != nil, !visibleFrame.isEmpty {
             let clear = convert(visibleFrame, from: nil).intersection(bounds)
             if !clear.isEmpty { area = clear }
         }
-        return area.inset(by: UIEdgeInsets(top: 8, left: model.canEdit && !model.isSimulating ? 68 : 12, bottom: 8, right: 12))
+        return area
     }
 
     private func fitIfFollowing() {
         guard followsContent, bounds.width > 0, bounds.height > 0 else { return }
-        let area = fitArea
-        let content = CircuitScene.contentBounds(of: shown)
+        var area = fitArea
+        // Schematic names and values sit beside their parts, outside the bounds.
+        let content = CircuitScene.contentBounds(of: shown)?
+            .insetBy(dx: mode == .schematic ? -36 : 0, dy: mode == .schematic ? -12 : 0)
         guard area.width > 0, area.height > 0 else { return }
+        if let content { area = CanvasFit.area(for: content.size, in: area, clearOf: clearFrame, limit: 2) }
         if let fitted, fitted.area == area, fitted.content == content { return }
         fitted = (area, content)
         if let content {
@@ -510,6 +520,36 @@ extension CircuitHit {
         case .breadboard, .hole: true
         default: false
         }
+    }
+}
+
+/// Frames a circuit clear of the zoom buttons in the bottom right corner.
+enum CanvasFit {
+    /// The part of `area` in which content of this size shows largest without touching the buttons.
+    /// `frame` is the clear part of the view, whose corner they sit in, and `limit` the largest zoom.
+    static func area(for content: CGSize, in area: CGRect, clearOf frame: CGRect, limit: CGFloat) -> CGRect {
+        let width = max(content.width, 1)
+        let height = max(content.height, 1)
+        let buttons = CGRect(
+            x: frame.maxX - StudioUI.touch - 12, y: frame.maxY - StudioUI.touch * 3 - 12,
+            width: StudioUI.touch + 12, height: StudioUI.touch * 3 + 12
+        )
+        var beside = area
+        beside.size.width = buttons.minX - area.minX
+        var above = area
+        above.size.height = buttons.minY - area.minY
+
+        var best: (area: CGRect, zoom: CGFloat)?
+        for candidate in [area, beside, above] where candidate.width > 0 && candidate.height > 0 {
+            let zoom = min(limit, candidate.width / width, candidate.height / height)
+            let drawn = CGRect(
+                x: candidate.midX - width * zoom / 2, y: candidate.midY - height * zoom / 2,
+                width: width * zoom, height: height * zoom
+            )
+            guard !drawn.insetBy(dx: 0.5, dy: 0.5).intersects(buttons) else { continue }
+            if zoom > (best?.zoom ?? 0) { best = (candidate, zoom) }
+        }
+        return best?.area ?? area
     }
 }
 

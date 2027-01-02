@@ -13,7 +13,7 @@ final class GuidedTourController: NSWindowController {
     private let viewModel: StudioViewModel
     private var index = 0
     private let hero = NSImageView()
-    private let stepLabel = UI.label("", size: 11, weight: .semibold, color: .secondaryLabelColor, digits: true)
+    private let stepLabel = UI.label("", size: 11, weight: .semibold, color: .studioSecondary, digits: true)
     private let titleLabel = UI.wrapping("", size: 15, color: .labelColor)
     private let bodyLabel = UI.wrapping("", size: 12)
     private var back: ActionButton!
@@ -21,6 +21,7 @@ final class GuidedTourController: NSWindowController {
     private var skip: ActionButton!
 
     private var column: NSStackView!
+    private weak var studio: NSWindow?
 
     private static let width: CGFloat = 440
     private static let margin: CGFloat = 20
@@ -93,10 +94,17 @@ final class GuidedTourController: NSWindowController {
         guard let window else { return }
         end()
         index = 0
+        studio = parent
         show()
-        window.setFrameOrigin(NSPoint(x: (parent.frame.midX - Self.width / 2).rounded(),
-                                      y: parent.frame.minY + 70))
         parent.addChildWindow(window, ordered: .above)
+    }
+
+    /// Near the bottom of the studio, but above the instruments while they run along it.
+    private func place() {
+        guard let window, let studio else { return }
+        let covered = viewModel.showOscilloscopeDrawer ? StudioWindowController.instrumentsHeight : 0
+        window.setFrameOrigin(NSPoint(x: (studio.frame.midX - Self.width / 2).rounded(),
+                                      y: studio.frame.minY + 70 + covered))
     }
 
     private func end() {
@@ -179,5 +187,6 @@ final class GuidedTourController: NSWindowController {
         skip.isHidden = index == steps.count - 1
         fitHeight()
         step.reveal?(viewModel)
+        place()
     }
 }
