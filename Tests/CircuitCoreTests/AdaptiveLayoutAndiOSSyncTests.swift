@@ -61,8 +61,11 @@ struct AdaptiveLayoutAndiOSSyncTests {
         #expect(CircuitScene.contentBounds(of: document) == nil)
         document.components = [resistor]
         let bounds = try #require(CircuitScene.contentBounds(of: document))
-        #expect(CircuitScene.selection(in: bounds, of: document).componentIDs == [resistor.id])
-        #expect(CircuitScene.selection(in: bounds.offsetBy(dx: 2000, dy: 0), of: document).isEmpty)
+        #expect(CircuitScene.selection(in: SelectionRegion(shape: .rectangle(bounds), enclosing: false), of: document).componentIDs == [resistor.id])
+        #expect(CircuitScene.selection(
+            in: SelectionRegion(shape: .rectangle(bounds.offsetBy(dx: 2000, dy: 0)), enclosing: false),
+            of: document
+        ).isEmpty)
     }
 
     @Test("Tapping switches and pushbuttons flips them; a resistor has nothing to toggle")

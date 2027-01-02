@@ -264,6 +264,9 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             action("Schematic View", "point.3.connected.trianglepath.dotted", "⌃⌘2", keywords: "diagram symbols") {
                 viewModel.setViewMode(.schematic)
             },
+            action("Lay Out on Breadboard", "wand.and.stars", keywords: "auto layout freeform organise place wire jumpers") {
+                viewModel.layOutOnBreadboard()
+            },
             action("Arrange Schematic", "rectangle.3.group", keywords: "schematic layout tidy reset positions") {
                 viewModel.arrangeSchematic()
             },
@@ -272,6 +275,18 @@ final class CommandPalettePanelView: FlippedView, NSTextFieldDelegate, NSTableVi
             },
             action("Side-by-Side Split View", "rectangle.split.2x1", "⌥⌘S", keywords: "two panes cross probe") {
                 viewModel.toggleSplitView()
+            },
+            action("Selection: Crossing", BoxSelectionRule.touching.systemImage, keywords: "select mode box rectangle touch") {
+                viewModel.setSetting(\.boxSelection, .touching)
+            },
+            action("Selection: Window", BoxSelectionRule.enclosed.systemImage, keywords: "select mode box rectangle inside") {
+                viewModel.setSetting(\.boxSelection, .enclosed)
+            },
+            action("Selection: By Direction", BoxSelectionRule.byDirection.systemImage, keywords: "select mode box rectangle") {
+                viewModel.setSetting(\.boxSelection, .byDirection)
+            },
+            action("Selection: Lasso", BoxSelectionRule.lasso.systemImage, keywords: "select mode freehand loop") {
+                viewModel.setSetting(\.boxSelection, .lasso)
             },
             action("Add Label", "textformat", "T", keywords: "text annotation note") { viewModel.addLabel() },
             action("Add Net Label", "tag", "L", keywords: "net name power port ground flag") { viewModel.addNetLabel() },

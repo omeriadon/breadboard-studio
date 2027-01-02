@@ -177,7 +177,7 @@ struct AdaptiveWorkspaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
                 if model.canEdit, !model.isSimulating, !model.primaryView.isBoard {
-                    ToolRail(model: model)
+                    ToolRail(model: model, handle: handle)
                 }
             }
             .overlay(alignment: .top) {
@@ -418,8 +418,39 @@ private struct Nudge: Identifiable {
     }()
 }
 
+/// How a drag across empty canvas selects, and whether a finger does it too.
+private struct SelectionModeMenu: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var settings: StudioSettings
+
+    var body: some View {
+        Menu {
+            Picker("Selection Mode", selection: $settings.boxSelection) {
+                ForEach(BoxSelectionRule.allCases, id: \.self) { rule in
+                    Label(rule.title, systemImage: rule.systemImage)
+                        .tag(rule)
+                }
+            }
+            Toggle(isOn: $model.dragSelects) {
+                Label("Select by Dragging a Finger", systemImage: "hand.draw")
+            }
+        } label: {
+            Image(systemName: settings.boxSelection.systemImage)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(model.dragSelects ? Color.studioAccent : .primary)
+                .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
+                .contentShape(.rect)
+        }
+        .hoverEffect(.highlight)
+        .accessibilityLabel("Selection mode")
+        .accessibilityValue(settings.boxSelection.title)
+        .accessibilityIdentifier("selection-mode")
+    }
+}
+
 private struct ToolRail: View {
     @ObservedObject var model: EditorModel
+    let handle: CanvasHandle
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -437,6 +468,11 @@ private struct ToolRail: View {
                 PanelButton(title: tool.displayName, symbol: tool.systemImage, isOn: model.tool == tool) {
                     model.tool = tool
                 }
+            }
+            SelectionModeMenu(model: model, settings: model.settings)
+            PanelButton(title: "Lay Out on Breadboard", symbol: "wand.and.stars") {
+                model.layOutOnBreadboard()
+                handle.zoomToFit()
             }
             if !model.selection.isEmpty {
                 Divider()

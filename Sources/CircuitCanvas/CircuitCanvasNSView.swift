@@ -285,7 +285,8 @@ public final class CircuitCanvasNSView: NSView {
         case draggingMidpoint(wireID: UUID, insertIndex: Int, startGrid: GridPoint, insertedIndex: Int?)
         case draggingOrthogonalSegment(OrthogonalSegmentDragState)
         case draggingEndpoint(EndpointDragState)
-        case marquee(startWorld: CGPoint, currentWorld: CGPoint, additive: Bool, baseSelection: CanvasSelection)
+        /// `points` is the drag so far: its two ends for a box, every step for a lasso.
+        case marquee(points: [CGPoint], rule: BoxSelectionRule, additive: Bool, baseSelection: CanvasSelection)
         case momentaryPress(componentID: UUID, startView: CGPoint, startWorld: CGPoint)
         case draggingComponentLabel(componentID: UUID, startWorld: CGPoint, originalOffset: GridPoint?)
         case probing(ProbeDragState)
@@ -803,16 +804,10 @@ public final class CircuitCanvasNSView: NSView {
 
         // Compute live marquee highlight selection (without mutating persisted selection mid-drag)
         let effectiveSelection: CanvasSelection
-        if case .marquee(let startW, let currW, let additive, let baseSel) = dragMode {
-            let rect = CGRect(
-                x: min(startW.x, currW.x),
-                y: min(startW.y, currW.y),
-                width: abs(currW.x - startW.x),
-                height: abs(currW.y - startW.y)
-            )
-            if rect.width > 2 || rect.height > 2 {
-                effectiveSelection = computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel,
-                                                           leftward: currW.x < startW.x)
+        if case .marquee(let points, let rule, let additive, let baseSel) = dragMode {
+            let region = SelectionRegion(rule: rule, points: points)
+            if region.bounds.width > 2 || region.bounds.height > 2 {
+                effectiveSelection = computeMarqueeSelection(in: region, additive: additive, baseSelection: baseSel)
             } else {
                 effectiveSelection = baseSel
             }
@@ -1163,22 +1158,11 @@ public final class CircuitCanvasNSView: NSView {
         // 6. Drag-and-drop / interactive placement ghost preview
         drawDragPreview(in: ctx, theme: theme, renderStyle: renderStyle)
 
-        // 7. Marquee box selection
-        if case .marquee(let startW, let currW, _, _) = dragMode {
-            let rect = CGRect(
-                x: min(startW.x, currW.x),
-                y: min(startW.y, currW.y),
-                width: abs(currW.x - startW.x),
-                height: abs(currW.y - startW.y)
+        // 7. Box or lasso selection
+        if case .marquee(let points, let rule, _, _) = dragMode {
+            ComponentRenderer.drawSelectionRegion(
+                SelectionRegion(rule: rule, points: points), zoom: zoom, theme: theme, in: ctx
             )
-            let path = CGPath(roundedRect: rect, cornerWidth: 3, cornerHeight: 3, transform: nil)
-            ctx.addPath(path)
-            ctx.setFillColor(theme.selectionFill)
-            ctx.fillPath()
-            ctx.addPath(path)
-            ctx.setStrokeColor(theme.selectionRing)
-            ctx.setLineWidth(1 / zoom)
-            ctx.strokePath()
         }
     }
 
@@ -3063,17 +3047,17 @@ public final class CircuitCanvasNSView: NSView {
         return looseWires.reversed().first { paths[$0.id].map { $0.distance(to: worldPoint) <= tol } ?? false }
     }
 
-    private func computeMarqueeSelection(for rect: CGRect, additive: Bool, baseSelection: CanvasSelection,
-                                         leftward: Bool) -> CanvasSelection {
-        let enclose = displayOptions.boxSelection.needsEnclosure(leftward: leftward)
-        func picks(_ item: CGRect) -> Bool { enclose ? rect.contains(item) : rect.intersects(item) }
+    private func computeMarqueeSelection(in region: SelectionRegion, additive: Bool,
+                                         baseSelection: CanvasSelection) -> CanvasSelection {
         var result = additive ? baseSelection : CanvasSelection()
         for comp in document.components {
             guard let desc = document.descriptor(for: comp.typeID) else { continue }
-            if picks(ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)) {
+            if region.picks(ComponentRenderer.componentWorldBounds(component: comp, descriptor: desc)) {
                 result.componentIDs.insert(comp.id)
             }
         }
+        // A board is big and always underneath, so every mode needs the whole of it.
+        let whole = SelectionRegion(shape: region.shape, enclosing: true)
         for bb in document.breadboards {
             let origin = bb.position.toCanvasPoint()
             let bbRect = CGRect(
@@ -3082,77 +3066,28 @@ public final class CircuitCanvasNSView: NSView {
                 width: CGFloat(bb.spec.gridSize.width) * ComponentRenderer.pitch,
                 height: CGFloat(bb.spec.gridSize.height) * ComponentRenderer.pitch
             )
-            // Require full containment so marquee selection doesn't accidentally grab breadboards.
-            if rect.contains(bbRect) {
+            if whole.picks(bbRect) {
                 result.breadboardIDs.insert(bb.id)
             }
         }
         let paths = drawnWirePaths()
-        for wire in looseWires where paths[wire.id].map({ wirePath in
-            enclose ? wirePath.runs.allSatisfy { $0.points.allSatisfy(rect.contains) }
-                : self.path(wirePath, intersects: rect)
-        }) ?? false {
+        for wire in looseWires where paths[wire.id].map({ region.picks(runs: $0.runs.map(\.points)) }) ?? false {
             result.wireIDs.insert(wire.id)
         }
-        for bus in document.wireBuses where bus.collapsed && busIntersects(bus, rect)
-            && (!enclose || bus.wireIDs.allSatisfy { id in
-                paths[id]?.runs.allSatisfy { $0.points.allSatisfy(rect.contains) } ?? true
+        for bus in document.wireBuses where bus.collapsed && busIntersects(bus, region.bounds)
+            && (!region.enclosing || bus.wireIDs.allSatisfy { id in
+                paths[id].map { region.picks(runs: $0.runs.map(\.points)) } ?? true
             }) {
             result.wireIDs.formUnion(bus.wireIDs)
         }
         let equations = equationContext()
-        for label in document.labels where picks(labelWorldRect(label, equations: equations)) {
+        for label in document.labels where region.picks(labelWorldRect(label, equations: equations)) {
             result.labelIDs.insert(label.id)
         }
-        for label in document.netLabels where picks(ComponentRenderer.netLabelWorldRect(label)) {
+        for label in document.netLabels where region.picks(ComponentRenderer.netLabelWorldRect(label)) {
             result.netLabelIDs.insert(label.id)
         }
         return result
-    }
-
-    private func path(_ path: WirePath, intersects rect: CGRect) -> Bool {
-        path.runs.contains { run in
-            zip(run.points, run.points.dropFirst()).contains { segmentIntersectsRect($0, $1, rect) }
-        }
-    }
-
-    private func segmentIntersectsRect(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
-        if rect.contains(a) || rect.contains(b) {
-            return true
-        }
-        let minX = min(a.x, b.x)
-        let maxX = max(a.x, b.x)
-        let minY = min(a.y, b.y)
-        let maxY = max(a.y, b.y)
-        if maxX < rect.minX || minX > rect.maxX || maxY < rect.minY || minY > rect.maxY {
-            return false
-        }
-        // Liang-Barsky clipping
-        let dx = b.x - a.x
-        let dy = b.y - a.y
-        var t0: CGFloat = 0
-        var t1: CGFloat = 1
-        let checks: [(CGFloat, CGFloat)] = [
-            (-dx, a.x - rect.minX),
-            (dx, rect.maxX - a.x),
-            (-dy, a.y - rect.minY),
-            (dy, rect.maxY - a.y)
-        ]
-        for (p, q) in checks {
-            if abs(p) < 1e-6 {
-                if q < 0 { return false }
-            } else {
-                let r = q / p
-                if p < 0 {
-                    if r > t1 { return false }
-                    if r > t0 { t0 = r }
-                } else {
-                    if r < t0 { return false }
-                    if r < t1 { t1 = r }
-                }
-            }
-        }
-        return t0 <= t1
     }
 
     func distanceFromPoint(_ p: CGPoint, toSegment a: CGPoint, _ b: CGPoint) -> CGFloat {
@@ -3848,7 +3783,9 @@ public final class CircuitCanvasNSView: NSView {
         if !shift {
             setSelection(CanvasSelection())
         }
-        dragMode = .marquee(startWorld: wp, currentWorld: wp, additive: shift, baseSelection: baseSel)
+        // ⌥-drag draws a lasso whatever the selection mode.
+        dragMode = .marquee(points: [wp], rule: option ? .lasso : displayOptions.boxSelection,
+                            additive: shift, baseSelection: baseSel)
     }
 
     private func cycleGPIO(_ hit: (component: ComponentInstance, pin: PinDefinition)) {
@@ -4096,8 +4033,13 @@ public final class CircuitCanvasNSView: NSView {
         case .moving(let state):
             applyMoveDrag(toView: vp, toWorld: wp, state: state)
 
-        case .marquee(let startW, _, let additive, let baseSel):
-            dragMode = .marquee(startWorld: startW, currentWorld: wp, additive: additive, baseSelection: baseSel)
+        case .marquee(var points, let rule, let additive, let baseSel):
+            if rule == .lasso || points.count < 2 {
+                points.append(wp)
+            } else {
+                points[points.count - 1] = wp
+            }
+            dragMode = .marquee(points: points, rule: rule, additive: additive, baseSelection: baseSel)
             needsDisplay = true
 
         case .probing(var state):
@@ -4260,16 +4202,10 @@ public final class CircuitCanvasNSView: NSView {
                 }
             }
 
-        case .marquee(let startW, let endW, let additive, let baseSel):
-            let rect = CGRect(
-                x: min(startW.x, endW.x),
-                y: min(startW.y, endW.y),
-                width: abs(endW.x - startW.x),
-                height: abs(endW.y - startW.y)
-            )
-            if rect.width > 4 || rect.height > 4 {
-                setSelection(computeMarqueeSelection(for: rect, additive: additive, baseSelection: baseSel,
-                                                      leftward: endW.x < startW.x))
+        case .marquee(let points, let rule, let additive, let baseSel):
+            let region = SelectionRegion(rule: rule, points: points)
+            if region.bounds.width > 4 || region.bounds.height > 4 {
+                setSelection(computeMarqueeSelection(in: region, additive: additive, baseSelection: baseSel))
             }
 
         case .momentaryPress(let compID, _, _):

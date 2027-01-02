@@ -47,6 +47,28 @@ extension StudioViewModel {
         if let message = message ?? edit.message { showToast(message) }
     }
 
+    /// Builds the circuit on a breadboard, organised, as one undo step.
+    public func layOutOnBreadboard() {
+        do {
+            let result = try BreadboardAutoLayout.layOut(document)
+            guard result.document != document else {
+                showToast("The circuit is already laid out")
+                return
+            }
+            applyDocumentChange(result.document)
+            selection.clear()
+            if viewMode != .breadboard { setViewMode(.breadboard) }
+            scheduleZoomToFit()
+            if result.partsBesideBoard.isEmpty {
+                showToast("Laid out on a breadboard")
+            } else {
+                showToast("Laid out. Beside the board: \(result.partsBesideBoard.joined(separator: ", "))")
+            }
+        } catch {
+            showToast(error.localizedDescription)
+        }
+    }
+
     /// Lays the whole schematic out afresh, forgetting moved parts.
     public func arrangeSchematic() {
         schematicGesture = nil

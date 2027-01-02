@@ -109,6 +109,8 @@ final class EditorModel: ObservableObject {
     private(set) var snapshot: SimulationSnapshot = .empty
     private(set) var recorder = ProbeRecorder()
     private(set) var previousTool: CanvasTool = .select
+    /// Dragging a finger across empty canvas selects instead of moving the view.
+    @Published var dragSelects = false
     private(set) var animationPhase: Double = 0
     /// Fires whenever the canvases need drawing again.
     let redraw = PassthroughSubject<Void, Never>()
@@ -316,6 +318,32 @@ final class EditorModel: ObservableObject {
     }
 
     /// Removes tracks and vias, so the caller asks first when there are any.
+    /// Builds the circuit on a breadboard, organised, as one undo step.
+    func layOutOnBreadboard() {
+        do {
+            let result = try BreadboardAutoLayout.layOut(drawnDocument(in: .breadboard))
+            haptic(.place)
+            edit(in: .breadboard) { $0 = result.document }
+            selection.clear()
+            show(.breadboard)
+            if !result.partsBesideBoard.isEmpty {
+                showNotice("Beside the board: \(result.partsBesideBoard.joined(separator: ", "))")
+            }
+        } catch {
+            showNotice(error.localizedDescription)
+        }
+    }
+
+    /// A short message over the canvas that clears itself.
+    private func showNotice(_ message: String) {
+        notice = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if self?.notice == message { self?.notice = nil }
+        }
+    }
+
     func arrangeBoardParts() {
         var updated = document
         guard PCBSyncEngine.arrangeParts(document: &updated) else {
@@ -750,12 +778,7 @@ final class EditorModel: ObservableObject {
               let component = document.component(id: first),
               document.descriptor(for: component.typeID)?.pins.count == 2 else { return }
         let message = "\(component.label) is shorted: the wire joins both of its pins."
-        notice = message
-        UIAccessibility.post(notification: .announcement, argument: message)
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            if self?.notice == message { self?.notice = nil }
-        }
+        showNotice(message)
     }
 
     func rotateSelection() {

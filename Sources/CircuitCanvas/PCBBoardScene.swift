@@ -68,6 +68,32 @@ public struct PCBBoardScene {
     }
 
     /// The footprint under a layout position, for picking a part.
+    /// Parts, tracks and vias that a box or lasso picks up, with the region in canvas points.
+    public func items(in region: SelectionRegion) -> (components: Set<UUID>, traces: Set<UUID>, vias: Set<UUID>) {
+        var components: Set<UUID> = []
+        for placement in document.pcbFootprints {
+            let corners = placement.courtyard().map(Self.canvasPoint)
+            guard let first = corners.first else { continue }
+            let rect = corners.reduce(CGRect(origin: first, size: .zero)) {
+                $0.union(CGRect(origin: $1, size: .zero))
+            }
+            if region.picks(rect) { components.insert(placement.componentID) }
+        }
+        var traces: Set<UUID> = []
+        for trace in document.pcbTraces where region.picks(runs: [trace.pointsMM.map(Self.canvasPoint)]) {
+            traces.insert(trace.id)
+        }
+        var vias: Set<UUID> = []
+        for via in document.pcbVias {
+            let centre = Self.canvasPoint(PCBPointMM(via.position))
+            let radius = CGFloat(via.outerDiameterMM / 2) * PCBRenderer.pointsPerMillimetre
+            if region.picks(CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2)) {
+                vias.insert(via.id)
+            }
+        }
+        return (components, traces, vias)
+    }
+
     public func componentID(at point: PCBPointMM, reachMM: Double) -> UUID? {
         if let pad = copper.pads.last(where: {
             abs($0.center.x - point.x) <= $0.halfWidthMM + reachMM
