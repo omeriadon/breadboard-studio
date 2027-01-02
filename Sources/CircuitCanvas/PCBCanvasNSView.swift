@@ -108,7 +108,7 @@ public final class PCBCanvasNSView: NSView {
         case pan(start: CGPoint, origin: CGPoint)
         case footprints(start: PCBPointMM, origins: [UUID: PCBPointMM], began: Bool)
         /// A box or lasso, in unpanned, unzoomed canvas points.
-        case select(points: [CGPoint], rule: BoxSelectionRule, additive: Bool,
+        case select(points: [CGPoint], rule: BoxSelectionRule,
                     components: Set<UUID>, traces: Set<UUID>, vias: Set<UUID>)
     }
     private var drag = Drag.none
@@ -261,7 +261,7 @@ public final class PCBCanvasNSView: NSView {
 
         ComponentRenderer.withViewZoom(zoom) {
             scene.draw(in: ctx)
-            if case .select(let points, let rule, _, _, _, _) = drag, points.count > 1 {
+            if case .select(let points, let rule, _, _, _) = drag, points.count > 1 {
                 ComponentRenderer.drawSelectionRegion(
                     SelectionRegion(rule: rule, points: points), zoom: zoom, theme: canvasTheme, in: ctx
                 )
@@ -473,7 +473,6 @@ public final class PCBCanvasNSView: NSView {
             drag = .select(
                 points: [canvasPoint(at: view)],
                 rule: event.modifierFlags.contains(.option) ? .lasso : theme.boxSelection,
-                additive: shift,
                 components: shift ? selectedComponentIDs : [],
                 traces: shift ? selectedTraceIDs : [],
                 vias: shift ? selectedViaIDs : []
@@ -510,13 +509,13 @@ public final class PCBCanvasNSView: NSView {
         switch drag {
         case .none:
             break
-        case .select(var points, let rule, let additive, let components, let traces, let vias):
+        case .select(var points, let rule, let components, let traces, let vias):
             if rule == .lasso || points.count < 2 {
                 points.append(canvasPoint(at: view))
             } else {
                 points[points.count - 1] = canvasPoint(at: view)
             }
-            drag = .select(points: points, rule: rule, additive: additive,
+            drag = .select(points: points, rule: rule,
                            components: components, traces: traces, vias: vias)
             let picked = scene.items(in: SelectionRegion(rule: rule, points: points))
             select(components: components.union(picked.components),
@@ -645,6 +644,7 @@ public final class PCBCanvasNSView: NSView {
     }
 
     public override func magnify(with event: NSEvent) {
+        guard !isCovered(atWindowPoint: event.locationInWindow) else { return }
         zoomBy(factor: max(0.5, min(2, 1 + event.magnification * theme.zoomSensitivity)), anchor: eventPoint(event))
     }
 
