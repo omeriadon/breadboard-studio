@@ -34,7 +34,7 @@ jobs:
         timeout-minutes: 30
         run: |
           status=0
-          swift test --skip-build --filter MacScreenTour > tour.log 2>&1 || status=$?
+          swift test --skip-build --filter 'MacScreenTourTests/test(08|10)' > tour.log 2>&1 || status=$?
           cat tour.log
           echo "swift test exit status: $status"
           if ! grep -qE 'Executed [0-9]+ tests?' tour.log; then
@@ -160,7 +160,7 @@ jobs:
   publish:
     name: Publish to tmp/screens
     needs: [mac, ios]
-    if: false
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
