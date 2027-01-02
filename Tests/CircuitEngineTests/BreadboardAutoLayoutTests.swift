@@ -150,7 +150,7 @@ struct BreadboardAutoLayoutTests {
         let placedChip = try #require(result.document.component(id: chip.id))
         let descriptor = try #require(result.document.descriptor(for: placedChip.typeID))
         for pin in descriptor.pins {
-            #expect(board.hole(atWorldPoint: placedChip.worldPosition(for: pin)) != nil, pin.id)
+            #expect(board.hole(atWorldPoint: placedChip.worldPosition(for: pin)) != nil, Comment(rawValue: pin.id))
         }
         #expect(BreadboardAutoLayout.connections(of: result.document) == BreadboardAutoLayout.connections(of: original))
     }
