@@ -56,6 +56,8 @@ final class PhoneEditingUITests: QAAppTestCase {
     func testWiresTwoHolesOfABreadboard() {
         openTemplate()
         requireOnScreen("Wire", timeout: 60)
+        // Beside an open sidebar the board is not in the middle of the screen.
+        if isPad, requireOnScreen("Library").isSelected { tap("Library") }
         tap("Zoom to Fit")
         tap("Wire")
         shoot("board-fitted")
