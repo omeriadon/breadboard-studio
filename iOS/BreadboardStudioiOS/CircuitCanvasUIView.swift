@@ -264,12 +264,20 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
     /// What is exactly under the touch wins; otherwise the nearest thing within a finger's reach,
     /// which is preferred over the breadboard behind it.
     private func hit(_ viewPoint: CGPoint) -> CircuitHit? {
-        let document = shown
+        let shownNow = shown
         let point = world(viewPoint)
-        func test(_ reach: CGFloat) -> CircuitHit? {
+        /// Without the wires and text that would hide the hole next to them.
+        var endpointsOnly: CircuitDocument {
+            var bare = shownNow
+            bare.wires = []
+            bare.labels = []
+            bare.netLabels = []
+            return bare
+        }
+        func test(_ reach: CGFloat, _ document: CircuitDocument? = nil) -> CircuitHit? {
             // The appearance in use, so a tap follows corners and crossing hops as they are drawn.
             CircuitScene.hitTest(
-                point, in: document, tolerance: reach / zoom,
+                point, in: document ?? shownNow, tolerance: reach / zoom,
                 appearance: model.settings.wireAppearance,
                 wireWidth: model.displayOptions.wireThickness
             )
@@ -280,7 +288,7 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         // probing, a pin or hole within reach wins over the body.
         let needsEndpoint = (model.canEdit && model.tool == .wire)
             || (model.showsMeter && model.multimeter.placementMode != .none)
-        if needsEndpoint, let near = test(reach), near.endpoint != nil { return near }
+        if needsEndpoint, let near = test(reach, endpointsOnly), near.endpoint != nil { return near }
         let exact = test(5)
         if let exact, !exact.isBoard { return exact }
         let near = test(reach)
@@ -288,10 +296,19 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         return exact ?? near
     }
 
+    private var isTooSmallForFinger: Bool {
+        !usingPencil && CGFloat(CircuitMetrics.gridPitch) * zoom < WorkspaceEditingPolicy.fingerPitch
+    }
+
+    private func isNearCircuit(_ viewPoint: CGPoint) -> Bool {
+        let reach = -22 / zoom
+        return CircuitScene.contentBounds(of: shown)?.insetBy(dx: reach, dy: reach).contains(world(viewPoint)) ?? false
+    }
+
     /// Whether another pin or hole is too close on screen for a finger to tell it from this one.
     private func isCrowded(_ endpoint: PinEndpoint, at viewPoint: CGPoint) -> Bool {
         let pitch = CGFloat(CircuitMetrics.gridPitch)
-        guard !usingPencil, pitch * zoom < WorkspaceEditingPolicy.fingerPitch else { return false }
+        guard isTooSmallForFinger else { return false }
         let document = shown
         let centre = document.worldPosition(for: endpoint)?.toCanvasPoint() ?? world(viewPoint)
         return [(1, 0), (-1, 0), (0, 1), (0, -1)].contains { dx, dy in
@@ -380,6 +397,8 @@ final class CircuitCanvasUIView: UIView, UIGestureRecognizerDelegate, @MainActor
         }
         if model.canEdit, model.tool == .wire {
             guard let endpoint = target?.endpoint else {
+                // A near miss on something too small to pick from gets closer as well.
+                if isTooSmallForFinger, isNearCircuit(location) { return zoomInToPick(at: location) }
                 model.isWiring = false
                 return
             }

@@ -52,6 +52,37 @@ final class PhoneEditingUITests: QAAppTestCase {
         shoot("wire-tool")
     }
 
+    /// A whole breadboard on a phone has holes too small to pick, so the first tap moves in.
+    func testWiresTwoHolesOfABreadboard() {
+        openTemplate()
+        requireOnScreen("Wire", timeout: 60)
+        tap("Zoom to Fit")
+        tap("Wire")
+        shoot("board-fitted")
+        let pending = app.staticTexts["Tap where the wire ends"]
+        point(0, 60).tap()
+        if !pending.waitForExistence(timeout: 2) {
+            shoot("board-zoomed")
+            point(0, 60).tap()
+        }
+        XCTAssertTrue(pending.waitForExistence(timeout: 5), "no hole was picked")
+        shoot("board-wire-started")
+        // A drag looks around without dropping the wire.
+        point(0, 60).press(forDuration: 0.05, thenDragTo: point(-60, 60))
+        XCTAssertTrue(pending.exists, "moving the view dropped the wire")
+        point(60, 100).tap()
+        XCTAssertTrue(pending.waitForNonExistence(timeout: 5), "the wire never ended")
+        XCTAssertTrue(requireOnScreen("Undo").isEnabled, "no wire was added")
+        shoot("board-wired")
+        // One more by dragging, past the magnifier.
+        point(-60, 100).press(forDuration: 0.1, thenDragTo: point(40, 180))
+        shoot("board-wired-by-dragging")
+        tap("Undo")
+        XCTAssertTrue(requireOnScreen("Undo").isEnabled, "the drag added no wire")
+        tap("Undo")
+        XCTAssertFalse(requireOnScreen("Undo").isEnabled, "more than two wires were added")
+    }
+
     func testEditingControlsFitOnTheSide() {
         openNewCircuit()
         XCUIDevice.shared.orientation = .landscapeLeft

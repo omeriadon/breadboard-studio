@@ -188,14 +188,15 @@ jobs:
   ios-ui-tests:
     name: UI tests (${{ matrix.device }} ${{ matrix.shard }})
     needs: [plan, ios-build]
-    runs-on: xcode-27
+    # Xcode 27 cannot fetch a simulator as old as iOS 17; Xcode 16.4 can, and runs what 27 built.
+    runs-on: ${{ inputs.ios_version != '' && 'macos-15' || 'xcode-27' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      DEVELOPER_DIR: ${{ inputs.ios_version != '' && '/Applications/Xcode_16.4.app' || '/Applications/Xcode_27.3.app' }}/Contents/Developer
       DEVICE_FAMILY: ${{ matrix.device }}
     steps:
       - name: Install the chosen iOS version
@@ -214,7 +215,7 @@ jobs:
             echo "iOS $IOS_VERSION could not be installed"
             exit 1
           fi
-          if [ "$DEVICE_FAMILY" = "iPad" ]; then type=iPad-Pro-11-inch-M4-8GB; else type=iPhone-15; fi
+          if [ "$DEVICE_FAMILY" = "iPad" ]; then type=iPad-Air-11-inch-M2; else type=iPhone-15; fi
           udid=$(xcrun simctl create "$DEVICE_FAMILY $IOS_VERSION" "com.apple.CoreSimulator.SimDeviceType.$type" "$runtime")
           echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
 
@@ -271,7 +272,7 @@ jobs:
             "${selection[@]}"
 
       - name: Keep the test results
-        if: failure()
+        if: ${{ failure() || inputs.ios_version != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: ui-test-results-${{ matrix.device }}-${{ matrix.shard }}

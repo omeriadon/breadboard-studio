@@ -76,7 +76,8 @@ extension View {
     @ViewBuilder
     func glassSurface(_ shape: some InsettableShape) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
+            // Tinted, because a pale breadboard under clear glass hides white symbols in dark mode.
+            self.glassEffect(.regular.tint(Color(uiColor: .systemBackground).opacity(0.6)), in: shape)
         } else {
             self
                 .background(.ultraThinMaterial, in: shape)

@@ -92,9 +92,11 @@ struct AdaptiveWorkspaceView: View {
                     }
                 }
                 .padding(.horizontal, inset)
-                .padding(.bottom, inset)
+                .padding(.bottom, bottomGap(arrangement, proxy))
                 // A sheet at its smaller heights must not cover the controls.
                 .padding(.bottom, arrangement == .narrow && chrome.showsPanel ? sheetClearance(proxy) : 0)
+                // A phone has no height to spare, so its bars sit just above the home indicator.
+                .ignoresSafeArea(.container, edges: arrangement == .wide ? [] : .bottom)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: chrome.showsLibrary)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: chrome.showsInspector)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: chrome.showsPanel)
@@ -455,10 +457,14 @@ struct AdaptiveWorkspaceView: View {
         )
     }
 
+    private func bottomGap(_ arrangement: WorkspaceArrangement, _ proxy: GeometryProxy) -> CGFloat {
+        arrangement != .wide && proxy.safeAreaInsets.bottom > 0 ? 14 : inset
+    }
+
     private func sheetClearance(_ proxy: GeometryProxy) -> CGFloat {
         guard detent != .large else { return 0 }
         // The sheet floats a little above the screen's edge.
-        return max(0, sheetHeight + inset - proxy.safeAreaInsets.bottom)
+        return max(0, sheetHeight + 2 * inset - bottomGap(.narrow, proxy))
     }
 
     // MARK: - State

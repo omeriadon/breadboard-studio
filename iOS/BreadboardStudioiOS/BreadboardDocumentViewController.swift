@@ -121,13 +121,26 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         }
     }
 
+    /// Before iOS 18 `UIDocumentViewController` offers a plain file picker, which can neither make a
+    /// new circuit nor show the templates. The app's own browser takes its place.
+    override func present(_ controller: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
+        if #unavailable(iOS 18.0), controller !== browser,
+           controller is UIDocumentPickerViewController || controller is UIDocumentBrowserViewController {
+            hasPresentedLegacyBrowser = true
+            returnToBrowser(animated: document != nil)
+            completion?()
+            return
+        }
+        super.present(controller, animated: animated, completion: completion)
+    }
+
     /// Before iOS 18 there is no launch screen, so the file browser covers the window instead.
     private func presentBrowser(animated: Bool) {
         browser.modalPresentationStyle = .fullScreen
         present(browser, animated: animated)
     }
 
-    private func returnToBrowser() {
+    private func returnToBrowser(animated: Bool = true) {
         let closing = document
         let scope = scopedURL
         scopedURL = nil
@@ -138,9 +151,9 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
             scope?.stopAccessingSecurityScopedResource()
         }
         if presentedViewController != nil {
-            dismiss(animated: false) { [weak self] in self?.presentBrowser(animated: true) }
+            dismiss(animated: false) { [weak self] in self?.presentBrowser(animated: animated) }
         } else {
-            presentBrowser(animated: true)
+            presentBrowser(animated: animated)
         }
     }
 
