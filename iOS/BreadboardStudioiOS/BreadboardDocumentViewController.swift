@@ -131,8 +131,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
         let options = UIDocumentViewController.LaunchOptions()
 
-        // Clear the plain default title/subtitle so our custom-crafted hero lockup
-        // (app icon + gradient display title + SF Mono STUDIO badge + tagline) owns the hero space.
+        // `LaunchHeroView` shows the icon and name instead.
         options.title = ""
         if #available(iOS 27.0, *) {
             options.subtitle = nil
@@ -149,10 +148,10 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         options.secondaryAction = templatesAction
 
         var backgroundConfig = UIBackgroundConfiguration.clear()
-        backgroundConfig.customView = LaunchBlueprintBackgroundView()
+        backgroundConfig.customView = LaunchBackgroundView()
         options.background = backgroundConfig
 
-        let hero = LaunchHeroLockupView()
+        let hero = LaunchHeroView()
         hero.onJoin = { [weak self] in self?.presentJoinNetwork(from: nil) }
         options.foregroundAccessoryView = hero
 
@@ -357,6 +356,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
         var leading: [UIBarButtonItem] = []
         var trailing: [UIBarButtonItem] = []
+        var pinned: [UIBarButtonItem] = []
         // UIKit lays out right bar button items right to left.
         if chrome.arrangement == .wide {
             leading = [item("Library", "sidebar.left", isOn: chrome.showsLibrary) { [weak chrome] in
@@ -369,20 +369,23 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
                 .fixedSpace(12), settings, sync
             ]
         } else {
-            trailing = [
-                settings, sync,
+            // Pinned items never move into the overflow menu; a long circuit name shortens instead.
+            pinned = [
                 item("Panels", "list.bullet.rectangle", isOn: chrome.showsPanel) { [weak chrome] in
                     chrome?.showsPanel.toggle()
-                }
+                },
+                sync, settings
             ]
         }
         if chrome.canEdit {
             let undo = item("Undo", "arrow.uturn.backward", isEnabled: model.canUndo) { [weak model] in model?.undo() }
             let redo = item("Redo", "arrow.uturn.forward", isEnabled: model.canRedo) { [weak model] in model?.redo() }
-            trailing += [.fixedSpace(12), redo, undo]
+            trailing += trailing.isEmpty ? [redo, undo] : [.fixedSpace(12), redo, undo]
         }
         navigationItem.leftBarButtonItems = leading.isEmpty ? nil : leading
         navigationItem.rightBarButtonItems = trailing
+        navigationItem.pinnedTrailingGroup = pinned.isEmpty
+            ? nil : UIBarButtonItemGroup(barButtonItems: pinned, representativeItem: nil)
     }
 
     // MARK: - Popovers
@@ -587,6 +590,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
         let host = UIHostingController(rootView: sheet)
         sheetHost = host
         host.preferredContentSize = CGSize(width: 380, height: 480)
+        host.overrideUserInterfaceStyle = overrideUserInterfaceStyle
         let presenter = topmostViewController(from: self)
         guard !presenter.isBeingDismissed, !presenter.isBeingPresented else { return }
         host.modalPresentationStyle = .popover
@@ -682,6 +686,7 @@ final class BreadboardDocumentViewController: UIDocumentViewController {
 
         let host = UIHostingController(rootView: sheet)
         host.modalPresentationStyle = .formSheet
+        host.overrideUserInterfaceStyle = overrideUserInterfaceStyle
         let dismissDelegate = SheetDismissCoordinator {
             finish(nil, .none)
         }

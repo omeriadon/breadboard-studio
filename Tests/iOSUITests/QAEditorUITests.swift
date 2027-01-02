@@ -114,7 +114,7 @@ final class QAEditorUITests: QAAppTestCase {
         openNewCircuit()
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
-            for title in ["Zoom to Fit", panelsTitle, "Settings"] {
+            for title in ["Zoom to Fit", panelsTitle, "Settings", "Live Share"] {
                 XCTAssertTrue(require(title).isHittable, "\(title) is covered or off screen")
             }
         }
