@@ -1,3 +1,4 @@
+import CircuitCore
 import SwiftUI
 
 enum StudioUI {
@@ -7,6 +8,59 @@ enum StudioUI {
     static let touch: CGFloat = 44
     /// How far the drawn chrome sits inside a touch target, on each side. It leaves 36 points showing.
     static let trim: CGFloat = 4
+
+    /// Plain text with `LabelMarkup` braces and escapes removed, for accessibility and non-styled contexts.
+    static func plainMarkup(_ source: String) -> String {
+        LabelMarkup.plainText(source)
+    }
+
+    /// Builds an `AttributedString` applying `LabelMarkup` superscripts and subscripts.
+    /// Normal runs omit `font` so they inherit the surrounding SwiftUI `.font(...)` modifier.
+    static func attributedMarkup(
+        _ source: String,
+        baseSize: CGFloat = 15,
+        weight: Font.Weight? = nil,
+        design: Font.Design? = nil,
+        railSubscripts: Bool = false
+    ) -> AttributedString {
+        let prepared = railSubscripts ? LabelMarkup.withRailSubscripts(source) : source
+        let runs = LabelMarkup.runs(prepared)
+        var result = AttributedString()
+        let scriptSize = max(8, (baseSize * 0.72).rounded())
+        for run in runs {
+            var part = AttributedString(run.text)
+            if run.script != .normal {
+                part.swiftUI.font = .system(size: scriptSize, weight: weight, design: design)
+                part.swiftUI.baselineOffset = baseSize * (run.script == .superscript ? 0.36 : -0.18)
+            }
+            result.append(part)
+        }
+        return result
+    }
+
+    /// SwiftUI `Text` rendering `LabelMarkup` superscripts and subscripts cleanly.
+    static func markupText(
+        _ source: String,
+        baseSize: CGFloat = 15,
+        weight: Font.Weight? = nil,
+        design: Font.Design? = nil,
+        railSubscripts: Bool = false
+    ) -> Text {
+        let prepared = railSubscripts ? LabelMarkup.withRailSubscripts(source) : source
+        let runs = LabelMarkup.runs(prepared)
+        guard runs.contains(where: { $0.script != .normal }) else {
+            return Text(LabelMarkup.plainText(prepared))
+        }
+        return Text(
+            attributedMarkup(
+                source,
+                baseSize: baseSize,
+                weight: weight,
+                design: design,
+                railSubscripts: railSubscripts
+            )
+        )
+    }
 }
 
 extension Color {

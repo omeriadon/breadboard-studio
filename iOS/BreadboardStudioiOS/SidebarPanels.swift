@@ -87,12 +87,14 @@ struct SearchField: View {
                 Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Color.studioSecondary)
-                    .frame(width: 32, height: StudioUI.touch)
+                    .frame(width: StudioUI.touch, height: StudioUI.touch)
+                    .contentShape(.rect)
                     .buttonStyle(.plain)
             }
         }
         .font(.subheadline)
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, query.isEmpty ? 12 : 2)
         .frame(minHeight: StudioUI.touch)
         .background {
             Capsule()
@@ -114,6 +116,7 @@ private struct SavedPartsList: View {
     var body: some View {
         let parts = store.parts.filter {
             query.isEmpty || $0.name.localizedStandardContains(query)
+                || StudioUI.plainMarkup($0.name).localizedStandardContains(query)
                 || $0.summary(in: model.document).localizedStandardContains(query)
         }
         ScrollView {
@@ -153,7 +156,8 @@ private struct SavedPartsList: View {
                         SchematicThumbnailView(subject: .component(typeID: part.typeID, kind: descriptor.symbolKind))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(part.name).font(.subheadline.weight(.semibold))
+                        StudioUI.markupText(part.name, baseSize: 15, weight: .semibold)
+                            .font(.subheadline.weight(.semibold))
                         Text(part.summary(in: model.document))
                             .font(.caption)
                             .foregroundStyle(Color.studioSecondary)
@@ -177,7 +181,7 @@ private struct SavedPartsList: View {
                     .contentShape(.rect)
             }
             .tint(.primary)
-            .accessibilityLabel("Actions for \(part.name)")
+            .accessibilityLabel("Actions for \(StudioUI.plainMarkup(part.name))")
         }
         .padding(.leading, 6)
         .background(isSelected ? Color.studioAccent.opacity(0.18) : .clear, in: .rect(cornerRadius: 10))
@@ -229,7 +233,10 @@ private struct OutlineList: View {
 
     @ViewBuilder private var connections: some View {
         let all = model.nets
-        let nets = all.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+        let nets = all.filter {
+            query.isEmpty || $0.name.localizedStandardContains(query)
+                || StudioUI.plainMarkup($0.name).localizedStandardContains(query)
+        }
         ForEach(nets, id: \.id) { net in
             row(
                 title: net.name,
@@ -266,7 +273,8 @@ private struct OutlineList: View {
                     .foregroundStyle(Color.studioSecondary)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.subheadline.weight(.medium))
+                    StudioUI.markupText(title, baseSize: 15, weight: .medium)
+                        .font(.subheadline.weight(.medium))
                     if !subtitle.isEmpty {
                         Text(subtitle).font(.caption).foregroundStyle(Color.studioSecondary)
                     }
@@ -327,9 +335,13 @@ private struct BillOfMaterialsList: View {
                         ForEach(lines, id: \.designators) { line in
                             HStack(alignment: .top, spacing: 8) {
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(line.value.isEmpty ? line.part : "\(line.part) · \(line.value)")
-                                        .font(.subheadline.weight(.medium))
-                                    Text(line.designators)
+                                    StudioUI.markupText(
+                                        line.value.isEmpty ? line.part : "\(line.part) · \(line.value)",
+                                        baseSize: 15,
+                                        weight: .medium
+                                    )
+                                    .font(.subheadline.weight(.medium))
+                                    StudioUI.markupText(line.designators, baseSize: 12)
                                         .font(.caption)
                                         .foregroundStyle(Color.studioSecondary)
                                 }
@@ -347,7 +359,7 @@ private struct BillOfMaterialsList: View {
             }
             if !lines.isEmpty {
                 ExportBar(
-                    name: model.title + " BOM",
+                    name: StudioUI.plainMarkup(model.title) + " BOM",
                     formats: [("Markdown", "md", { BOMExporter.exportMarkdown(document: model.document) }),
                               ("CSV", "csv", { BOMExporter.exportCSV(document: model.document) })]
                 )
@@ -374,7 +386,7 @@ private struct NetlistText: View {
                     .padding(.bottom, 12)
             }
             .defaultScrollAnchor(.topLeading)
-            ExportBar(name: model.title, formats: [("Netlist", "cir", { netlist })])
+            ExportBar(name: StudioUI.plainMarkup(model.title), formats: [("Netlist", "cir", { netlist })])
         }
     }
 }

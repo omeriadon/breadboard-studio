@@ -35,6 +35,7 @@ struct LuminareIOSSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(JoinPreferences.allowsRequestsKey) private var allowsNearbyRequests = true
     @AppStorage(CloudSyncPreference.key) private var syncAnywhere = true
+    @AppStorage(DeviceIdentity.customNameKey) private var deviceName = ""
     /// `nil` shows the list on a narrow screen.
     @State private var selection: SettingsCategory?
     @State private var detailWidth: CGFloat = 0
@@ -210,7 +211,8 @@ struct LuminareIOSSettingsView: View {
                     caption(SyncedSetting.allCases.filter(settings.isLocallyOverridden).map(\.title).joined(separator: ", "))
                     Button("Resume Sync for All") { settings.resetAllLocalOverrides() }
                         .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .frame(minHeight: StudioUI.touch)
+                        .contentShape(.rect)
                 }
             } else {
                 caption("No local overrides. Use the cloud button beside a setting to keep it on this device only.")
@@ -218,6 +220,20 @@ struct LuminareIOSSettingsView: View {
         }
         SettingsCard("Live Share", symbol: "dot.radiowaves.left.and.right") {
             Toggle("Live Share", isOn: $settings.liveLANSync)
+            Divider()
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("Device Name")
+                    Spacer(minLength: 8)
+                    TextField(ThisDevice.model, text: $deviceName)
+                        .multilineTextAlignment(.trailing)
+                        .textFieldStyle(.roundedBorder)
+                        .submitLabel(.done)
+                        .frame(maxWidth: 200)
+                        .accessibilityLabel("Device Name")
+                }
+                caption("Shown to nearby devices in Live Share. Leave blank to use \(ThisDevice.model).")
+            }
             if SyncTransports.canSyncAnywhere {
                 Divider()
                 Toggle(isOn: $syncAnywhere) {
@@ -235,7 +251,8 @@ struct LuminareIOSSettingsView: View {
         }
         SettingsCard("All Settings", symbol: "arrow.counterclockwise") {
             Button("Reset to Defaults…", role: .destructive) { confirmsReset = true }
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: StudioUI.touch, alignment: .leading)
+                .contentShape(.rect)
         }
     }
 
@@ -323,6 +340,13 @@ struct LuminareIOSSettingsView: View {
             }
         }
         SettingsCard("Labels", symbol: "tag") {
+            LabelsPreview(
+                theme: canvasTheme(settings.themePreset),
+                wireColor: settings.wireColor,
+                showPinLabels: settings.showPinLabels,
+                showDesignators: settings.showReferenceDesignators,
+                showValues: settings.showComponentValues
+            )
             toggle("Show Pin Labels", $settings.showPinLabels, .showPinLabels)
             Divider()
             toggle("Show Designators", $settings.showReferenceDesignators, .showDesignators)
@@ -723,11 +747,132 @@ private struct SyncOverrideMenu: View {
                 .font(.footnote)
                 .foregroundStyle(isOverridden ? SettingsPalette.accent : .secondary)
                 // A fixed frame keeps the row still when the symbol changes.
-                .frame(width: StudioUI.touch, height: 32)
+                .frame(width: StudioUI.touch, height: StudioUI.touch)
                 .contentShape(.rect)
         }
         .accessibilityLabel("iCloud sync for \(title)")
         .accessibilityValue(status)
+    }
+}
+
+// MARK: - Labels Preview
+
+/// Live flat schematic preview showing pin labels, designator, and value toggles.
+private struct LabelsPreview: View {
+    let theme: CanvasTheme
+    let wireColor: WireColor
+    let showPinLabels: Bool
+    let showDesignators: Bool
+    let showValues: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let ink = Color(cgColor: theme.textPrimary)
+        let secondaryInk = Color(cgColor: theme.textSecondary)
+        let wire = Color(cgColor: theme.color(for: wireColor))
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.16)
+
+        ZStack {
+            Canvas { context, size in
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(cgColor: theme.canvasBackground)))
+
+                let spacing: CGFloat = 16
+                var grid = Path()
+                var x = spacing
+                while x < size.width {
+                    grid.move(to: CGPoint(x: x, y: 0))
+                    grid.addLine(to: CGPoint(x: x, y: size.height))
+                    x += spacing
+                }
+                var y = spacing
+                while y < size.height {
+                    grid.move(to: CGPoint(x: 0, y: y))
+                    grid.addLine(to: CGPoint(x: size.width, y: y))
+                    y += spacing
+                }
+                context.stroke(grid, with: .color(Color(cgColor: theme.gridMinorLine)), lineWidth: 0.6)
+
+                let midX = size.width / 2
+                let midY = size.height / 2
+                let pinOffset: CGFloat = 56
+                let bodyHalf: CGFloat = 28
+                let outerHalf = min(size.width * 0.42, 110)
+
+                // Connecting wires outside the pin terminals.
+                var wires = Path()
+                wires.move(to: CGPoint(x: midX - outerHalf, y: midY))
+                wires.addLine(to: CGPoint(x: midX - pinOffset, y: midY))
+                wires.move(to: CGPoint(x: midX + pinOffset, y: midY))
+                wires.addLine(to: CGPoint(x: midX + outerHalf, y: midY))
+                context.stroke(wires, with: .color(wire), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+
+                // Component leads and IEEE resistor zigzag symbol.
+                var symbol = Path()
+                symbol.move(to: CGPoint(x: midX - pinOffset, y: midY))
+                symbol.addLine(to: CGPoint(x: midX - bodyHalf, y: midY))
+                let peaks = 6
+                let step = (bodyHalf * 2) / CGFloat(peaks)
+                for index in 0..<peaks {
+                    let peakX = midX - bodyHalf + step * (CGFloat(index) + 0.5)
+                    let peakY = index.isMultiple(of: 2) ? midY - 9 : midY + 9
+                    symbol.addLine(to: CGPoint(x: peakX, y: peakY))
+                }
+                symbol.addLine(to: CGPoint(x: midX + bodyHalf, y: midY))
+                symbol.addLine(to: CGPoint(x: midX + pinOffset, y: midY))
+                context.stroke(
+                    symbol,
+                    with: .color(ink),
+                    style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+                )
+
+                // Pin terminal nodes.
+                let pinRadius: CGFloat = 3.2
+                for pinX in [midX - pinOffset, midX + pinOffset] {
+                    let dot = CGRect(
+                        x: pinX - pinRadius,
+                        y: midY - pinRadius,
+                        width: pinRadius * 2,
+                        height: pinRadius * 2
+                    )
+                    context.fill(Path(ellipseIn: dot), with: .color(ink))
+                }
+            }
+
+            Text("R1")
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundStyle(ink)
+                .offset(y: -25)
+                .opacity(showDesignators ? 1 : 0)
+                .animation(animation, value: showDesignators)
+
+            Text("4.7 kΩ")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(secondaryInk)
+                .offset(y: 25)
+                .opacity(showValues ? 1 : 0)
+                .animation(animation, value: showValues)
+
+            Text("1")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(secondaryInk)
+                .offset(x: -56, y: -15)
+                .opacity(showPinLabels ? 1 : 0)
+                .animation(animation, value: showPinLabels)
+
+            Text("2")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(secondaryInk)
+                .offset(x: 56, y: -15)
+                .opacity(showPinLabels ? 1 : 0)
+                .animation(animation, value: showPinLabels)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 100)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.quaternary, lineWidth: 1))
+        .accessibilityHidden(true)
     }
 }
 
