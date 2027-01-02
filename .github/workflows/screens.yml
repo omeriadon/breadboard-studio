@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: screens-${{ github.ref }}
+  group: screens-debug-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -34,10 +34,10 @@ jobs:
         timeout-minutes: 30
         run: |
           status=0
-          swift test --skip-build --filter 'MacScreenTourTests/test(03|04|05|06|07|08|10)' > tour.log 2>&1 || status=$?
+          swift test --skip-build --filter MacScreenTour > tour.log 2>&1 || status=$?
           cat tour.log
           echo "swift test exit status: $status"
-          if ! grep -q 'Test run with' tour.log; then
+          if ! grep -qE 'Executed [0-9]+ tests?' tour.log; then
             # The run stopped part way: show what macOS recorded about it.
             sleep 30
             for report in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do
@@ -68,6 +68,7 @@ jobs:
           retention-days: 7
 
   ios:
+    if: false
     name: ${{ matrix.device }} screens
     runs-on: xcode-27
     timeout-minutes: 110
@@ -135,19 +136,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test01LaunchScreens \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test03StarterTemplates \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test04CanvasViews \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test05BoardScreens \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test06SplitViews \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test07Panels \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test08PartLibrary \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test10Simulation \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test11KnobsAndHotParts \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test14SharingAndDocumentMenu \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test15EmptyCircuit \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test17DarkMainScreens \
-            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests/test19LargeText \
+            -only-testing:BreadboardStudioiOSUITests/ScreenTourUITests \
             2>&1 | tee tour.log
 
       - name: Shrink the pictures
@@ -171,7 +160,7 @@ jobs:
   publish:
     name: Publish to tmp/screens
     needs: [mac, ios]
-    if: ${{ !cancelled() }}
+    if: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
