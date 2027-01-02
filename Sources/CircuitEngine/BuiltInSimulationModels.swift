@@ -478,7 +478,9 @@ struct OpAmpModel: ComponentSimulationModel {
         }
         var found: [String] = []
         let span = c.voltage("vcc", "vee")
-        if span > Part.ratedSupplySpan.upperBound {
+        if span < -0.5 {
+            found.append("the power supply rails are reversed (V+ is below V−)")
+        } else if span > Part.ratedSupplySpan.upperBound {
             found.append("the supply is more than the ±22 V it can stand")
         } else if span > 0.5 && span < Part.ratedSupplySpan.lowerBound {
             found.append("an LM741 is specified from ±10 V, so a real one may not work on this supply")
@@ -553,6 +555,9 @@ struct Timer555Model: ComponentSimulationModel {
 
     func problems(_ c: StampContext) -> [String] {
         let supply = c.voltage("vcc", "gnd")
+        if supply < -0.5 {
+            return ["the power supply is reversed (VCC is below GND)"]
+        }
         guard supply > 0.5, !Part.supply.contains(supply) else {
             return []
         }

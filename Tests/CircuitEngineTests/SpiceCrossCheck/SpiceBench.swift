@@ -143,17 +143,19 @@ struct SpiceBench {
         // LM741: 0.73 V of headroom, 75 ohm out (196 once clipped) and 25 mA at most.
         // The headroom shrinks with the supply, so the limits never cross while ngspice ramps the rails up.
         let headroom = "max(0, min(0.73, (V(\(vcc))-V(\(vee)))/2))"
-        let high = vcc == "0" ? "V(\(vcc))" : "(V(\(vcc))-\(headroom))"
-        let low = vee == "0" ? "V(\(vee))" : "(V(\(vee))+\(headroom))"
+        let high = "(V(\(vcc))-\(headroom))"
+        let low = "(V(\(vee))+\(headroom))"
         // A case whose output stays clipped asks for 196 ohm. Switching between the two inside one
         // netlist stops ngspice converging in feedback loops.
         var source = "max(\(low), min(\(high), \(gain)*(V(\(plus))-V(\(minus)))))"
-        // The 25 mA limit is 1.875 V across 75 ohm.
+        let outputOhms = clipped ? 196 : 75
+        // The 25 mA limit across the active output resistance (1.875 V across 75 ohm, 4.9 V across 196 ohm).
         if currentLimit {
-            source = "max(V(\(out))-1.875, min(V(\(out))+1.875, \(source)))"
+            let limitDrop = 0.025 * Double(outputOhms)
+            source = "max(V(\(out))-\(limitDrop), min(V(\(out))+\(limitDrop), \(source)))"
         }
         lines.append("B\(p.name) \(p.name)i 0 V=\(source)")
-        lines.append("R\(p.name) \(p.name)i \(out) \(clipped ? 196 : 75)")
+        lines.append("R\(p.name) \(p.name)i \(out) \(outputOhms)")
     }
 
     mutating func potentiometer(_ a: String, _ wiper: String, _ b: String, _ ohms: Double, at position: Double) {

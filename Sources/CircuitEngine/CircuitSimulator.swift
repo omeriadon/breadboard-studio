@@ -21,8 +21,6 @@ public final class CircuitSimulator {
     private var states: [UUID: ComponentState] = [:]
     private var lastVoltages: [NodeKey: Double] = [:]
     private var history: [OscilloscopeSample] = []
-    /// The properties of the last step, to notice switches and edits.
-    private var lastProperties: [UUID: [String: PropertyValue]] = [:]
     /// The next step must not rely on the previous current through capacitors and inductors.
     private var isDiscontinuous = true
     /// The slopes of the integrated values over the last substep, which the next call carries on from.
@@ -48,7 +46,6 @@ public final class CircuitSimulator {
         states = [:]
         lastVoltages = [:]
         history = []
-        lastProperties = [:]
         isDiscontinuous = true
         lastRates = [:]
         preparedNetlist = nil
@@ -306,11 +303,7 @@ public final class CircuitSimulator {
         }
 
         if !wasCached {
-            let properties = Dictionary(document.components.map { ($0.id, $0.properties) }, uniquingKeysWith: { first, _ in first })
-            if properties != lastProperties {
-                isDiscontinuous = true
-            }
-            lastProperties = properties
+            isDiscontinuous = true
         }
 
         var problemsFound = SolveProblems()

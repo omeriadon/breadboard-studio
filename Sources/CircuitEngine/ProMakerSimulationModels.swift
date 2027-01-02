@@ -64,8 +64,15 @@ struct AudioOpAmpModel: ComponentSimulationModel {
     private static let outputResistance = 75.0
 
     func stamp(_ c: inout StampContext) {
-        let low = c.voltage("vee") + headroom
-        let high = max(c.voltage("vcc") - headroom, low)
+        let vcc = c.voltage("vcc")
+        let vee = c.voltage("vee")
+        let (low, high): (Double, Double)
+        if vcc - vee < 2 * headroom {
+            let middle = (vcc + vee) * 0.5
+            (low, high) = (middle, middle)
+        } else {
+            (low, high) = (vee + headroom, vcc - headroom)
+        }
         for n in 1...2 {
             let ideal = gain * c.voltage("\(n)pos", "\(n)neg")
             let previous = c.state["region\(n)"] ?? 0
@@ -101,6 +108,8 @@ struct TransconductanceAmplifierModel: ComponentSimulationModel {
 
     func stamp(_ c: inout StampContext) {
         let vt = SemiconductorPhysics.thermalVoltage
+        let vcc = c.voltage("vcc")
+        let vee = c.voltage("vee")
         for n in 1...2 {
             Junction(forward: 1.2, onResistance: 1).stamp(&c, "\(n)bias", "vee", key: "vbias\(n)")
             let bias = max(c.state["iabc\(n)"] ?? 0, 0)
@@ -112,7 +121,35 @@ struct TransconductanceAmplifierModel: ComponentSimulationModel {
             let rail = c.isSinking("\(n)out", current: current) ? "vee" : "vcc"
             c.transconductance(from: rail, to: "\(n)out", control: "\(n)pos", "\(n)neg", slope)
             c.current(from: rail, to: "\(n)out", current - slope * difference)
-            c.outputStage("\(n)bufout", rail: "vcc", sinksInto: "vee", volts: -1.4, terms: [("\(n)bufin", nil, 1)], ohms: 50)
+
+            // Buffer sits two diode drops below its input, clamped within the supply rails.
+            let raw = c.voltage("\(n)bufin") - 1.4 * c.sourceScale
+            let previous = c.state["bufRegion\(n)"] ?? 0
+            var region = previous
+            if vcc < vee {
+                region = 2
+            } else if previous == 0 || previous == 2 {
+                if raw > vcc + 1e-9 {
+                    region = 1
+                } else if raw < vee - 1e-9 {
+                    region = -1
+                } else {
+                    region = 0
+                }
+            } else if (previous > 0 && raw < vcc) || (previous < 0 && raw > vee) {
+                region = 0
+            }
+            setState("bufRegion\(n)", region, &c)
+            switch region {
+            case 0:
+                c.outputStage("\(n)bufout", rail: "vcc", sinksInto: "vee", volts: -1.4, terms: [("\(n)bufin", nil, 1)], ohms: 50)
+            case 1:
+                c.outputStage("\(n)bufout", rail: "vcc", sinksInto: "vee", terms: [("vcc", nil, 1)], ohms: 50)
+            case -1:
+                c.outputStage("\(n)bufout", rail: "vcc", sinksInto: "vee", terms: [("vee", nil, 1)], ohms: 50)
+            default:
+                c.outputStage("\(n)bufout", rail: "vcc", sinksInto: "vee", terms: [("vcc", nil, 0.5), ("vee", nil, 0.5)], ohms: 50)
+            }
         }
     }
 

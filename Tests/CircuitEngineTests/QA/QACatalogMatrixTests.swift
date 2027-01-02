@@ -3,12 +3,6 @@ import Testing
 import CircuitCore
 import CircuitEngine
 
-/// Parts whose supply pin is pushed above the only supply in the circuit. A real chip cannot do that:
-/// current sunk by an output must leave through ground, not flow back into VCC.
-
-/// The MT3608 boost module behind series resistance never converges and costs seconds per step.
-private let knownRunaway = "boost_mt3608"
-
 private func descriptor(_ typeID: String) throws -> ComponentDescriptor {
     try #require(ComponentCatalog.shared.descriptor(for: typeID))
 }
@@ -35,6 +29,15 @@ struct QACatalogShapeTests {
     @Test func catalogShipsExactly140UniqueParts() {
         #expect(qaAllTypeIDs.count == 140)
         #expect(Set(qaAllTypeIDs).count == qaAllTypeIDs.count)
+    }
+
+    @Test func catalogDisplayNamesAreUnique() {
+        let descriptors = ComponentCatalog.shared.allDescriptors
+        let grouped = Dictionary(grouping: descriptors, by: \.displayName)
+        let duplicates = grouped.filter { $0.value.count > 1 }
+            .map { "\($0.key): \($0.value.map(\.typeID).sorted().joined(separator: ", "))" }
+            .sorted()
+        #expect(duplicates.isEmpty, "Duplicate catalog displayName(s): \(duplicates.joined(separator: "; "))")
     }
 
     @Test func everyCategoryExceptCustomAndBreadboardsHasParts() {
@@ -157,7 +160,7 @@ struct QACatalogSimulationTests {
         }
     }
 
-    @Test(arguments: qaAllTypeIDs.filter { $0 != knownRunaway })
+    @Test(arguments: qaAllTypeIDs)
     func poweredThroughResistorsStaysFiniteAndConverges(typeID: String) throws {
         let bench = try stimulated(typeID, volts: 5, ohms: 1000)
         let dc = bench.solve()
@@ -170,7 +173,7 @@ struct QACatalogSimulationTests {
     }
 
     @Test func boostModuleFedThroughResistorsConvergesAndStepsQuickly() throws {
-        let bench = try stimulated(knownRunaway, volts: 5, ohms: 1000)
+        let bench = try stimulated("boost_mt3608", volts: 5, ohms: 1000)
         let simulator = CircuitSimulator()
         let start = ContinuousClock.now
         let snapshot = simulator.step(document: bench.document, dt: 0.001)
@@ -180,7 +183,7 @@ struct QACatalogSimulationTests {
         #expect(elapsed < .milliseconds(250), "one 1 ms step took \(elapsed)")
     }
 
-    @Test(arguments: qaAllTypeIDs.filter { $0 != knownRunaway })
+    @Test(arguments: qaAllTypeIDs)
     func nodeVoltagesStayNearTheOnlySupply(typeID: String) throws {
         let part = try descriptor(typeID)
         // Converters, sources and boards may legitimately create other voltages.
