@@ -138,7 +138,7 @@ struct LuminareIOSSettingsView: View {
                         }
                         .padding(.horizontal, 10)
                         .frame(minHeight: StudioUI.touch)
-                        .background(isSelected ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 12))
+                        .background(isSelected ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: StudioUI.rowRadius))
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -768,7 +768,7 @@ private struct LabelsPreview: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous)
         let ink = Color(cgColor: theme.textPrimary)
         let secondaryInk = Color(cgColor: theme.textSecondary)
         let wire = Color(cgColor: theme.color(for: wireColor))

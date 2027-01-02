@@ -4,6 +4,8 @@ import SwiftUI
 enum StudioUI {
     /// The one corner radius of every floating panel.
     static let panelRadius: CGFloat = 22
+    /// The corner radius of everything drawn inside a panel: rows, cards and chosen buttons.
+    static let rowRadius: CGFloat = 12
     /// The smallest touch target.
     static let touch: CGFloat = 44
     /// How far the drawn chrome sits inside a touch target, on each side. It leaves 36 points showing.
@@ -252,7 +254,7 @@ struct PanelButton: View {
             .padding(.horizontal, showsTitle ? 9 : 0)
             .frame(minWidth: StudioUI.touch, minHeight: StudioUI.touch)
             .background {
-                RoundedRectangle(cornerRadius: StudioUI.panelRadius - 10, style: .continuous)
+                RoundedRectangle(cornerRadius: StudioUI.rowRadius, style: .continuous)
                     .fill(isOn ? Color.studioAccent : .clear)
                     .padding(StudioUI.trim)
             }
